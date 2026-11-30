@@ -499,6 +499,74 @@ class ProductDefaults(unittest.TestCase):
         self.assertEqual(bp.login_of({"login": False}), "off")
 
 
+@unittest.skipUnless(__import__("shutil").which("openssl"), "openssl")
+class BundleSigning(unittest.TestCase):
+    """제품 묶음 서명(기준 S16, install/product/verify-bundle.sh): 장비에 고정한 키가 서명한 묶음만 받는다"""
+
+    VERIFY = os.path.join(ROOT, "install", "product", "verify-bundle.sh")
+
+    def setUp(self):
+        import shutil
+        import tempfile
+        import build_product as bp  # noqa: PLC0415
+        self.bp, self.tmp = bp, tempfile.mkdtemp(prefix="bundle")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.key = os.path.join(self.tmp, "keys", "release.pem")
+        os.environ["WORKSPACE_RELEASE_KEY"] = self.key
+        self.addCleanup(os.environ.pop, "WORKSPACE_RELEASE_KEY", None)
+        self.stage = self.bundle(self.bp.signing_key())
+        self.pinned = os.path.join(self.tmp, "device", "release.pub")
+
+    def bundle(self, key, name="b"):
+        stage = os.path.join(self.tmp, name)
+        os.makedirs(os.path.join(stage, "bin"))
+        with open(os.path.join(stage, "bin", "worker"), "wb") as f:
+            f.write(b"\x7fELF-worker")
+        self.bp.write_public_key(stage, key)
+        self.bp.sums(stage)
+        self.bp.sign(stage, key)
+        return stage
+
+    def verify(self, stage):
+        import subprocess
+        return subprocess.run(["bash", self.VERIFY, stage, self.pinned], capture_output=True, text=True)
+
+    def pin(self):
+        os.makedirs(os.path.dirname(self.pinned), exist_ok=True)
+        __import__("shutil").copy(os.path.join(self.stage, "release.pub"), self.pinned)
+
+    def test_signed_bundle_passes_first_install_and_update(self):
+        r = self.verify(self.stage)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("first install", r.stdout)
+        self.pin()
+        r = self.verify(self.stage)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("first install", r.stdout)
+
+    def test_changed_byte_is_refused_even_with_new_sums(self):
+        self.pin()
+        with open(os.path.join(self.stage, "bin", "worker"), "ab") as f:
+            f.write(b"!")
+        self.assertIn("checksum mismatch", self.verify(self.stage).stderr)
+        self.bp.sums(self.stage)  # 바꾼 사람이 합계도 다시 만든다 — 서명은 못 만든다
+        self.assertIn("signature does not match", self.verify(self.stage).stderr)
+
+    def test_bundle_re_signed_by_another_key_is_refused(self):
+        self.pin()
+        other = os.path.join(self.tmp, "other.pem")
+        __import__("subprocess").run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", other],
+                                     check=True, capture_output=True)
+        evil = self.bundle(other, name="evil")
+        r = self.verify(evil)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("different key", r.stderr)
+
+    def test_unsigned_bundle_is_refused(self):
+        os.remove(os.path.join(self.stage, "SHA256SUMS.sig"))
+        self.assertIn("unsigned bundle", self.verify(self.stage).stderr)
+
+
 class PythonHelper(unittest.TestCase):
     def test_python_helper_copies_match_template(self):
         """Python 워커 도우미(workspace_worker.py)의 사본은 원본(workers/_template/python/)과 같아야 한다"""

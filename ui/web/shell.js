@@ -147,6 +147,19 @@ async function confirmText(id, cmd) {
   return d && typeof d.confirm === "string" && d.confirm.trim() ? d.confirm : null;
 }
 
+// 같은 명령 한 번만(docs/command-path.md 4.3): 명령마다 request_id 를 붙이고, 답을 못 받고 끝난(504·망 오류) 같은 명령을
+// 1분 안에 다시 누르면 같은 id 를 다시 쓴다 — 워커는 이미 한 것이면 기억한 답을, 아직 도는 중이면 in_progress 를 준다
+const pendingIds = new Map();  // "<경로>\n<본문>" → { id, at }
+const RETRY_KEEP_MS = 60000;
+function requestIdFor(path, body) {
+  const key = path + "\n" + JSON.stringify(body);
+  const now = Date.now();
+  for (const [k, v] of pendingIds) if (now - v.at > RETRY_KEEP_MS) pendingIds.delete(k);
+  const old = pendingIds.get(key);
+  const id = old ? old.id : (crypto.randomUUID ? crypto.randomUUID() : String(now) + Math.random().toString(16).slice(2));
+  return { key, id };
+}
+
 async function api(method, path, body) {
   const m = method === "POST" && /^\/workers\/([^/]+)\/command$/.exec(path);
   if (m && body && typeof body.cmd === "string") {
@@ -156,11 +169,27 @@ async function api(method, path, body) {
       err.cancelled = true;
       throw err;
     }
+    if (text) body = { ...body, confirmed: true };  // 게이트웨이도 확인 표시를 본다(없으면 428)
   }
-  const r = await fetch("/api/board" + path, {
-    method, headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let once = null;
+  if (m && body && typeof body.cmd === "string" && !body.request_id) {
+    once = requestIdFor(path, body);
+    body = { ...body, request_id: once.id };
+  }
+  let r;
+  try {
+    r = await fetch("/api/board" + path, {
+      method, headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    if (once) pendingIds.set(once.key, { id: once.id, at: Date.now() });  // 닿았는지 모름: 다시 누르면 같은 id
+    throw e;
+  }
+  if (once) {
+    if (r.status === 504) pendingIds.set(once.key, { id: once.id, at: Date.now() });  // 답 없음: 워커는 했을 수 있다
+    else pendingIds.delete(once.key);
+  }
   needToken(r);
   // 워크스페이스(개발)는 명령 조건이 안 맞아도 보내고 알려 준다(docs/modes.md 3장)
   const adv = r.headers.get("X-Workspace-Advisory");

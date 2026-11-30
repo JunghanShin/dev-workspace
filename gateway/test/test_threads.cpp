@@ -16,7 +16,9 @@
 #include <atomic>
 #include <csignal>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <mutex>
@@ -672,6 +674,65 @@ struct FakeSubManager {
     }
 };
 
+// 설정 PUT 은 하나씩(settings_mu_ = PUT 전용 직렬화) — 바로 적용(apply.sh)이 멈춰도 읽기는 기다리지 않는다(기준 B4, docs/gateway.md 2장)
+void test_settings_apply_does_not_block_reads() {
+    const std::string dir = tmpdir();
+    const std::string data = dir + "/d";
+    for (const std::string d : {data, data + "/config", data + "/run", dir + "/install", dir + "/install/config"}) ::mkdir(d.c_str(), 0755);
+    {
+        std::ifstream src(std::string(WORKSPACE_SRC) + "/install/config/workspace-settings.json");
+        std::ofstream dst(dir + "/install/config/workspace-settings.json");
+        dst << src.rdbuf();
+    }
+    {
+        std::ofstream a(dir + "/apply.sh");
+        a << "sleep 3\necho 'nginx: applied'\n";  // 느린 바로 적용
+    }
+    GatewayConfig cfg;
+    cfg.data_dir = data;
+    cfg.workspace = dir;
+    cfg.manager_socket = data + "/run/manager-rest.sock";
+    cfg.bind = "127.0.0.1";
+    cfg.port = 0;
+    cfg.threads = 6;
+    cfg.unix_socket = dir + "/gw.sock";
+    cfg.nginx_apply = dir + "/apply.sh";
+    cfg.nginx_dir = dir + "/nginx";
+    cfg.tcp = false;  // nginx 뒤(제품과 같이): 바로 적용은 이때만 apply.sh 를 부른다
+    cfg.ui.web = dir + "/web";
+    cfg.ui.workers = dir + "/workers";
+    auto gwp = std::make_unique<Gateway>(cfg);
+    std::string err;
+    CHECK(gwp->start(err));
+    auto client = [&] {
+        auto c = std::make_unique<httplib::Client>(cfg.unix_socket);
+        c->set_address_family(AF_UNIX);
+        c->set_read_timeout(10, 0);
+        return c;
+    };
+    std::atomic<int> put_status{0};
+    const double t0 = mono_now();
+    std::thread put([&] {
+        auto c = client();
+        auto r = c->Put("/workspace/settings", R"({"WORKSPACE_HTTPS": "on"})", "application/json");
+        put_status = r ? r->status : -1;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));  // PUT 이 잠금을 쥐고 apply.sh 안에 있을 때
+    auto c = client();
+    const double g0 = mono_now();
+    auto g = c->Get("/workspace/settings");
+    const double get_s = mono_now() - g0;
+    auto h = c->Get("/health");
+    const double health_s = mono_now() - g0;
+    put.join();
+    const double put_s = mono_now() - t0;
+    std::printf("settings GET %.3f s, health %.3f s while apply.sh runs (PUT %.2f s)\n", get_s, health_s, put_s);
+    CHECK(g && g->status == 200 && get_s < 1.0);
+    CHECK(h && health_s < 1.5);
+    CHECK(put_status.load() == 200 && put_s >= 2.9);  // PUT 은 바로 적용이 끝날 때까지
+    gwp->stop(5.0);
+}
+
 void test_manager_cache() {
     const std::string dir = tmpdir();
     FakeSubManager fake(dir + "/mgr.sock");
@@ -732,6 +793,7 @@ int main() {
     test_recorder();
     test_users_reload();
     test_manager_cache();
+    test_settings_apply_does_not_block_reads();
     std::cout << (g_fail ? "FAILED " : "OK ") << g_checks - g_fail << "/" << g_checks << " checks\n";
     return g_fail ? 1 : 0;
 }

@@ -145,6 +145,10 @@ int main(int argc, char** argv) {
     cfg.auth_on = auth == "on";
     if (cfg.auth_on && !cfg.token.empty())
         GW_WARN("WORKSPACE_REST_TOKEN is ignored while authentication is on (use per-user tokens: gateway token add)");
+    // 로그인을 뺀 제품에 토큰도 없으면 같은 망의 누구나 장치를 움직인다 — 조용히 열지 않고 매 시작 오류 줄로 남긴다
+    // (화면 위 띠의 "인증 꺼짐" 과 같은 사실. 빼는 것은 빌드에서 고른 선택이라 막지는 않는다, docs/modes.md 로그인)
+    if (cfg.product && !cfg.auth_on && cfg.token.empty())
+        GW_ERROR("product without login and without WORKSPACE_REST_TOKEN: the screen, REST and device commands are open to anyone on the network");
     cfg.cache = env_or("WORKSPACE_GATEWAY_CACHE", "1") != "0";
     // 영상 로그인 판정 포트(docs/media-auth.md, 127.0.0.1만). MediaMTX 서비스의 MTX_AUTHHTTPADDRESS와 같은 값. 0이면 안 엶
     const std::string map_text = env_or("WORKSPACE_MEDIA_AUTH_PORT", "");

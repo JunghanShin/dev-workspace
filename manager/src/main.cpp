@@ -135,7 +135,8 @@ int main(int argc, char** argv) {
     const std::string notify_path = paths.run_dir + "/notify.sock";
 
     std::vector<std::string> env;
-    for (char** e = environ; e && *e; ++e) env.emplace_back(*e);
+    for (char** e = environ; e && *e; ++e)
+        if (std::strncmp(*e, "NOTIFY_SOCKET=", 14) != 0) env.emplace_back(*e);  // systemd 알림 소켓은 워커에 안 넘긴다(아래)
 
     SteadyClock clock;
     pm::PosixSpawner spawner;
@@ -175,6 +176,8 @@ int main(int argc, char** argv) {
     const pm::Json api = settings["api"];
     pm::Publisher pub(watch, api.value("subscriber_timeout_s", 5.0));
     pm::Resources res(watch);
+    // systemd 가 준 알림 소켓(제품 서비스 WatchdogSec)은 Manager 만 쓴다 — 워커 환경(sc.base_env)에서는 위에서 뺐다
+    if (const char* ns = std::getenv("NOTIFY_SOCKET")) res.set_systemd_notify(ns);
 
     pm::AppConfig ac;
     ac.api = api;
@@ -198,10 +201,10 @@ int main(int argc, char** argv) {
         ac.connections_path = cf.is_string() ? cf.get<std::string>() : conf_dir + "/connections.json";
     }
     ac.peers_path = sc.peers_file;
-    ac.command_guard = settings.value("command_guard", std::string("warn"));
+    ac.command_guard = settings.value("command_guard", std::string("enforce"));
     if (ac.command_guard != "off" && ac.command_guard != "warn" && ac.command_guard != "enforce") {
-        PM_WARN("command_guard %s unknown (off|warn|enforce); using warn", ac.command_guard.c_str());
-        ac.command_guard = "warn";
+        PM_ERROR("command_guard %s unknown (off|warn|enforce); using enforce", ac.command_guard.c_str());
+        ac.command_guard = "enforce";
     }
     ac.boot_id = sc.boot_id.empty() ? pm::Json(nullptr) : pm::Json(sc.boot_id);
     int rc = 0;

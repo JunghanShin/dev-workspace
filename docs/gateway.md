@@ -54,7 +54,7 @@
 | `gw.mgr` | Manager 구독 하나: 워커 목록·시스템 상태 캐시, Manager의 `access_mode`가 다르면 다시 알림 | 연결 1 s, 읽기 0.5 s씩, 5 s 조용하면 끊고 1 s 뒤 다시(그동안·3 s 넘게 안 바뀐 캐시면 `GET /workers`는 Manager에 직접) | — |
 | `gw.log` | 명령 기록 쓰기 | 끝낼 때 남은 줄 2 s | 1024, 넘치면 버리고 셈(`/health?detail=1`) |
 
-**공유 상태가 작다:** 세션(만료 시각), 운용/개발 모드, 캐시, 워커 계약의 명령 종류 표. 잠금 하나로 지키고 잠금 안에서 I/O를 하지 않는다. 요청 처리는 그 밖에서 상태 없이.
+**공유 상태가 작다:** 세션(만료 시각), 운용/개발 모드, 캐시, 워커 계약의 명령 종류 표. 잠금 하나로 지키고 잠금 안에서 I/O를 하지 않는다. 요청 처리는 그 밖에서 상태 없이. **예외 하나 — 설정 PUT 직렬화:** `PUT /workspace/settings` 는 `settings_mu_` 로 하나씩 한다(파일 읽기-고치기-쓰기와 바로 적용 `apply.sh` 를 그 안에서 — 두 PUT 이 서로의 변경을 덮지 않게). 이 잠금은 PUT 만 기다린다: 설정 GET·다른 요청은 쥐지 않아 바로 적용이 멈춰도 늦지 않는다(시험 `test_threads` `test_settings_apply_does_not_block_reads`, 0.92)
 
 **워커 명령 오류 → HTTP(design.md 9.6, 0.86):** `bad_request` 400 · `forbidden` 403 · `busy` 409 · `unavailable` 503 · `timeout` 504 · `internal`·모르는 code 500. 본문은 워커 `error` 그대로(+ mission `advisory`).
 

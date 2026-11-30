@@ -45,7 +45,7 @@ ver = d.get("config_version")
 log(ev="start", pid=os.getpid(), pgid=os.getpgid(0), ver=ver, config=cfg, argv=sys.argv, payload=d,
     nice=os.nice(0), env={k: os.environ.get(k) for k in ("WORKSPACE_WORKER_ID", "WORKSPACE_NOTIFY_SOCKET",
                                                           "WORKSPACE_MANAGER_SOCKET", "WORKSPACE_DATA",
-                                                          "WORKSPACE_PEERS_FILE", "WORKSPACE_INPUTS_FILE")})
+                                                          "WORKSPACE_PEERS_FILE", "WORKSPACE_INPUTS_FILE", "NOTIFY_SOCKET")})
 print("hello stdout from %s" % d.get("id"), flush=True)
 if b.get("log_bytes"):
     sys.stdout.write("x" * b["log_bytes"] + "\n")
@@ -208,9 +208,10 @@ class Env:
         write_json(os.path.join(self.data, "config", "manager.json"), mj)
         self.mgr = None
 
-    def start(self):
+    def start(self, extra_env=None):
         env = dict(os.environ, WORKSPACE_ROOT=self.root, WORKSPACE_DATA=self.data, PYTHONPATH=HERE,
                    PYTHONDONTWRITEBYTECODE="1", WORKSPACE_PRODUCT="1" if self.product else "0")
+        env.update(extra_env or {})
         env.pop("WORKSPACE_CONFIG_WRITE", None)
         self.log = open(os.path.join(self.tmp, "manager.log"), "ab")
         self.mgr = subprocess.Popen(manager_cmd() + ["--data", self.data], env=env,
@@ -1111,6 +1112,43 @@ def write_io(e, name, provides=None, uses=None):
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Unix sockets, Linux only")
 @unittest.skipUnless(os.environ.get("MANAGER_BIN"), "C++ process-manager only (docs/command-path.md)")
+class SystemdWatchdog(unittest.TestCase):
+    """systemd 워치독(기준 F2, design.md 11.4): Manager 는 모든 스레드가 살아 있을 때만 NOTIFY_SOCKET 에 WATCHDOG=1 을 보내고,
+    워커는 그 소켓을 물려받지 않는다. Manager 가 멈추면 알림이 끊기고, 다시 깨어나면 멈춤을 알아채 끝낸다(systemd 가 다시 띄움)"""
+
+    def test_pings_only_while_alive(self):
+        import signal
+        import socket
+        e = Env({"w": {"config": {}, "autostart": True}})
+        self.addCleanup(e.close)
+        path = os.path.join(e.tmp, "notify.sock")
+        rx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        rx.bind(path)
+        rx.settimeout(0.2)
+        self.addCleanup(rx.close)
+
+        def pings(seconds):
+            got, end = [], time.time() + seconds
+            while time.time() < end:
+                try:
+                    got.append(rx.recv(256))
+                except socket.timeout:
+                    pass
+            return got
+
+        e.start({"NOTIFY_SOCKET": path})
+        e.wait_state("w", "running")
+        self.assertGreaterEqual(pings(3.5).count(b"WATCHDOG=1"), 2)
+        self.assertIsNone(e.starts("w")[-1]["env"]["NOTIFY_SOCKET"])  # 워커가 대신 먹이지 못하게
+        e.mgr.send_signal(signal.SIGSTOP)  # Manager 가 통째로 멈춤 → 알림 끊김
+        try:
+            self.assertEqual(pings(4.0), [])
+        finally:
+            e.mgr.send_signal(signal.SIGCONT)
+        self.assertEqual(e.mgr.wait(10), 4)  # 깨어나 스레드 멈춤(3 s 넘음)을 알아채고 끝냄
+        self.assertEqual(pings(1.5), [])
+
+
 class CommandPath(unittest.TestCase):
     """명령 길(docs/command-path.md 4·5장): connections.json commanders → run/peers.json, Manager API 쓰기 × 모드"""
 

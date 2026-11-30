@@ -207,7 +207,8 @@ class FakeManager(UnixServer):
             return {"ok": True, "data": {"id": "w2", "common": {"commands": {"get_status": {}}},
                                          "self": {"commands": {"diag.dump": {}, "stream.start": {"operate": True}}}, "includes": {},
                                          "provides": {"example": {"commands": {"source.set_rate": {},
-                                                                               "source.get": {"read": True}}}},
+                                                                               "source.get": {"read": True},
+                                                                               "source.reset": {"confirm": "카운터를 0으로?"}}}},
                                          "uses": {}}}
         return {"ok": True, "data": {"echo": req}}
 
@@ -972,9 +973,32 @@ class Commands(unittest.TestCase):
         st, obj, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": "nodata", "args": None})
         self.assertEqual((st, obj), (200, None))
 
+    def test_request_id_reaches_the_worker(self):
+        """같은 요청 한 번만(기준 I5): 화면이 붙인 request_id 는 워커까지 그대로, 모양이 틀리면 400(워커에 안 감)"""
+        st, _, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": "x", "request_id": "r-1"})
+        self.assertEqual(st, 200)
+        self.assertEqual(T["w1"].requests[-1], {"cmd": "x", "args": {}, "from": "screen", "request_id": "r-1"})
+        n = len(T["w1"].requests)
+        for bad in (7, "", "x" * 129):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.srv.json("POST", "/workers/w1/command", {"cmd": "x", "request_id": bad})[0], 400)
+        self.assertEqual(len(T["w1"].requests), n)
+
+    def test_confirm_needs_the_mark(self):
+        """계약에 confirm 이 있는 명령은 확인 표시(confirmed: true)가 있어야 워커에 간다(기준 F3) — 화면만 묻던 것을 게이트웨이도"""
+        n = len(T["w2"].requests)
+        st, obj, _ = self.srv.json("POST", "/workers/w2/command", {"cmd": "source.reset"})
+        self.assertEqual((st, obj["error"]["code"]), (428, "confirmation_required"))
+        self.assertEqual(self.srv.json("POST", "/workers/w2/command", {"cmd": "source.reset", "confirmed": "yes"})[0], 428)
+        self.assertEqual(len(T["w2"].requests), n)
+        st, _, _ = self.srv.json("POST", "/workers/w2/command", {"cmd": "source.reset", "confirmed": True})
+        self.assertEqual(st, 200)
+        self.assertEqual(T["w2"].requests[-1]["cmd"], "source.reset")
+        self.assertEqual(self.srv.json("POST", "/workers/w2/command", {"cmd": "source.set_rate"})[0], 200)  # 표시 없는 명령은 그대로
+
     def test_worker_errors(self):
         for code, status in (("bad_request", 400), ("unavailable", 503), ("timeout", 504), ("internal", 500),
-                             ("busy", 409), ("forbidden", 403)):  # 0.86: busy 409·forbidden 403(예전 500)
+                             ("busy", 409), ("forbidden", 403), ("in_progress", 409), ("conflict", 409)):  # 0.86: busy 409·forbidden 403(예전 500)
             with self.subTest(code=code):
                 st, obj, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": "err_" + code})
                 self.assertEqual(st, status)
@@ -1664,6 +1688,21 @@ class Modes(unittest.TestCase):
             self.assertEqual(st, 200)
         finally:
             srv.stop()
+
+    @unittest.skipUnless(REST_BIN, "C++ 게이트웨이")
+    def test_open_product_is_not_silent(self):
+        """로그인을 뺀 제품에 토큰도 없으면 매 시작 오류 줄(아키텍처 기준 O7·S5). 토큰이 있으면 그 줄은 없다"""
+        line = b"product without login and without WORKSPACE_REST_TOKEN"
+        for env, expect in (({"WORKSPACE_PRODUCT": "1", "WORKSPACE_AUTH": "off"}, True),
+                            ({"WORKSPACE_PRODUCT": "1", "WORKSPACE_AUTH": "off", "WORKSPACE_REST_TOKEN": "s3cret"}, False),
+                            ({"WORKSPACE_AUTH": "off"}, False)):
+            with self.subTest(env=env):
+                srv = Server(env, name="openprod")
+                try:
+                    self.assertEqual(srv.json("GET", "/health")[0], 200)
+                    self.assertEqual(line in open(srv.log_path, "rb").read(), expect)
+                finally:
+                    srv.stop()
 
     def test_token(self):
         srv = Server({"WORKSPACE_REST_TOKEN": "s3cret"}, name="token")

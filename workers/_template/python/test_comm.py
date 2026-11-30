@@ -166,7 +166,8 @@ class Comm(unittest.TestCase):
                 st = ww.send_command(ww.default_command_socket("b"), "get_status")
                 return st.get("ok") and st["data"].get("peer", {})
             self.assertTrue(wait_for(lambda: (peer() or {}).get("stream_link"), 8), peer())
-            self.assertIn("source", peer().get("peer_topics", {}))
+            # 연결 표시는 첫 줄보다 먼저 켜진다 — 주제가 도착할 때까지 기다린다(바로 보면 가끔 비어 있었다)
+            self.assertTrue(wait_for(lambda: "source" in (peer() or {}).get("peer_topics", {}), 3), peer())
             r = ww.send_command(ww.default_command_socket("b"), "peer.set_rate", {"hz": 12}, timeout=3)
             self.assertTrue(r.get("ok"), r)
             self.assertEqual(r["data"]["rate_hz"], 12)  # 응답은 Python p의 것

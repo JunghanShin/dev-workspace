@@ -1,7 +1,9 @@
 #!/bin/bash
 # 제품 묶음 설치(장비에서 root로). 제품 빌드(화면 또는 dev/build-product.sh)가 만든 묶음 안에 들어간다(워크스페이스 design.md 11.4).
 #
-#   sudo bash install.sh [--prefix DIR] [--owner USER] [--no-start]   설치(또는 새 버전으로 갱신)
+#   sudo bash install.sh [--prefix DIR] [--owner USER] [--no-start] [--trust-key FILE]   설치(또는 새 버전으로 갱신)
+#     묶음 서명을 확인한다(verify-bundle.sh, 기준 S16): 처음 설치는 묶음의 키를 PREFIX/release.pub 에 고정하고
+#     (--trust-key 면 그 파일을), 그 뒤 갱신은 고정한 키가 서명한 묶음만 받는다
 #   sudo bash install.sh --rollback [--prefix DIR]                     바로 전 버전으로 되돌림
 #   sudo bash install.sh --status [--prefix DIR]                       설치된 버전·서비스 상태
 #   sudo bash install.sh --uninstall [--purge] [--prefix DIR]          서비스·실행 파일 제거(--purge면 데이터도)
@@ -18,7 +20,7 @@ NAME="$(cat "$HERE/PRODUCT_NAME")"
 VERSION="$(cat "$HERE/VERSION")"
 PREFIX="/opt/$NAME"
 OWNER="${SUDO_USER:-}"
-ACTION=install START=1 PURGE=0
+ACTION=install START=1 PURGE=0 TRUST_KEY=""
 while (( $# )); do
   case "$1" in
     --prefix) PREFIX="$2"; shift ;;
@@ -28,6 +30,7 @@ while (( $# )); do
     --status) ACTION=status ;;
     --uninstall) ACTION=uninstall ;;
     --purge) PURGE=1 ;;
+    --trust-key) TRUST_KEY="$2"; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -56,10 +59,11 @@ case "$ACTION" in
     exit 0 ;;
   uninstall)
     systemctl disable --now "$UNIT" 2>/dev/null || true
-    rm -f "$UNIT_FILE"
+    rm -f "$UNIT_FILE" "/etc/systemd/system.conf.d/$NAME-watchdog.conf"
+    systemctl daemon-reexec
     systemctl daemon-reload
     rm -rf "$PREFIX/releases" "$PREFIX/current" "$PREFIX/previous"
-    if (( PURGE )); then rm -rf "$DATA"; rmdir "$PREFIX" 2>/dev/null || true; log "removed with data"
+    if (( PURGE )); then rm -rf "$DATA"; rm -f "$PREFIX/release.pub"; rmdir "$PREFIX" 2>/dev/null || true; log "removed with data"
     else log "removed (data kept: $DATA)"; fi
     exit 0 ;;
 esac
@@ -67,7 +71,12 @@ esac
 # ---- 설치·갱신 -----------------------------------------------------------------------------
 [[ -n "$OWNER" && "$OWNER" != root ]] || { log "give the account that runs the workers: --owner USER"; exit 1; }
 id "$OWNER" >/dev/null || { log "no such user: $OWNER"; exit 1; }
-( cd "$HERE" && sha256sum -c --quiet SHA256SUMS ) || { log "checksum mismatch: bundle is damaged"; exit 1; }
+PINNED="$PREFIX/release.pub"
+if [[ -n "$TRUST_KEY" && ! -f "$PINNED" ]]; then  # 처음 설치를 미리 아는 키로
+  mkdir -p "$PREFIX" && install -m 644 -o root -g root "$TRUST_KEY" "$PINNED"
+fi
+bash "$HERE/verify-bundle.sh" "$HERE" "$PINNED" || { log "bundle refused (see above)"; exit 1; }
+[[ -f "$PINNED" ]] || { mkdir -p "$PREFIX" && install -m 644 -o root -g root "$HERE/release.pub" "$PINNED"; }
 POWER_MODE="$(cat "$HERE/PRODUCT_POWER_MODE" 2>/dev/null || echo keep)"
 if [[ "$POWER_MODE" != keep ]]; then  # 설치 전에: 이 장비에 없는 모드면 아무것도 바꾸지 않고 멈춘다
   bash "$HERE/install/bin/workspace-power-mode" --check "$POWER_MODE" \
@@ -148,6 +157,10 @@ KillMode=mixed
 TimeoutStopSec=45
 Restart=always
 RestartSec=3
+# 워치독(기준 F2, design.md 11.4): Manager 가 모든 스레드가 살아 있을 때만 1 s 마다 WATCHDOG=1 — 60 s 끊기면 다시 띄운다.
+# 알림은 Manager 가 보낸다(시작 셸의 자식이라 all). 첫 알림까지 시작 셸 준비(nginx·인증서)가 들어가 넉넉히
+WatchdogSec=60
+NotifyAccess=all
 
 [Install]
 WantedBy=multi-user.target
@@ -159,6 +172,12 @@ if [[ -L "$PREFIX/current" ]]; then
   [[ "$cur" != "$VERSION" ]] && echo "$cur" > "$PREFIX/previous"
 fi
 ln -sfn "releases/$VERSION" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
+# 보드 워치독(기준 F2): systemd 가 하드웨어 워치독(Jetson tegra wdt)을 먹이게 — systemd 자체가 멈추면 보드가 리셋된다.
+# 이 장비는 이 제품 전용이라 장비 설정으로 둔다. 장치가 없으면 systemd 가 건너뛴다
+WD_CONF="/etc/systemd/system.conf.d/$NAME-watchdog.conf"
+mkdir -p "$(dirname "$WD_CONF")"
+printf '[Manager]\nRuntimeWatchdogSec=60\nRebootWatchdogSec=5min\n' > "$WD_CONF"
+systemctl daemon-reexec  # system.conf 를 다시 읽는다(서비스는 그대로)
 systemctl daemon-reload
 systemctl enable "$UNIT" >/dev/null
 if (( START )); then systemctl restart "$UNIT"; log "started $UNIT"; else log "installed (not started): systemctl start $UNIT"; fi

@@ -1098,7 +1098,7 @@ workers/<워커>/workspace/panel/       워커 패널(id = panel.json "id")
 
 ```json
 {
-  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.19.0", "sim": false,
+  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.20.0", "sim": false,
   "exec": "/home/user/dev-workspace/workers/example/workspace/bin/example-worker",
   "desired_state": "running", "actual_state": "running",
   "pid": 3884, "last_exit_code": null, "last_signal": null, "last_error": null,
@@ -1180,7 +1180,7 @@ stdout/stderr는 Manager가 `<데이터>/state/logs/{id}.log`로 직접 리다�
 | spawn보다 먼저 온 것 | 빨리 뜨는 워커는 Manager가 spawn을 마치기(pid를 기록하기) 전에 READY를 보낼 수 있다. 짝 없는 heartbeat는 pid별로 10 s 보관했다가 spawn 직후 처리한다(0.38, 전에는 버려져 10 s 뒤 "no READY"로 다시 시작) |
 
 ```text
-READY=1 id=example libworker=0.19.0
+READY=1 id=example libworker=0.20.0
 WATCHDOG=1 id=example progress=1834 config_version=4 source_seq=1834 peer_link=1
 ```
 
@@ -1392,7 +1392,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
    ├ 모으기: 시작 셸, install/config·bin, 프로필 파일, 워커 workspace/(확정 실행 파일·고른 프리셋·설치·준비), 시스템 모니터, 기본 화면
    ├ 컴파일·심볼 제거: Manager·REST·logger·시스템 모니터를 Nuitka로 aarch64 네이티브 실행 파일로 → app/<모듈>/
    │       (화면 빌드는 그 보드에서, PC 명령은 dev/board.env 보드의 임시 폴더에서)
-   └ <이름>-<버전>.tar.gz  (SHA256SUMS, MANIFEST.json: 버전·커밋·워커별 소스 커밋·옵션)
+   └ <이름>-<버전>.tar.gz  (SHA256SUMS + 서명 SHA256SUMS.sig·공개 키 release.pub, MANIFEST.json: 버전·커밋·워커별 소스 커밋·옵션)
        화면 빌드: <데이터>/dist/에 마지막 하나 → [내려받기].  PC 명령: dist/
  장비: tar xzf … && sudo bash <폴더>/install.sh --owner <계정>     (--rollback, --status, --uninstall [--purge])
 ```
@@ -1409,9 +1409,9 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 | 개발 빌드 후보(`exec_candidates`) | 씀 | 쓰지 않음 |
 | 제품 빌드 | 있음 | 없음 |
 | 전원 모드 | 설치가 MAXN_SUPER로 | 제품 빌드에서 고른 모드(`product.json` `power_mode`, 모달에서 바꿈, `keep` = 장비 설정 그대로)를 설치(`install.sh`)가 맞춤. 그 장비에 없는 모드면 설치 전에 멈춤 |
-| 서비스 | `workspace.service`, `Restart=no` | `<이름>.service`, `Restart=always`, 제품 환경(`WORKSPACE_PRODUCT=1`, `WORKSPACE_CONFIG_WRITE`) |
+| 서비스 | `workspace.service`, `Restart=no` | `<이름>.service`, `Restart=always`, 제품 환경(`WORKSPACE_PRODUCT=1`, `WORKSPACE_CONFIG_WRITE`), 워치독 `WatchdogSec=60`(Manager 가 건강할 때만 알림) + 보드 하드웨어 워치독(`RuntimeWatchdogSec=60`) |
 | 놓는 곳 | 깃 저장소 폴더 | `/opt/<이름>/releases/<버전>`(root 소유, 읽기 전용) + `current` 링크, 데이터 `/opt/<이름>/data` |
-| 갱신·되돌리기 | `git pull` | 새 묶음 설치 → `current` 전환, `--rollback`으로 바로 전 버전 |
+| 갱신·되돌리기 | `git pull` | 새 묶음 설치 → `current` 전환, `--rollback`으로 바로 전 버전. 설치는 묶음 서명을 확인(`verify-bundle.sh`) — 처음 설치한 키(`/opt/<이름>/release.pub`)가 서명한 묶음만 |
 
 제품 묶음 정의: 프로필 폴더의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`.
 
@@ -1599,7 +1599,7 @@ heartbeat 송신 주기 1 s. 초기화가 `watchdog_sec`보다 오래 걸리면 
 | 0.89 | **영상 로그인은 켰을 때만 묻기**(`docs/media-auth.md` 1장): MediaMTX 서비스의 `MTX_AUTH*` 환경 변수(늘 게이트웨이에 물음)를 없애고, 게이트웨이가 시작할 때와 로그인을 바꿀 때 `<데이터>/config/mediamtx.yml`의 `authMethod`(켬 `http`, 끔 `internal`)·`authHTTPAddress`를 맞춘다. MediaMTX는 파일을 다시 읽음(재시작·root 없음). 평소(끔)에는 게이트웨이가 멈춰도 영상이 돈다. `apply.sh --reload`는 옛 nginx worker가 새 연결을 그만 받을 때까지 기다림(`docs/live-settings.md`) |
 | 0.90 | **로그인은 제품 빌드의 선택**(`docs/modes.md` 로그인): 워크스페이스(개발)는 늘 없음(시작 셸이 `WORKSPACE_AUTH=off`, 설정 탭 칸 없앰), 제품은 빌드할 때 넣을지 고름(`--login`, 빌드 창, product.json `login`, 기본 없음 → `PRODUCT_LOGIN`). 게이트웨이의 "제품이면 늘 켬"을 없앰. **배지 원칙**(ui/README.md): 배지는 info·warn·bad만, ok·idle은 보통 글자이고 패널 머리·위 띠에서는 숨김. 위 띠 "개발"·"인증 꺼짐"·"보드 연결됨", 설정 칸 "바로 적용" 없앰 |
 | 0.91 | **지도 타일**(`docs/map-tiles.md`): nginx `/maps/<종류>/<z>/<x>/<y>` = 오프라인 폴더(`<데이터>/maps`) → 보드가 온라인에서 받아 캐시 → `204`. 기본 종류 `osm`·`satellite`, `WORKSPACE_MAPS`·`WORKSPACE_MAPS_ONLINE`, 로그인 켬이면 `/media/`처럼 로그인한 사람만. 워커 패널에 **"제어" 탭**(선택: 운용 탭이 지도·영상으로 차서 운용 명령을 따로 둘 때, ui/worker-panels.md) |
-| 0.92 | **교차 출처 쓰기 거절**(아키텍처 기준 S4): 게이트웨이가 다른 출처에서 온 쓰기(Origin·`Sec-Fetch-Site`)를 403 `cross_origin`, 폼·글 본문을 415 로 거절 — 신분 확인보다 먼저, 로그인 켬·끔 모두(`gateway/core/access.cpp` `check_write_origin`). 토큰을 실은 요청·브라우저 아닌 도구는 그대로. **제품 로그인 기본 넣음**(`docs/modes.md` 로그인): 빼려면 `--login off`·`"login": false`, 빌드가 경고. **제품 HTTPS 기본 켬**(기준 S12, `docs/https.md`): 평문은 308 로 넘김(보드 안 127.0.0.1 은 그대로), 사용자 인증서면 HSTS(자체 서명에는 안 붙임), 워크스페이스(개발)는 그대로 끔 |
+| 0.92 | **교차 출처 쓰기 거절**(아키텍처 기준 S4): 게이트웨이가 다른 출처에서 온 쓰기(Origin·`Sec-Fetch-Site`)를 403 `cross_origin`, 폼·글 본문을 415 로 거절 — 신분 확인보다 먼저, 로그인 켬·끔 모두(`gateway/core/access.cpp` `check_write_origin`). 토큰을 실은 요청·브라우저 아닌 도구는 그대로. **제품 로그인 기본 넣음**(`docs/modes.md` 로그인): 빼려면 `--login off`·`"login": false`, 빌드가 경고. **제품 HTTPS 기본 켬**(기준 S12, `docs/https.md`): 평문은 308 로 넘김(보드 안 127.0.0.1 은 그대로), 사용자 인증서면 HSTS(자체 서명에는 안 붙임), 워크스페이스(개발)는 그대로 끔. **명령 보호는 막는 쪽으로**(기준 O7·S5, `docs/command-path.md` 4.2): libworker 0.20 — 허용 목록(`peers.json`)이 없거나 못 읽으면 쓰기 명령 거절(읽기는 통과), `guard` 칸이 없거나 모르는 값이면 `enforce`(Manager `command_guard` 도). 로그인 뺀 제품에 토큰도 없으면 게이트웨이가 매 시작 오류 줄. **묶음 서명**(기준 S16): 빌드가 SHA256SUMS 에 ECDSA P-256 서명(키 `WORKSPACE_RELEASE_KEY`, 기본 `~/.config/workspace/release-signing.pem`, 없으면 만들고 백업하라고 알림), 설치는 `install/product/verify-bundle.sh` 로 확인 — 처음 설치는 묶음 키를 `PREFIX/release.pub` 에 고정(`--trust-key` 로 미리 아는 키), 그 뒤로는 그 키가 서명한 묶음만. **같은 요청 한 번만**(기준 I5, `docs/command-path.md` 4.3): 화면이 명령마다 `request_id`, 답 못 받은 같은 명령은 1분 안 재시도에 같은 id, 게이트웨이가 워커까지 넘기고 libworker 0.20 이 보낸 곳+id 로 기억(끝났으면 기억한 응답 `replayed`, 도는 중이면 `in_progress` 409). **워치독**(기준 F2): 제품 서비스 `WatchdogSec=60`·`NotifyAccess=all`, Manager 가 모든 스레드가 살아 있을 때만 1 s 마다 `WATCHDOG=1`(알림 소켓은 Manager 만 — 워커 환경에서 지움), 설치가 `/etc/systemd/system.conf.d/<이름>-watchdog.conf` 에 `RuntimeWatchdogSec=60` — systemd 가 보드 하드웨어 워치독을 먹이고, systemd 가 멈추면 보드 리셋. **안전 상태까지 시간**(기준 F1): 틀 통합 시험이 마지막 갱신부터 `safe_state` 명령까지를 잰다(≤ `lease_ms`+50 ms+왕복). **위험 명령 확인을 게이트웨이도**(기준 F3, `docs/command-confirm.md`): 계약 `confirm` 명령은 `"confirmed": true` 없으면 428. **계약 인자 검사**(기준 I4): libworker 0.20 호스트가 역할 명령 인자를 io 정의 `args` 스키마로 모듈 앞에서 거절(bad_request). **설정 PUT 직렬화 문서 정정**(기준 B4, `docs/gateway.md` 2장): `settings_mu_` 는 PUT 만 하나씩 — 바로 적용이 3 s 멈춰도 설정 GET·health 는 늦지 않음을 시험으로 고정 |
 | 0.51 | **nginx 앞단**(`docs/gateway.md` 6.1): 설정 틀·`render.sh`, 시작 셸이 데이터 폴더에 설정을 만들어 워크스페이스 계정으로 띄움(시스템 nginx 안 씀, 점검 실패·없음이면 게이트웨이가 TCP로), 게이트웨이 `WORKSPACE_GATEWAY_TCP=0`, 시험 `rest/test_nginx_front.py`·`check.sh` |
 | 0.50 | **게이트웨이 C++ 판 구현**(`gateway/` CMake: core·src·lib 사본(cpp-httplib v0.18.3)·단위 시험). HTTP 수락 시험 `rest/test_rest_accept.py` 새로(`REST_BIN`으로 판을 고름). 시작 셸 `WORKSPACE_REST_IMPL=cpp`·`config/rest_impl`(기본 Python), `dev/release-worker.sh gateway`, `dev/check.sh`가 빌드·단위·수락·TSan. Python 판과 다른 점은 `docs/gateway.md` 6.1 |
 | 0.49 | **게이트웨이 설계 확정**(`docs/gateway.md`, 그림 `docs/gateway.svg`): Python REST → nginx(웹서버: 화면 파일·HTTPS·제한, 시작 셸이 워크스페이스 계정으로) + C++ 게이트웨이(Unix 소켓만, `gw.http`·`gw.up.<워커>`·`gw.mgr`·`gw.log`). 경로·응답 그대로, 신분 확인·역할·운용/정비 모드·명령 기록·Manager 캐시, 화면 전용 기능 금지 |

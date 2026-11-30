@@ -1,4 +1,5 @@
 #include "worker/host.hpp"
+#include "worker/schema.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -6,6 +7,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <set>
 
@@ -297,6 +299,39 @@ void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
         }
         if (!g.run) return reply(error_reply("forbidden", "not allowed: " + g.reason));
     }
+    // 같은 요청 한 번만(기준 I5, docs/command-path.md 4.3): 쓰기 명령에 request_id 가 있으면 보낸 곳마다 최근 결과를 기억한다.
+    // 응답 상한 뒤 다시 누른 SD 포맷·촬영·전원이 두 번 돌지 않게 — 끝났으면 기억한 응답, 아직 도는 중이면 in_progress
+    if (!g.read && req.contains("request_id") && req["request_id"].is_string()) {
+        const std::string rid = req["request_id"].get<std::string>();
+        if (rid.empty() || rid.size() > kRequestIdMax) return reply(error_reply("bad_request", "request_id must be 1..128 chars"));
+        const std::string key = g.from + std::string("\x1f") + rid;
+        const auto now = Clock::now();
+        for (auto it = recent_.begin(); it != recent_.end();)  // 오래된 것부터 버림(기억 시간·개수 상한)
+            it = (now - it->second.at > kRequestKeep && it->second.done) ? recent_.erase(it) : std::next(it);
+        if (const auto it = recent_.find(key); it != recent_.end()) {
+            if (it->second.cmd != cmd) return reply(error_reply("conflict", "request_id was used for " + it->second.cmd));
+            if (!it->second.done) return reply(error_reply("in_progress", "the same request is still running"));
+            Json again = it->second.resp;
+            if (again.is_object()) again["replayed"] = true;
+            return reply(again);
+        }
+        if (recent_.size() >= kRequestMax) {  // 가득 차면 끝난 것 중 가장 오래된 것
+            auto oldest = recent_.end();
+            for (auto it = recent_.begin(); it != recent_.end(); ++it)
+                if (it->second.done && (oldest == recent_.end() || it->second.at < oldest->second.at)) oldest = it;
+            if (oldest == recent_.end()) return reply(error_reply("busy", "too many requests still running"));
+            recent_.erase(oldest);
+        }
+        recent_[key] = {cmd, now, false, Json()};
+        reply = [this, key, inner = std::move(reply)](const Json& resp) {
+            if (auto it = recent_.find(key); it != recent_.end()) {
+                it->second.done = true;
+                it->second.resp = resp;
+                it->second.at = Clock::now();
+            }
+            inner(resp);
+        };
+    }
     if (!g.read) {  // 마지막 명령(get_status 공통 칸 last_command): 응답이 오면 ok를 채운다
         const auto t = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
         last_command_ = {{"cmd", cmd}, {"from", g.from.empty() ? Json(nullptr) : Json(g.from)}, {"t_mono_ns", t}, {"ok", nullptr}};
@@ -325,6 +360,17 @@ void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
                 leases_[def.role] = {cmd, from, origin, Clock::now() + std::chrono::milliseconds(def.ms)};
             inner(resp);
         };
+    }
+    // 계약의 인자 모양(기준 I4): 역할 명령은 모듈에 넘기기 전에 io 정의의 args 스키마로 거절한다 — 범위 밖 값이 장치까지 가지 않게
+    if (const auto sc = arg_schemas_.find(cmd); sc != arg_schemas_.end()) {
+        std::vector<std::string> errs;
+        validate_schema(args, sc->second.schema, sc->second.defs, "args", errs);
+        if (!errs.empty()) {
+            std::string msg = "invalid args:";
+            for (const auto& e : errs) msg += " " + e + ";";
+            msg.pop_back();
+            return reply(error_reply("bad_request", msg));
+        }
     }
     if (cmd == "get_status") return reply(ok_reply(status()));
     if (cmd == "__fault") {
@@ -821,17 +867,21 @@ Json call_module(Module& m, const std::string& cmd, const Json& args) {
 void Host::load_leases(const Json& provides) {
     lease_cmds_.clear();
     safe_states_.clear();
+    arg_schemas_.clear();
     if (!provides.is_object()) return;
     for (auto it = provides.begin(); it != provides.end(); ++it) {
         const Json& def = *it;
         if (!def.is_object()) continue;
         bool any = false;
         if (def.contains("commands") && def["commands"].is_object())
-            for (auto c = def["commands"].begin(); c != def["commands"].end(); ++c)
+            for (auto c = def["commands"].begin(); c != def["commands"].end(); ++c) {
+                if (c->is_object() && c->contains("args") && (*c)["args"].is_object())  // 인자 검사(기준 I4)
+                    arg_schemas_[c.key()] = {(*c)["args"], def.value("definitions", Json::object())};
                 if (c->is_object() && c->contains("lease_ms") && (*c)["lease_ms"].is_number_integer()) {
                     lease_cmds_[c.key()] = {it.key(), (*c)["lease_ms"].get<int>()};
                     any = true;
                 }
+            }
         if (def.contains("safe_state") && def["safe_state"].is_object()) safe_states_[it.key()] = def["safe_state"];
         if (any && !safe_states_.count(it.key()))
             std::fprintf(stderr, "%s: warning: role %s has lease commands but no safe_state (lease expiry does nothing)\n",

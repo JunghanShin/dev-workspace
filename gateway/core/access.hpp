@@ -92,6 +92,7 @@ bool is_worker_command(const std::string& path);  // POST /workers/<id>/command 
 enum class CmdKind { Read, Role, Other };
 struct CommandKinds {
     std::set<std::string> read, role, operate;
+    std::set<std::string> confirm;  // 계약에 "confirm"(확인 글)이 있는 명령 — 보내는 쪽이 확인했다는 표시가 있어야 한다(기준 F3)
     CmdKind of(const std::string& cmd) const {
         if (cmd == "get_status" || read.count(cmd)) return CmdKind::Read;
         return role.count(cmd) || operate.count(cmd) ? CmdKind::Role : CmdKind::Other;

@@ -8,6 +8,7 @@ int worker_error_status(const Json& code) {
     if (c == "bad_request") return 400;
     if (c == "forbidden") return 403;   // 설정상 금지·허용 목록 밖·명령 조건(0.86부터, 예전 500)
     if (c == "busy") return 409;        // 같은 동작이 진행 중·mission 대기 넘침(0.86부터, 예전 500)
+    if (c == "in_progress" || c == "conflict") return 409;  // 같은 request_id 가 아직 도는 중·다른 명령에 쓴 id(0.92)
     if (c == "unavailable") return 503;
     if (c == "timeout") return 504;
     return 500;  // internal과 모르는 code

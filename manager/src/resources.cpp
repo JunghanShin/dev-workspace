@@ -3,10 +3,13 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/eventfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
@@ -212,7 +215,24 @@ void Resources::run(worker::WorkerThread& t) {
             PM_ERROR("thread stalled: %s; exiting", who.c_str());
             ::_exit(4);
         }
+        // 다 살아 있을 때만 systemd 워치독을 먹인다 — 이 스레드가 멈추거나 위에서 끝나면 끊겨 systemd 가 서비스를 다시 띄운다
+        if (!notify_.empty() && !systemd_notify(notify_, "WATCHDOG=1")) PM_WARN("systemd watchdog ping failed (%s)", notify_.c_str());
     }
+}
+
+bool systemd_notify(const std::string& socket_path, const std::string& msg) {
+    if (socket_path.empty() || socket_path.size() >= sizeof(sockaddr_un::sun_path)) return false;
+    const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, socket_path.data(), socket_path.size());
+    if (addr.sun_path[0] == '@') addr.sun_path[0] = '\0';  // 추상 소켓
+    const socklen_t len = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + socket_path.size());
+    const bool ok = ::sendto(fd, msg.data(), msg.size(), MSG_NOSIGNAL, reinterpret_cast<sockaddr*>(&addr), len) ==
+                    static_cast<ssize_t>(msg.size());
+    ::close(fd);
+    return ok;
 }
 
 }  // namespace pm

@@ -292,6 +292,44 @@ struct Echo : worker::Module {
 };
 }  // namespace
 
+// 응답을 바로 안 주는 모듈(장치 일이 끝날 때 답함)
+struct Later : worker::Module {
+    int calls = 0;
+    worker::Reply held;
+    std::string name() const override { return "slow"; }
+    bool handle(const std::string& cmd, const worker::Json&, worker::Reply reply) override {
+        if (cmd != "format") return false;
+        ++calls;
+        held = std::move(reply);
+        return true;
+    }
+    worker::Json status() const override { return {{"calls", calls}}; }
+};
+
+// 같은 요청 한 번만(request_id, 기준 I5): 다시 보내도 모듈은 한 번만 불린다
+static void host_request_once() {
+    worker::Host host("test");
+    auto& a = host.add<Echo>("alpha");
+    auto& slow = host.add<Later>();
+    worker::Json r;
+    auto call = [&](const std::string& line) { r = nullptr; host.dispatch(line, [&r](const worker::Json& j) { r = j; }); return r; };
+    CHECK(call(R"({"cmd":"alpha.echo","request_id":"r1","args":{"x":1}})")["ok"] == true);
+    auto again = call(R"({"cmd":"alpha.echo","request_id":"r1","args":{"x":1}})");
+    CHECK(again["ok"] == true && again["replayed"] == true && again["data"]["args"]["x"] == 1);
+    CHECK(a.calls == 1);
+    CHECK(call(R"({"cmd":"alpha.echo","request_id":"r2"})")["ok"] == true && a.calls == 2);   // 다른 id 는 새 요청
+    CHECK(call(R"({"cmd":"alpha.echo"})")["ok"] == true && a.calls == 3);                     // id 없으면 예전대로
+    CHECK(call(R"({"cmd":"slow.format","request_id":"r1"})")["error"]["code"] == "conflict"); // 같은 id 다른 명령
+    CHECK(call(R"({"cmd":"alpha.echo","request_id":""})")["error"]["code"] == "bad_request");
+    // 아직 도는 중: 두 번째는 in_progress, 모듈은 한 번. 끝난 뒤에는 기억한 응답
+    CHECK(call(R"({"cmd":"slow.format","request_id":"f1"})").is_null());
+    CHECK(call(R"({"cmd":"slow.format","request_id":"f1"})")["error"]["code"] == "in_progress");
+    CHECK(slow.calls == 1);
+    slow.held(worker::ok_reply({{"formatted", true}}));
+    auto done = call(R"({"cmd":"slow.format","request_id":"f1"})");
+    CHECK(done["ok"] == true && done["replayed"] == true && done["data"]["formatted"] == true && slow.calls == 1);
+}
+
 static void host_dispatch() {
     worker::Host host("test");
     auto& a = host.add<Echo>("alpha");
@@ -796,9 +834,10 @@ static void guard_table() {
         CHECK(g.check(me, "get_status", "").read);
     }
     worker::CommandGuard g("w1", path);
-    // 표가 아직 없음: 실행하고 기록
+    // 표가 아직 없음: 누가 보냈는지 가릴 수 없으니 쓰기는 거절, 읽기는 통과
     auto d = g.check(me, "alpha.echo", "");
-    CHECK(d.run && d.violation && d.reason == "no peers table yet");
+    CHECK(!d.run && d.violation && d.reason == "no peers table yet");
+    CHECK(g.check(me, "get_status", "").run);
     // 이 프로세스 = 게이트웨이(믿는 곳): 적힌 from을 씀, "*"
     write_text(path, R"({"guard": "warn", "peers": {"gateway": {"pid": )" + std::to_string(me) +
                          R"(, "trusted_from": true}}, "workers": {"w1": {"read": ["get_status", "x.get"],
@@ -827,6 +866,14 @@ static void guard_table() {
     // off: 보지 않음(읽기 표만)
     write_text(path, R"({"guard": "off", "peers": {}, "workers": {}})");
     CHECK(g.check(me, "alpha.echo", "").run && !g.check(me, "alpha.echo", "").violation);
+    // guard 칸이 없거나 모르는 값: enforce(막는 쪽)
+    write_text(path, R"({"peers": {}, "workers": {"w1": {"allow": {"gateway": "*"}}}})");
+    CHECK(g.mode() == "enforce" || !g.check(me, "alpha.echo", "").run);
+    CHECK(!g.check(me, "alpha.echo", "").run && g.mode() == "enforce");
+    write_text(path, R"({"guard": "strict", "peers": {}, "workers": {"w1": {"allow": {"gateway": "*"}}}})");
+    CHECK(!g.check(me, "alpha.echo", "").run && g.mode() == "enforce");
+    write_text(path, R"({"guard": "off", "peers": {}, "workers": {}})");
+    CHECK(g.check(me, "alpha.echo", "").run);
     // 깨진 파일: 직전 표(off) 그대로
     write_text(path, "{broken");
     CHECK(g.mode() == "off" || g.check(me, "alpha.echo", "").run);
@@ -1012,6 +1059,25 @@ struct Mount : worker::Module {
     }
 };
 }  // namespace
+
+// 계약 인자 검사(기준 I4): 역할 명령은 io 정의의 args 스키마로 모듈 앞에서 거절한다(범위 밖 값이 장치에 가지 않게)
+static void command_args_checked() {
+    worker::Host host("test");
+    auto& m = host.add<Mount>();
+    host.load_leases(worker::Json::parse(R"({"mount": {"name": "mount", "commands": {
+        "mount.angle": {"args": {"type": "object", "required": ["deg"],
+                                 "properties": {"deg": {"type": "number", "minimum": -90, "maximum": 90}}}},
+        "mount.stop": {}}}})"));
+    worker::Json r;
+    auto call = [&](const std::string& line) { host.dispatch(line, [&r](const worker::Json& j) { r = j; }); return r; };
+    CHECK(call(R"({"cmd": "mount.angle", "args": {"deg": 30}})")["ok"] == true);
+    auto bad = call(R"({"cmd": "mount.angle", "args": {"deg": 120}})");
+    CHECK(bad["error"]["code"] == "bad_request" && bad["error"]["message"].get<std::string>().find("args.deg") != std::string::npos);
+    CHECK(call(R"({"cmd": "mount.angle"})")["error"]["code"] == "bad_request");               // 필요한 칸 없음
+    CHECK(call(R"({"cmd": "mount.angle", "args": {"deg": 1, "speed": 9}})")["ok"] == false);  // 계약에 없는 칸
+    CHECK(call(R"({"cmd": "mount.stop", "args": {"anything": 1}})")["ok"] == true);           // args 스키마 없는 명령은 그대로
+    CHECK(m.got == std::vector<std::string>({"angle", "stop"}));                               // 거절한 것은 모듈에 안 감
+}
 
 static void command_lease() {
     char dir[] = "/tmp/lw-lease-XXXXXX";
@@ -1213,6 +1279,8 @@ int main() {
     manager_link_tools();
     inputs_resolve_and_host();
     guard_table();
+    host_request_once();
+    command_args_checked();
     host_guard_and_last_command();
     queue_drop_oldest();
     queue_reject();

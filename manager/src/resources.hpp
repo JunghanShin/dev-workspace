@@ -41,6 +41,9 @@ public:
     void set_pgids(std::vector<int> pgids);       // 루프
     bool take(std::map<int, Json>& out);          // 루프: 새 값이 있으면 true
     int wake_fd() const { return efd_; }
+    // systemd 워치독(기준 F2, design.md 11.4): 모든 스레드가 살아 있을 때만 1 s 마다 WATCHDOG=1 을 이 소켓에 보낸다.
+    // 비우면 보내지 않는다(워크스페이스 개발·시험). 시작 전에 부른다
+    void set_systemd_notify(std::string socket_path) { notify_ = std::move(socket_path); }
 
 private:
     void run(worker::WorkerThread& t);
@@ -52,6 +55,10 @@ private:
     std::map<int, Json> latest_;
     bool fresh_ = false;
     int efd_ = -1;
+    std::string notify_;
 };
+
+// $NOTIFY_SOCKET 에 한 줄 보내기(libsystemd 없이 sd_notify 와 같음, '@' 로 시작하면 추상 소켓). 실패는 false
+bool systemd_notify(const std::string& socket_path, const std::string& msg);
 
 }  // namespace pm

@@ -153,9 +153,17 @@ int main(int argc, char** argv) {
     CHECK(cmd("a", "lease.renew", {{"role", "example"}})["ok"] == true);
     std::this_thread::sleep_for(std::chrono::milliseconds(150));
     CHECK(status("a")["leases"].contains("example"));  // 갱신해서 아직 있음
+    // 안전 상태까지 시간(기준 F1): 마지막 갱신을 보낸 때부터 safe_state 명령이 들어간 때(호스트의 단조 시각)까지 ≤ lease_ms + 50 ms
+    // (타이머 50 ms) + 왕복 여유. 명령한 쪽이 죽거나(SIGKILL) 끊겨도 같은 길이다 — 워커는 갱신이 오지 않는 것만 본다
+    const auto renew_sent = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch()).count();
+    CHECK(cmd("a", "lease.renew", {{"role", "example"}})["ok"] == true);
     CHECK(wait_until([] { return status("a")["leases"].empty(); }, 2000));  // 갱신이 끊기면 끝
     CHECK(status("a")["last_command"].value("cmd", std::string()) == "source.normal");
     CHECK(status("a")["last_command"].value("from", std::string()) == "lease");
+    const double to_safe_ms = (status("a")["last_command"].value("t_mono_ns", int64_t(0)) - renew_sent) / 1e6;
+    std::printf("lease 300 ms -> safe state after %.1f ms\n", to_safe_ms);
+    CHECK(to_safe_ms >= 295 && to_safe_ms <= 300 + 50 + 30);
 
     // 2) 워커 둘: b가 a의 데이터·상태를 받고, a에 명령한다
     pid_t b = start("b", {{"source", {{"rate_hz", 5}}}, {"peer", {{"peer", "a"}}}});

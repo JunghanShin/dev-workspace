@@ -3,6 +3,7 @@
 //
 //   - 허용 목록 파일 위치는 환경 변수 WORKSPACE_PEERS_FILE(process-manager가 띄울 때 넣음). 없으면(단독 실행) 보지 않는다
 //   - 판단은 없다: 표대로 넣고 뺀다. guard "warn"이면 어긋나도 실행하고 기록만, "enforce"면 거절
+//   - 표가 없거나 못 읽으면 쓰기 명령은 거절(누가 보냈는지 가릴 수 없다), 칸이 없거나 모르는 guard 값은 enforce
 //   - 명령이 올 때 파일 바뀐 시각을 보고 바뀌었으면 다시 읽는다(워커를 다시 시작하지 않음)
 // 스레드 안전하지 않다(호스트 루프에서만).
 #pragma once
@@ -33,7 +34,7 @@ public:
     Decision check(int pid, const std::string& cmd, const std::string& claimed_from);
 
     bool enabled() const { return !path_.empty(); }
-    const std::string& mode() const { return guard_; }  // off·warn·enforce(표가 없으면 warn)
+    const std::string& mode() const { return guard_; }  // off·warn·enforce(칸이 없거나 모르는 값이면 enforce)
 
 private:
     struct Peer {
@@ -45,7 +46,7 @@ private:
     std::string id_, path_;
     long long mtime_ns_ = -1;
     bool loaded_ = false;
-    std::string guard_ = "warn";
+    std::string guard_ = "enforce";
     std::map<std::string, Peer> peers_;
     std::set<std::string> read_;
     std::map<std::string, std::set<std::string>> allow_;  // 곳 → 허용 명령

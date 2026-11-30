@@ -1116,7 +1116,15 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
     ctx.read = kinds_of(id).of(ctx.cmd) == CmdKind::Read;
     // 운용 모드: 읽기·역할 명령만(워커 전용·계약에 없는 명령은 개발 모드에서, docs/command-path.md 3장)
     if (mode().mode != "development" && kinds_of(id).of(ctx.cmd) == CmdKind::Other) return development_required();
+    // 위험 명령 확인(기준 F3, docs/command-confirm.md): 계약에 confirm 이 있는 명령은 보내는 쪽이 사람에게 물었다는 표시가 있어야 한다.
+    // 화면만 묻던 것을 게이트웨이도 본다 — 다른 도구·스크립트가 확인 없이 SD 포맷 같은 일을 보내지 못하게
+    if (kinds_of(id).confirm.count(ctx.cmd) && get_or(b.value, "confirmed", Json(nullptr)) != Json(true))
+        return json_error(428, "confirmation_required", ctx.cmd + " needs confirmation (send \"confirmed\": true after asking)");
     const Json& args = get_or(b.value, "args", Json(nullptr));
+    // 같은 요청 한 번만(기준 I5, docs/command-path.md 4.3): 화면이 붙인 request_id 를 워커까지 그대로(워커 libworker 가 기억)
+    const Json rid = get_or(b.value, "request_id", Json(nullptr));
+    if (!rid.is_null() && (!rid.is_string() || rid.get<std::string>().empty() || rid.get<std::string>().size() > 128))
+        return json_error(400, "bad_request", "request_id must be a string of 1..128 chars");
     // 읽기가 아닌 명령은 명령 입구(mission-manager)가 있으면 그리로(managers/mission/design.md 2장). 떠 있지 않으면 503(우회 안 함)
     if (kinds_of(id).of(ctx.cmd) != CmdKind::Read) {
         const std::string entry = mission_entry();
@@ -1131,6 +1139,7 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
             mreq["cmd"] = "mission.send";
             mreq["args"] = Json{{"target", id}, {"cmd", b.value["cmd"]}, {"args", py_truthy(args) ? args : Json::object()}};
             mreq["from"] = ctx.from;
+            if (rid.is_string()) mreq["request_id"] = rid;  // 입구가 한 번만 넘기게(입구 libworker 가 기억)
             const std::string mpath = socket_path(mresp, "command_socket", cfg_.data_dir, "cmd", entry);
             const CommandResult mr = worker_command(mpath, mreq, 1.0, command_timeout_.load());
             if (mr.kind == CommandResult::NoSocket)
@@ -1151,6 +1160,7 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
     request["cmd"] = b.value["cmd"];
     request["args"] = py_truthy(args) ? args : Json::object();
     request["from"] = ctx.from;  // 워커는 게이트웨이(믿는 곳)가 붙인 것만 쓴다(docs/command-path.md 5장)
+    if (rid.is_string()) request["request_id"] = rid;
     const CommandResult r = worker_command(path, request, 1.0, command_timeout_.load());
     return finish_command(id, r);
 }

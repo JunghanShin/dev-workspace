@@ -207,7 +207,8 @@ public:
     const std::string& current_from() const { return current_from_; }
 
     // ---- 명령 임대(워크스페이스 docs/command-lease.md, libworker 0.15) ----
-    // 계약(provides 역할 정의)의 명령 "lease_ms"·역할 "safe_state"로 임대 표를 만든다. run이 시작할 때 내장 io로 부른다.
+    // 계약(provides 역할 정의)의 명령 "lease_ms"·역할 "safe_state"로 임대 표를, 명령 "args"로 인자 검사 표를 만든다(0.20).
+    // run이 시작할 때 내장 io로 부른다.
     // 시험에서는 provides 객체({"<역할>": 정의})를 직접 넘겨도 된다
     void load_leases(const Json& provides);
     // 기한이 지난 임대: 그 역할의 safe_state 명령을 모듈에 넣고 이벤트를 쌓는다(run 루프가 부름, 시험에서도)
@@ -274,6 +275,22 @@ private:
     std::map<std::string, bool> input_up_;  // 모듈이 알린 연결 상태
     Json last_command_;
     std::map<std::string, TimePoint> guard_logged_;
+    // 같은 요청 한 번만(request_id): 보낸 곳 + id → 명령·응답. 끝난 것은 kRequestKeep 동안, 최대 kRequestMax 개
+    struct Recent {
+        std::string cmd;
+        TimePoint at;
+        bool done = false;
+        Json resp;
+    };
+    std::map<std::string, Recent> recent_;
+    // 역할 명령 → 인자 스키마(내장 계약 provides 의 args, 그 역할의 definitions)
+    struct ArgSchema {
+        Json schema, defs;
+    };
+    std::map<std::string, ArgSchema> arg_schemas_;
+    static constexpr size_t kRequestMax = 256;
+    static constexpr size_t kRequestIdMax = 128;
+    static constexpr std::chrono::seconds kRequestKeep{600};
     std::string command_socket_, stream_socket_;
     double watchdog_sec_ = 3, stop_timeout_sec_ = 5, thread_stall_sec_ = 2;
     // 가짜 장치 모드: "sim": {"cmd": "<프로그램> <인자>"} → 호스트가 자식으로 띄우고 죽으면 다시 띄움

@@ -18,7 +18,7 @@ void CommandGuard::reload() {
                             : 0;
     if (m == mtime_ns_) return;
     mtime_ns_ = m;
-    if (m == 0) {  // 표가 아직 없음(process-manager가 곧 씀): warn처럼
+    if (m == 0) {  // 표가 아직 없음(process-manager가 곧 씀): 쓰기 명령은 거절(check)
         loaded_ = false;
         return;
     }
@@ -27,7 +27,7 @@ void CommandGuard::reload() {
         std::ifstream in(path_);
         doc = json::parse(in);
     } catch (const std::exception&) {
-        return;  // 깨졌거나 쓰는 중: 직전 표를 그대로(처음이면 warn처럼)
+        return;  // 깨졌다(쓰기는 임시 파일 → rename 이라 쓰는 중은 없다): 직전 표를 그대로(처음이면 쓰기 거절)
     }
     if (!doc.is_object()) return;
     std::map<std::string, Peer> peers;
@@ -56,8 +56,8 @@ void CommandGuard::reload() {
                 for (const auto& c : a)
                     if (c.is_string()) allow[who].insert(c.get<std::string>());
         }
-    guard_ = doc.value("guard", std::string("warn"));
-    if (guard_ != "off" && guard_ != "warn" && guard_ != "enforce") guard_ = "warn";
+    guard_ = doc.value("guard", std::string("enforce"));
+    if (guard_ != "off" && guard_ != "warn" && guard_ != "enforce") guard_ = "enforce";  // 모르는 값은 막는 쪽으로
     peers_ = std::move(peers);
     read_ = std::move(read);
     allow_ = std::move(allow);
@@ -89,9 +89,10 @@ CommandGuard::Decision CommandGuard::check(int pid, const std::string& cmd, cons
     else d.from = who;  // 믿지 않는 곳이 적은 from은 무시
     d.read = cmd == "get_status" || read_.count(cmd) > 0;
     if (d.read) return d;
-    if (!loaded_) {  // 표가 없거나 아직 못 읽음: 실행하고 기록(목표 ④·6장)
+    if (!loaded_) {  // 표가 없거나 못 읽음: 누가 보냈는지 가릴 수 없으니 쓰기는 거절(읽기는 위에서 통과)
         d.violation = true;
         d.reason = "no peers table yet";
+        d.run = false;
         return d;
     }
     if (guard_ == "off") return d;

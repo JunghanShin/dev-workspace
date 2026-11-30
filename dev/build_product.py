@@ -283,6 +283,7 @@ def stage_tree(product, info, stage, version):
                 continue
             shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
     cp("install/product/install.sh", "install.sh")
+    cp("install/product/verify-bundle.sh", "verify-bundle.sh")
     for name, val in (("PRODUCT_NAME", product["name"]), ("VERSION", version),
                       ("PRODUCT_UI", "1" if product.get("ui") else "0"),
                       ("PRODUCT_POWER_MODE", product.get("power_mode") or "keep"),
@@ -367,13 +368,42 @@ cd "$R/src"
             pass
 
 
+def signing_key():
+    """묶음 서명 키(ECDSA P-256, PEM). WORKSPACE_RELEASE_KEY 또는 ~/.config/workspace/release-signing.pem, 없으면 만든다.
+    이 키로 처음 설치한 장비는 이 키가 서명한 묶음만 받는다(install/product/verify-bundle.sh) — 잃으면 장비마다 다시 설치해야 한다"""
+    key = os.environ.get("WORKSPACE_RELEASE_KEY") or os.path.join(os.path.expanduser("~"), ".config", "workspace",
+                                                                 "release-signing.pem")
+    if not os.path.exists(key):
+        os.makedirs(os.path.dirname(key), mode=0o700, exist_ok=True)
+        old = os.umask(0o077)
+        try:
+            subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", key], check=True,
+                           capture_output=True)
+        finally:
+            os.umask(old)
+        print("warning: created a new bundle signing key at %s — back it up; devices installed from bundles it signs"
+              " accept only bundles signed by it" % key, flush=True)
+    return key
+
+
+def sign(stage, key):
+    """SHA256SUMS 서명(SHA256SUMS.sig, DER)과 공개 키(release.pub). 공개 키는 sums 전에 놓아 목록에도 들어간다"""
+    subprocess.run(["openssl", "dgst", "-sha256", "-sign", key, "-out", os.path.join(stage, "SHA256SUMS.sig"),
+                    os.path.join(stage, "SHA256SUMS")], check=True, capture_output=True)
+
+
+def write_public_key(stage, key):
+    subprocess.run(["openssl", "ec", "-in", key, "-pubout", "-out", os.path.join(stage, "release.pub")], check=True,
+                   capture_output=True)
+
+
 def sums(stage):
     lines = []
     for dp, _, fs in os.walk(stage):
         for f in sorted(fs):
             p = os.path.join(dp, f)
             rel = os.path.relpath(p, stage)
-            if rel == "SHA256SUMS" or os.path.islink(p):
+            if rel in ("SHA256SUMS", "SHA256SUMS.sig") or os.path.islink(p):
                 continue
             h = hashlib.sha256(open(p, "rb").read()).hexdigest()
             lines.append("%s  %s" % (h, rel))
@@ -419,7 +449,10 @@ def build(a):
                     "compiled": not a.skip_compile, "stripped": not a.skip_compile,
                     "note": "worker binaries are stripped; workspace/bin/BUILD sha256 refers to the unstripped release"}
         json.dump(manifest, open(os.path.join(stage, "MANIFEST.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+        key = signing_key()
+        write_public_key(stage, key)
         sums(stage)
+        sign(stage, key)  # 장비는 미리 둔 공개 키로 이 서명을 확인한 뒤에만 설치한다(기준 S16)
         progress(96, "압축")
         with tarfile.open(out + ".part", "w:gz") as t:
             t.add(stage, arcname=name)

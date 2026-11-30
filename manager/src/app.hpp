@@ -41,7 +41,7 @@ struct AppConfig {
     bool product = false, config_write = true;
     // 명령 길(docs/command-path.md 4장)
     std::string connections_path, peers_path;
-    std::string command_guard = "warn";
+    std::string command_guard = "enforce";
     Json boot_id;
 };
 
