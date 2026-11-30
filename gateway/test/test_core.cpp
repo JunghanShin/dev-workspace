@@ -765,6 +765,40 @@ void test_mediamtx_yaml() {
     CHECK(mediamtx_auth_yaml(nested, true, 8079).find("    authMethod: x\n") != std::string::npos);
 }
 
+// 교차 출처 쓰기(S4): 다른 웹페이지가 보내는 쓰기는 거절, 이 보드 화면·토큰·도구는 통과
+void test_write_origin() {
+    auto v = [](const char* method, const char* origin, const char* site, const char* ctype, long long len,
+                bool bearer = false) {
+        WriteRequest w;
+        w.method = method;
+        w.origin = origin;
+        w.sec_fetch_site = site;
+        w.host = "board.local:8080";
+        w.content_type = ctype;
+        w.content_length = len;
+        w.bearer = bearer;
+        return check_write_origin(w).status;
+    };
+    // 이 보드 화면(같은 출처) · 브라우저 아닌 도구(머리 없음) · 읽기
+    CHECK_EQ(v("POST", "http://board.local:8080", "same-origin", "application/json", 10), 0);
+    CHECK_EQ(v("POST", "https://BOARD.local:8080", "", "application/json; charset=utf-8", 10), 0);
+    CHECK_EQ(v("POST", "", "", "", 10), 0);
+    CHECK_EQ(v("POST", "", "", "", 0), 0);
+    CHECK_EQ(v("GET", "http://evil.example", "cross-site", "", 0), 0);
+    // 다른 웹페이지
+    CHECK_EQ(v("POST", "http://evil.example", "cross-site", "application/json", 10), 403);
+    CHECK_EQ(v("POST", "http://board.local:9999", "", "", 0), 403);  // 같은 호스트 다른 포트도 다른 출처
+    CHECK_EQ(v("PUT", "null", "", "application/json", 10), 403);
+    CHECK_EQ(v("DELETE", "", "cross-site", "", 0), 403);
+    CHECK_EQ(v("POST", "", "same-site", "", 0), 403);
+    // 폼·글 본문(사전 요청 없이 보낼 수 있는 형식)
+    CHECK_EQ(v("POST", "", "", "text/plain", 10), 415);
+    CHECK_EQ(v("POST", "http://board.local:8080", "same-origin", "application/x-www-form-urlencoded", 10), 415);
+    CHECK_EQ(v("POST", "", "", "Multipart/Form-Data; boundary=x", 10), 415);
+    // 토큰을 실었으면 브라우저 쿠키가 아니다
+    CHECK_EQ(v("POST", "http://evil.example", "cross-site", "text/plain", 10, true), 0);
+}
+
 void test_media_auth() {
     CHECK_EQ(worker_error_status(Json("bad_request")), 400);
     CHECK_EQ(worker_error_status(Json("forbidden")), 403);
@@ -863,6 +897,7 @@ int main() {
     test_record_line();
     test_settings();
     test_media_auth();
+    test_write_origin();
     test_mediamtx_yaml();
     std::cout << (g_fail ? "FAILED " : "OK ") << g_checks - g_fail << "/" << g_checks << " checks\n";
     return g_fail ? 1 : 0;

@@ -95,7 +95,7 @@ function buildDialog(ctx) {
   b.profile.addEventListener("change", () => { pickPower(); runCheck(ctx); });
   // 전원 모드: 장비에 설치할 때 맞출 nvpmodel 모드. 기본은 프로필 product.json의 power_mode
   b.power = h("select", { title: "장비 설치(install.sh)가 맞출 Jetson 전원 모드. 그대로 = 장비 설정을 건드리지 않음" });
-  // 로그인: 제품에 넣을지(docs/modes.md). 기본은 product.json login(없으면 넣지 않음)
+  // 로그인: 제품에 넣을지(docs/modes.md). 기본은 product.json login(없으면 넣음)
   b.login = h("select", { title: "제품 화면·REST·영상에 로그인을 넣을지. 워크스페이스(개발)에는 로그인이 없다" },
     h("option", { value: "off" }, "없음"), h("option", { value: "on" }, "넣음"));
   b.checks = h("tbody");
@@ -159,7 +159,7 @@ function pickPower() {
   const want = (p && p.power_mode) || "keep";
   if (![...b.power.options].some((o) => o.value === want)) b.power.append(new Option(want, want));
   b.power.value = want;
-  b.login.value = (p && p.login) || "off";
+  b.login.value = (p && p.login) || "on";
 }
 
 function showCheck(ctx) {

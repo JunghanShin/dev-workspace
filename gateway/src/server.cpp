@@ -574,11 +574,26 @@ Reply Gateway::handle(const RequestView& rq, const std::function<Body()>& body, 
     ctx.auth = auth_slot();  // 이 요청 내내 같은 것(설정 탭에서 바뀌어도)
     Auth& auth = *ctx.auth->auth;
     try {
-        who = auth.identify(rq);
-        ctx.from = who.via == "token" ? "remote:" + who.token : "screen";
-        const Decision d = auth.authorize(who, rq);
-        if (!d.allowed) r = json_error(d.status, d.code, d.message);
-        else r = dispatch(rq, body, remote, who, ctx);
+        // 교차 출처 쓰기는 신분 확인보다 먼저 막는다(로그인 켬·끔 모두 — 쿠키·익명 권한을 다른 웹페이지가 빌려 쓰지 못하게)
+        WriteRequest wr;
+        wr.method = rq.method;
+        wr.origin = rq.header("Origin");
+        wr.sec_fetch_site = rq.header("Sec-Fetch-Site");
+        wr.host = rq.header("Host");
+        wr.content_type = rq.header("Content-Type");
+        long long cl = 0;
+        if (py_int(rq.header("Content-Length"), cl)) wr.content_length = cl;
+        wr.bearer = !bearer_token(rq.header("Authorization")).empty();
+        const WriteVerdict wv = check_write_origin(wr);
+        if (wv.status != 0) {
+            r = json_error(wv.status, wv.code, wv.message);
+        } else {
+            who = auth.identify(rq);
+            ctx.from = who.via == "token" ? "remote:" + who.token : "screen";
+            const Decision d = auth.authorize(who, rq);
+            if (!d.allowed) r = json_error(d.status, d.code, d.message);
+            else r = dispatch(rq, body, remote, who, ctx);
+        }
     } catch (const std::exception& e) {  // 처리 실패가 게이트웨이를 멈추지 않게
         GW_ERROR("%s %s failed: %s", rq.method.c_str(), rq.path.c_str(), e.what());
         r = json_error(500, "internal", e.what());
@@ -1299,7 +1314,7 @@ Reply Gateway::product_build(const std::string& method, const std::string& path,
         const Json power = obj.is_object() ? obj.value("power_mode", Json(nullptr)) : Json(nullptr);
         if (!power.is_null() && (!power.is_string() || !valid_power_mode(power.get<std::string>())))
             return json_error(400, "bad_request", "power_mode must be a mode name or keep");
-        // 제품에 로그인을 넣을지(docs/modes.md): "on"/"off", 없으면 product.json "login"(기본 off)
+        // 제품에 로그인을 넣을지(docs/modes.md): "on"/"off", 없으면 product.json "login"(기본 on)
         const Json login = obj.is_object() ? obj.value("login", Json(nullptr)) : Json(nullptr);
         if (!login.is_null() && (!login.is_string() || (login != "on" && login != "off")))
             return json_error(400, "bad_request", "login must be on or off");

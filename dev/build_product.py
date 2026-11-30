@@ -3,7 +3,7 @@
 워크스페이스(개발 작업대)에서 개발 부품을 걷어내고 장비에 올릴 결과물 하나를 만든다:
   넣음: 확정 워커 실행 파일(workspace/bin, 소스와 같은지 확인), Manager·게이트웨이·시스템 모니터·매니저(C++ 확정 실행 파일),
         잠근 설정(워커마다 고른 프리셋 하나), 프로필, 시작 셸, 제품 설치 스크립트(서비스·되돌리기),
-        기본 화면(셸 + 시스템 모니터 + 워커 패널, product.json ui=true일 때), 전원 모드(설치가 맞춤, power_mode), 로그인(넣을지 고름, login 기본 없음)
+        기본 화면(셸 + 시스템 모니터 + 워커 패널, product.json ui=true일 때), 전원 모드(설치가 맞춤, power_mode), 로그인(기본 넣음, 빼려면 login false·--login off)
   뺌:   소스·깃·문서·배포 키·빌드 도구, 가짜 장치(*-sim, libfake_*), 다른 프리셋, 개발 빌드 후보(build/),
         진단·설정 화면(로그·명령 이력·워크스페이스)
 결과: <out>/<이름>-<버전>.tar.gz (풀어서 sudo bash install.sh --owner <계정>)
@@ -93,8 +93,9 @@ def profiles():
 
 
 def login_of(product):
-    """제품에 로그인을 넣을지(docs/modes.md): product.json "login"(true/false, 기본 false) → "on"/"off""""
-    return "on" if product.get("login") is True else "off"
+    """제품에 로그인을 넣을지(docs/modes.md): product.json "login"(true/false, 기본 true) → "on"/"off".
+    장비는 같은 망의 누구나 닿는 곳에 놓이므로 기본은 넣는다 — 빼는 것은 명시한 선택(false·--login off)만"""
+    return "off" if product.get("login") is False else "on"
 
 
 def load_product(profile):
@@ -389,6 +390,9 @@ def build(a):
         raise BuildError("bad power_mode: %r" % product.get("power_mode"))
     benv = board_env()
     local = is_local(a.local, benv)
+    if login_of(product) == "off":  # 뺀 것은 묶음 결과와 로그에 남긴다(조용히 열린 제품이 나가지 않게)
+        print("warning: login is off for this product — the screen, REST and video are open to anyone on the network"
+              " unless WORKSPACE_REST_TOKEN is set", flush=True)
     progress(1, "점검")
     items, info = check(product, local, a.allow_dirty, a.out)
     bad = [i for i in items if not i["ok"]]
@@ -445,7 +449,7 @@ def main():
     ap.add_argument("--local", action="store_true", help="compile here (this machine is the aarch64 board)")
     ap.add_argument("--replace", action="store_true", help="after success, remove other bundles in --out")
     ap.add_argument("--power-mode", help="power mode the device install sets (e.g. MAXN_SUPER, 25W, keep); default product.json power_mode")
-    ap.add_argument("--login", choices=("on", "off"), help="put login into the product (default product.json login, else off)")
+    ap.add_argument("--login", choices=("on", "off"), help="put login into the product (default product.json login, else on)")
     ap.add_argument("--check", action="store_true", help="only run the pre-build checks")
     ap.add_argument("--json", action="store_true", help="with --check: print JSON")
     ap.add_argument("--profiles", action="store_true", help="list profiles that have product.json (JSON)")

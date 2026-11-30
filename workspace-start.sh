@@ -140,7 +140,7 @@ read_kv "$DATA/config/workspace.env" WORKSPACE_REST_BIND WORKSPACE_REST_PORT WOR
   WORKSPACE_REST_TOKEN WORKSPACE_UI WORKSPACE_GATEWAY_CACHE WORKSPACE_ACCESS_MODE \
   WORKSPACE_HTTPS WORKSPACE_HTTPS_PORT WORKSPACE_HTTPS_CERT WORKSPACE_HTTPS_KEY WORKSPACE_HTTP_REDIRECT
 
-# 로그인(docs/modes.md): 워크스페이스(개발)는 늘 없음. 제품은 빌드할 때 고른 값(묶음의 PRODUCT_LOGIN, 기본 off).
+# 로그인(docs/modes.md): 워크스페이스(개발)는 늘 없음. 제품은 빌드할 때 고른 값(묶음의 PRODUCT_LOGIN, 빌드 기본 on — 파일이 없는 옛 묶음만 off).
 # workspace.env의 WORKSPACE_AUTH는 읽지 않는다
 WORKSPACE_AUTH=off
 if [[ "${WORKSPACE_PRODUCT:-0}" == 1 && -f "$ROOT/PRODUCT_LOGIN" ]]; then

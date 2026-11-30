@@ -71,6 +71,20 @@ bool open_path(const std::string& path, bool ui_enabled);
 Need classify(const std::string& method, const std::string& path, bool ui_enabled);
 bool allows(Role role, Need need);
 
+// ---- 교차 출처 쓰기(S4, docs/gateway.md 2장) ----
+// 브라우저가 묻지 않고(사전 요청 없이) 보낼 수 있는 쓰기만 막는다 — 같은 망의 다른 웹페이지가 쿠키·익명 권한으로
+// 워커·장치 명령을 보내지 못하게. 토큰(Authorization: Bearer)을 실은 요청과 브라우저 아닌 도구(Origin·Sec-Fetch-Site 없음)는 그대로.
+struct WriteRequest {
+    std::string method, origin, sec_fetch_site, host, content_type;
+    long long content_length = 0;
+    bool bearer = false;
+};
+struct WriteVerdict {
+    int status = 0;  // 0 = 통과, 403·415 = 거절
+    std::string code, message;
+};
+WriteVerdict check_write_origin(const WriteRequest& w);
+
 // ---- 운용/개발 모드(docs/command-path.md 3장) ----
 bool is_worker_command(const std::string& path);  // POST /workers/<id>/command 경로
 // 워커 명령의 종류: 계약(get_io 답)으로. 읽기(get_status, "read": true) · 역할 명령(provides)과 "operate": true인 명령 ·

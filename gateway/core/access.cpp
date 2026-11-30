@@ -194,6 +194,44 @@ const char* need_name(Need n) {
     return "?";
 }
 
+namespace {
+// "scheme://host[:port][/...]" 의 host[:port](소문자). 모양이 아니면 ""
+std::string origin_host(const std::string& origin) {
+    const size_t p = origin.find("://");
+    if (p == std::string::npos) return "";
+    std::string rest = origin.substr(p + 3);
+    const size_t slash = rest.find('/');
+    if (slash != std::string::npos) rest.resize(slash);
+    return to_lower(rest);
+}
+// 브라우저가 사전 요청 없이 보낼 수 있는 본문 형식(폼·글)
+bool simple_body_type(const std::string& content_type) {
+    std::string t = to_lower(strip(content_type.substr(0, content_type.find(';'))));
+    return t == "application/x-www-form-urlencoded" || t == "multipart/form-data" || t == "text/plain";
+}
+}  // namespace
+
+WriteVerdict check_write_origin(const WriteRequest& w) {
+    WriteVerdict v;
+    if (w.method == "GET" || w.method == "HEAD" || w.method == "OPTIONS" || w.bearer) return v;
+    const std::string site = to_lower(strip(w.sec_fetch_site));
+    bool cross = site == "cross-site" || site == "same-site";
+    const std::string origin = strip(w.origin);
+    if (!origin.empty()) cross = cross || origin == "null" || origin_host(origin) != to_lower(strip(w.host));
+    if (cross) {
+        v.status = 403;
+        v.code = "cross_origin";
+        v.message = "write requests must come from this board's own screen (or carry a token)";
+        return v;
+    }
+    if (w.content_length > 0 && simple_body_type(w.content_type)) {
+        v.status = 415;
+        v.code = "unsupported_media_type";
+        v.message = "request body must be application/json";
+    }
+    return v;
+}
+
 bool open_path(const std::string& path, bool ui_enabled) {
     const std::string t = rstrip_char(path, '/');
     if (t == "/health" || t == "/api/board/health") return true;

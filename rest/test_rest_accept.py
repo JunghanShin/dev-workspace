@@ -884,6 +884,26 @@ class ManagerRoutes(unittest.TestCase):
         status, obj, req, _ = self.call("POST", "/workers/w1/presets", ["가", 1, None])
         self.assertEqual(req["preset"], ["가", 1, None])
 
+    def test_cross_origin_writes(self):
+        """다른 웹페이지가 쿠키·익명 권한으로 보내는 쓰기는 Manager 까지 가지 않는다(S4). 이 보드 화면·도구·토큰은 그대로"""
+        host = "127.0.0.1:%d" % self.srv.port
+        for hdrs, code in (({"Origin": "http://evil.example", "Content-Type": "application/json"}, 403),
+                           ({"Sec-Fetch-Site": "cross-site", "Content-Type": "application/json"}, 403),
+                           ({"Origin": "null"}, 403),
+                           ({"Content-Type": "text/plain"}, 415),
+                           ({"Content-Type": "application/x-www-form-urlencoded"}, 415),
+                           ({"Origin": "http://" + host, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}, 202),
+                           ({}, 202),
+                           ({"Origin": "http://evil.example", "Authorization": "Bearer anything"}, 202)):
+            with self.subTest(hdrs=hdrs):
+                n = len(self.mgr.requests)
+                status, obj, req, _ = self.call("PUT", "/workers/w1/config", {"a": 1}, headers=hdrs)
+                self.assertEqual(status, code)
+                if code != 202:
+                    self.assertIsNone(req, "거절한 요청이 Manager 에 닿았다")
+                    self.assertEqual(obj["error"]["code"], "cross_origin" if code == 403 else "unsupported_media_type")
+                self.assertEqual(len(self.mgr.requests), n + (code == 202))
+
     def test_errors(self):
         for code, status in (("bad_request", 400), ("forbidden", 403), ("not_found", 404), ("conflict", 409),
                              ("internal", 500), ("whatever", 500)):

@@ -489,6 +489,16 @@ class DocVersions(unittest.TestCase):
         self.assertEqual(bad, [], "\n".join(bad))
 
 
+class ProductDefaults(unittest.TestCase):
+    def test_product_login_is_on_unless_turned_off(self):
+        """제품 묶음은 로그인을 넣는 것이 기본이다(docs/modes.md, 기준 S4). 빼는 것은 명시한 false 만"""
+        import build_product as bp  # noqa: PLC0415
+        self.assertEqual(bp.login_of({}), "on")
+        self.assertEqual(bp.login_of({"login": True}), "on")
+        self.assertEqual(bp.login_of({"login": None}), "on")
+        self.assertEqual(bp.login_of({"login": False}), "off")
+
+
 class PythonHelper(unittest.TestCase):
     def test_python_helper_copies_match_template(self):
         """Python 워커 도우미(workspace_worker.py)의 사본은 원본(workers/_template/python/)과 같아야 한다"""
