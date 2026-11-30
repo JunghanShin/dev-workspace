@@ -10,6 +10,8 @@
 # HTTPS(docs/https.md): 환경 변수로 켠다(없으면 지금과 같음)
 #   RENDER_TLS_LISTEN=<주소:포트>  RENDER_TLS_CERT=<인증서>  RENDER_TLS_KEY=<키>
 #   RENDER_REDIRECT=on|off(기본 on): 평문 포트로 온 요청을 HTTPS로 넘김(308). 보드 안(127.0.0.1)에서 온 것은 그대로(SSH 터널)
+#   RENDER_HSTS=on|off(기본 off): Strict-Transport-Security(1년). apply.sh 는 사용자 인증서일 때만 켠다 — 자체 서명에 붙이면
+#   인증서가 바뀔 때 브라우저가 경고 넘기기를 막아 화면에 못 들어온다
 # 영상 넘기기(docs/media-proxy.md): RENDER_MEDIA=<주소:포트>(기본 127.0.0.1:8889, MediaMTX WebRTC), off면 /media/ 없음
 # 영상 로그인(docs/media-auth.md): RENDER_AUTH=on이면 /media/에 auth_request(게이트웨이 /api/auth/check). 모듈이 없으면 /media/를 뺀다
 # 지도 타일(docs/map-tiles.md): RENDER_MAPS=<폴더>(보통 <데이터>/maps, 없거나 off면 /maps/ 없음)
@@ -36,6 +38,12 @@ else
   zone='    limit_conn_zone $binary_remote_addr zone=perip:1m;'
   conn='        limit_conn perip 64;    # 주소 하나가 연결을 다 쓰지 못하게(화면 여러 개 + 스트림은 넉넉히)'
 fi
+# HSTS 줄: add_header 는 자기 add_header 가 있는 location 에 이어지지 않아 서버와 그런 location 마다 넣는다
+hsts=''
+if [[ -n "${RENDER_TLS_LISTEN:-}" && "${RENDER_HSTS:-off}" == on ]] && "$nginx_bin" -V 2>&1 | grep -q -- "--with-http_ssl_module"; then
+  hsts='add_header Strict-Transport-Security "max-age=31536000" always;'
+fi
+hl() { [[ -n "$hsts" ]] && printf '\n%*s%s' "$1" '' "$hsts"; return 0; }  # hl <들여쓰기 칸>: HSTS 가 있으면 줄 하나
 if [[ "$ui" == 0 ]]; then
   uiloc='        location / { proxy_pass http://gateway; }'
 else
@@ -43,7 +51,7 @@ else
             root $root/ui/web;
             index shell.html;
             try_files \$uri \$uri/ @gateway;
-            add_header Cache-Control \"no-cache\" always;   # 업데이트 뒤 옛 화면 파일을 쓰지 않게(ETag로 확인, 같으면 304)
+            add_header Cache-Control \"no-cache\" always;   # 업데이트 뒤 옛 화면 파일을 쓰지 않게(ETag로 확인, 같으면 304)$(hl 12)
         }"
 fi
 tls=''
@@ -60,7 +68,7 @@ if [[ -n "${RENDER_TLS_LISTEN:-}" ]]; then
         ssl_certificate_key $RENDER_TLS_KEY;
         ssl_protocols TLSv1.2 TLSv1.3;
         ssl_session_cache shared:tls:1m;
-        ssl_session_timeout 1h;"
+        ssl_session_timeout 1h;$(hl 8)"
     if [[ "${RENDER_REDIRECT:-on}" != off ]]; then
       if grep -q -- "--without-http_rewrite_module" <<<"$nv"; then
         echo "render.sh: this nginx has no rewrite module; no HTTP -> HTTPS redirect" >&2
@@ -145,7 +153,7 @@ if [[ "$maps" != off ]]; then
             set \$mt_y \$3;
             root $maps;
             add_header Cache-Control \"max-age=86400\" always;
-            add_header X-Map-Source offline always;
+            add_header X-Map-Source offline always;$(hl 12)
             try_files /$name/\$mt_z/\$mt_x/\$mt_y.png /$name/\$mt_z/\$mt_x/\$mt_y.jpg $fallback;
         }"
     if [[ "$online" == on ]]; then
@@ -170,7 +178,7 @@ if [[ "$maps" != off ]]; then
             proxy_intercept_errors on;
             error_page 400 403 404 410 429 500 502 503 504 =204 /_maps_none;
             add_header Cache-Control \"max-age=86400\" always;
-            add_header X-Map-Source \"online \$upstream_cache_status\" always;
+            add_header X-Map-Source \"online \$upstream_cache_status\" always;$(hl 12)
         }"
     fi
   done

@@ -469,6 +469,50 @@ class NginxLogin(NginxLive):
         self.assertEqual(self.req("DELETE", "/media/cam/whep/abc123")[0], 401)
         self.assertEqual(self.req("GET", "/_media_auth")[0], 404)  # 안쪽 위치는 바깥에서 못 부름
 
+@unittest.skipUnless(NGINX and shutil.which("openssl"), "nginx와 openssl이 있어야 함")
+class ApplyDefaults(unittest.TestCase):
+    """apply.sh 의 HTTPS 기본(아키텍처 기준 S12, docs/https.md): 제품은 켬(평문 → 308), 워크스페이스(개발)는 끔,
+    workspace.env 가 우선. HSTS 는 사용자 인증서일 때만(자체 서명이면 인증서가 바뀔 때 못 들어온다)"""
+
+    def apply(self, envfile, product):
+        import tempfile
+        d = tempfile.mkdtemp(prefix="ngapply")
+        self.addCleanup(shutil.rmtree, d, True)
+        t.write(os.path.join(d, "config", "workspace.env"),
+                "WORKSPACE_REST_BIND=127.0.0.1\nWORKSPACE_REST_PORT=18080\nWORKSPACE_MAPS=off\n" + envfile)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("WORKSPACE_")}
+        env.update(WORKSPACE_NGINX_DIR=os.path.join(d, "run", "nginx"), CERT_IPS="192.0.2.10")
+        if product:
+            env["WORKSPACE_PRODUCT"] = "1"
+        out = subprocess.run(["bash", APPLY, d, os.path.join(HERE, ".."), os.path.join(d, "gw.sock")], env=env,
+                             capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return d, open(os.path.join(d, "run", "nginx", "nginx.conf")).read()
+
+    def test_product_is_https_by_default(self):
+        _, conf = self.apply("", product=True)
+        self.assertIn(" ssl;", conf)
+        self.assertIn("return 308 https://$host:8443$request_uri;", conf)
+        self.assertNotIn("Strict-Transport-Security", conf)  # 자체 서명
+
+    def test_workspace_stays_plain_and_env_file_wins(self):
+        self.assertNotIn(" ssl;", self.apply("", product=False)[1])
+        self.assertNotIn(" ssl;", self.apply("WORKSPACE_HTTPS=off\n", product=True)[1])
+        self.assertIn(" ssl;", self.apply("WORKSPACE_HTTPS=on\n", product=False)[1])
+
+    def test_user_certificate_adds_hsts_everywhere(self):
+        import tempfile
+        tls = tempfile.mkdtemp(prefix="ngtls")
+        self.addCleanup(shutil.rmtree, tls, True)
+        subprocess.check_output(["bash", MAKE_CERT, tls], env=dict(os.environ, CERT_IPS="192.0.2.10"))
+        _, conf = self.apply("WORKSPACE_HTTPS_CERT=%s/workspace.crt\nWORKSPACE_HTTPS_KEY=%s/workspace.key\n" % (tls, tls),
+                             product=True)
+        # 서버와, 자기 add_header 가 있는 location(화면 파일) 둘 다 — add_header 는 그런 location 에 이어지지 않는다
+        self.assertGreaterEqual(conf.count('add_header Strict-Transport-Security "max-age=31536000" always;'), 2)
+        ui = conf[conf.index("location / {"):]
+        self.assertIn("Strict-Transport-Security", ui[:ui.index("}")])
+
+
 class Render(unittest.TestCase):
     """render.sh가 nginx 빌드에 맞춰 설정을 만드는지(nginx 없이: 가짜 nginx -V). 보드의 Ubuntu 22.04 nginx-light는
     limit_conn 모듈이 없어 설정 점검이 실패했던 일이 있다"""

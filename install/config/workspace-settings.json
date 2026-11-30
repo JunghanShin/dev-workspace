@@ -12,7 +12,7 @@
      "description": "워크스페이스 서비스 로그 수준(DEBUG, INFO, WARNING, ERROR)"}]},
   {"title": "보안", "fields": [
     {"key": "WORKSPACE_HTTPS", "label": "HTTPS", "type": "enum", "enum": ["off", "on"], "apply": "live", "default": "off",
-     "description": "HTTPS(docs/https.md, nginx 앞단일 때만). on이면 nginx가 HTTPS 포트도 받는다(기본 off = 지금과 같음). 바꾸면 nginx 설정을 다시 만들어 끊지 않고 다시 읽음(docs/live-settings.md)"},
+     "description": "HTTPS(docs/https.md, nginx 앞단일 때만). on이면 nginx가 HTTPS 포트도 받는다(비우면 제품 on, 워크스페이스 off). 사용자 인증서면 HSTS도. 바꾸면 nginx 설정을 다시 만들어 끊지 않고 다시 읽음(docs/live-settings.md)"},
     {"key": "WORKSPACE_HTTPS_PORT", "label": "HTTPS 포트", "type": "integer", "min": 1, "max": 65535, "apply": "live", "default": 8443,
      "description": "HTTPS 포트(화면 주소 https://<보드>:<포트>). 443을 쓰려면 nginx에 낮은 포트 권한(install/README.md)"},
     {"key": "WORKSPACE_HTTPS_CERT", "label": "인증서 파일", "type": "string", "apply": "live", "default": "",

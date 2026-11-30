@@ -50,8 +50,13 @@ port="${WORKSPACE_REST_PORT:-8080}"
 # HTTPS(docs/https.md): 사용자 인증서 또는 보드 자체 서명(<데이터>/config/tls/, 없거나 만료 30일 안·주소가 바뀌면 다시 만듦)
 tls_env=()
 https=""
-if [[ "${WORKSPACE_HTTPS:-off}" == on ]]; then
+# 기본: 제품(WORKSPACE_PRODUCT=1, 시작 셸이 넘김)은 켬, 워크스페이스(개발)는 끔. workspace.env 의 WORKSPACE_HTTPS 가 우선
+https_default=off
+[[ "${WORKSPACE_PRODUCT:-0}" == 1 ]] && https_default=on
+hsts=off
+if [[ "${WORKSPACE_HTTPS:-$https_default}" == on ]]; then
   crt="${WORKSPACE_HTTPS_CERT:-}" key="${WORKSPACE_HTTPS_KEY:-}"
+  [[ -n "$crt" ]] && hsts=on  # 사용자 인증서만(자체 서명이면 인증서가 바뀔 때 못 들어온다)
   if [[ -z "$crt" ]]; then
     crt="$data/config/tls/workspace.crt" key="$data/config/tls/workspace.key"
     bash "$here/make-cert.sh" "$data/config/tls" | sed 's/^/tls: /' || fail "https: cannot make the board certificate"
@@ -60,7 +65,7 @@ if [[ "${WORKSPACE_HTTPS:-off}" == on ]]; then
   fi
   if [[ -r "$crt" && -r "$key" ]]; then
     tls_env=(RENDER_TLS_LISTEN="$bind:${WORKSPACE_HTTPS_PORT:-8443}" RENDER_TLS_CERT="$crt" RENDER_TLS_KEY="$key"
-             RENDER_REDIRECT="${WORKSPACE_HTTP_REDIRECT:-on}")
+             RENDER_REDIRECT="${WORKSPACE_HTTP_REDIRECT:-on}" RENDER_HSTS="$hsts")
     https=", https ${WORKSPACE_HTTPS_PORT:-8443}"
   else
     # 시작 셸: 평문만으로 계속(예전과 같음). 바로 적용: 옛 설정을 두고 실패로 알림
