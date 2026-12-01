@@ -5,14 +5,14 @@
 | 상태 | 확정·구현(2026-11-24, 초안대로). render·인증서·HTTPS 앞단 시험(`rest/test_nginx_front.py` 13), 게이트웨이 수락 시험 55(쿠키 `Secure`). 보드는 `WORKSPACE_HTTPS=on`으로 켠 뒤 확인 |
 | 대상 | 화면·REST를 HTTPS로 받기: 인증서(사용자 것 또는 보드 자체 서명), nginx 443류 포트, 평문 → HTTPS 넘김, 로그인 쿠키 |
 | 바탕 | `docs/gateway.md`(2장 nginx 앞단, 바깥에 열린 곳은 nginx 하나), `gateway/nginx/`(틀·`render.sh`), `workspace-start.sh` |
-| 남은 일 목록 | `docs/managers-next.md` 8번 |
+| 기능 목록 | `docs/managers-next.md` 8번 |
 
 ## 1. 왜
 
 | 지금 | 문제 |
 |---|---|
 | 화면·REST가 평문 HTTP(8080) | 같은 망의 누구나 로그인 비밀번호·세션 쿠키·명령을 볼 수 있다(신분 확인을 켜도 쿠키가 평문으로 다님) |
-| nginx 앞단은 이미 있음(0.51) | TLS만 nginx에 맡기면 게이트웨이(C++)는 그대로 Unix 소켓만 연다 |
+| nginx 앞단이 있음 | TLS만 nginx에 맡기면 게이트웨이(C++)는 그대로 Unix 소켓만 연다 |
 
 ## 2. 구조
 
@@ -46,7 +46,7 @@
 
 | 키 | 기본 | 뜻 |
 |---|---|---|
-| `WORKSPACE_HTTPS` | 제품 `on`, 워크스페이스(개발) `off`(0.92) | `on`이면 HTTPS도 받음. 사용자 인증서를 쓰면 HSTS(1년)도 붙는다 — 자체 서명에는 안 붙인다(인증서가 바뀔 때 못 들어오게 되므로) |
+| `WORKSPACE_HTTPS` | 제품 `on`, 워크스페이스(개발) `off` | `on`이면 HTTPS도 받음. 사용자 인증서를 쓰면 HSTS(1년)도 붙는다 — 자체 서명에는 안 붙인다(인증서가 바뀔 때 못 들어오게 되므로) |
 | `WORKSPACE_HTTPS_PORT` | `8443` | 443은 nginx에 낮은 포트 권한이 필요(`setcap`, install/README.md) |
 | `WORKSPACE_HTTPS_CERT`·`WORKSPACE_HTTPS_KEY` | (비움) | 사용자 인증서. 비우면 보드 자체 서명 |
 | `WORKSPACE_HTTP_REDIRECT` | `on` | 평문 → HTTPS 넘김(보드 안 127.0.0.1은 늘 그대로) |
@@ -60,13 +60,13 @@
 | 인증서 | `make-cert.sh`: SAN(`localhost`, `127.0.0.1`, 준 주소), 그대로면 다시 안 만듦 |
 | HTTPS 앞단 | 실제 nginx + C++ 게이트웨이: 인증서·이름 확인(`localhost`)하며 화면·API, 스트림 첫 줄, 평문 127.0.0.1은 그대로, 127.0.0.2에서 온 평문은 308 |
 | 게이트웨이 | 수락 시험: 평문 로그인 쿠키에 `Secure` 없음, `X-Forwarded-Proto: https`면 `Secure` |
-| 보드 | `WORKSPACE_HTTPS=on`(설정 탭이면 바로 적용, 0.86 `docs/live-settings.md`. 손으로 고치면 다시 시작) → `https://<보드>:8443` 화면·로그인, 평문 8080은 바깥에서 넘김, SSH 터널(127.0.0.1:8080)은 그대로 |
+| 보드 | `WORKSPACE_HTTPS=on`(설정 탭이면 바로 적용, `docs/live-settings.md`. 손으로 고치면 다시 시작) → `https://<보드>:8443` 화면·로그인, 평문 8080은 바깥에서 넘김, SSH 터널(127.0.0.1:8080)은 그대로 |
 
 ## 6. 함께 정할 것
 
 | # | 항목 | 초안 |
 |---|---|---|
-| 1 | 기본값 | **제품은 켬, 워크스페이스(개발)는 꺼짐**(0.92, 아키텍처 기준 S12 — 비밀번호·쿠키·토큰이 평문으로 다니지 않게). 처음 접속에 자체 서명 인증서 경고가 뜬다. 끄려면 `workspace.env` 에 `WORKSPACE_HTTPS=off` |
+| 1 | 기본값 | **제품은 켬, 워크스페이스(개발)는 꺼짐**(아키텍처 기준 S12 — 비밀번호·쿠키·토큰이 평문으로 다니지 않게). 처음 접속에 자체 서명 인증서 경고가 뜬다. 끄려면 `workspace.env` 에 `WORKSPACE_HTTPS=off` |
 | 2 | 인증서 | 사용자 것이 있으면 그것, 없으면 보드 자체 서명(시작할 때 만듦·갱신) |
 | 3 | 포트 | HTTPS 8443(권한 없이), 443은 선택(`setcap`). 평문 8080은 그대로 열어 둠 |
 | 4 | 평문 넘김 | 켬(308), 보드 안 127.0.0.1은 넘기지 않음(SSH 터널 그대로) |
@@ -76,5 +76,5 @@
 
 ## 7. 남은 문제
 
-- **영상(WebRTC):** 0.85부터 nginx가 `/media/`를 MediaMTX로 넘기고 기본 영상 주소가 같은 주소 `/media/{path}/`라 HTTPS에서도 그대로 나온다(`docs/media-proxy.md`). `WORKSPACE_UI_MEDIA_URL`을 `http://`로 적어 두었으면 HTTPS 화면에서는 막히니 비우거나 `https://`로
+- **영상(WebRTC):** nginx가 `/media/`를 MediaMTX로 넘기고 기본 영상 주소가 같은 주소 `/media/{path}/`라 HTTPS에서도 그대로 나온다(`docs/media-proxy.md`). `WORKSPACE_UI_MEDIA_URL`을 `http://`로 적어 두었으면 HTTPS 화면에서는 막히니 비우거나 `https://`로
 - 사용자 인증서 만료는 시작할 때 로그로만 알림(화면 표시는 7번 화면 일과 함께)

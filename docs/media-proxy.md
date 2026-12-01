@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 구현(2026-11-25, 0.85). 9장 초안 값대로 |
+| 상태 | 구현. 9장 초안 값대로 |
 | 대상 | 화면의 영상 틀(iframe)이 여는 MediaMTX WebRTC 주소. nginx 앞단, 게이트웨이 `/api/ui` `media.url` |
 | 왜 | 화면을 HTTPS로 열면(`docs/https.md`) 영상 주소 `http://<보드>:8889/<경로>`가 섞인 내용(mixed content)으로 막힌다. 화면과 다른 포트라 인증서도 따로 받아들여야 한다. SSH 터널로 화면만 넘기면 영상 주소(8889)는 터널 밖이다 |
 | 바탕 | `docs/gateway.md` 2장(nginx 앞단), `docs/https.md`, `ui/README.md` "영상과 지연 측정" |
@@ -20,7 +20,7 @@
 
 - `WORKSPACE_UI_MEDIA_URL`을 적어 두면 그 값을 그대로 쓴다(원격 미디어 서버 등). 비우면 위 자동
 - 설정 탭(화면 › 영상 주소 틀)에서 비우면 자동으로 돌아간다
-- 화면 로그인(`WORKSPACE_AUTH=on`, 로그인을 넣은 제품)을 켜면 `/media/`도 로그인한 사람만(0.86, `docs/media-auth.md`): nginx `auth_request`로 게이트웨이 `/api/auth/check`에 묻는다. MediaMTX 포트(8554·8889·8888·8890)를 바로 여는 프로그램도 게이트웨이가 판정(MediaMTX `authMethod: http`). 꺼져 있으면 예전처럼 열림
+- 화면 로그인(`WORKSPACE_AUTH=on`, 로그인을 넣은 제품)을 켜면 `/media/`도 로그인한 사람만(`docs/media-auth.md`): nginx `auth_request`로 게이트웨이 `/api/auth/check`에 묻는다. MediaMTX 포트(8554·8889·8888·8890)를 바로 여는 프로그램도 게이트웨이가 판정(MediaMTX `authMethod: http`). 꺼져 있으면 열림
 
 ## 2. 설정
 
@@ -44,4 +44,4 @@
 |---|---|---|
 | 1 | 넘기는 길 | `/media/` |
 | 2 | 기본 | nginx 뒤면 자동으로 `/media/{path}/` |
-| 3 | 로그인 | ~~`/media/`는 로그인과 상관없이~~ → 정함(0.86): 로그인을 켜면 `/media/`도 로그인한 사람만, MediaMTX 포트도 게이트웨이가 판정(`docs/media-auth.md`) |
+| 3 | 로그인 | 정함: 로그인을 켜면 `/media/`도 로그인한 사람만, MediaMTX 포트도 게이트웨이가 판정(`docs/media-auth.md`) |

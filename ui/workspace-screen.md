@@ -2,11 +2,11 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 구현(2026-11-25, 0.80). 9장 초안 값대로. 명령 이력의 `advisory` 표시는 아직(게이트웨이 명령 기록에 칸 없음) |
+| 상태 | 구현. 9장 초안 값대로 |
 | 대상 | 보드 화면(`ui/web`)의 왼쪽 목록과 공용 패널 전부. 워커 패널(장치마다)은 이 다음에 같은 기준으로 |
 | 왜 | 공용 패널 6개(시스템, 시스템 모니터, 로그, 명령 이력, 워크스페이스, 연결)가 왼쪽 목록에 나란히 있고, "워크스페이스" 패널은 모드·제품 빌드·프로필·폴더·키 표·파일 출처·연결 상태를 한 페이지에 쌓아 두었으며 설정은 읽기 전용이다. 공용 플랫폼 화면으로는 무엇이 어디 있는지 알기 어렵다 |
 | 함께 바뀌는 것 | `docs/modes.md`(워크스페이스는 늘 개발: 모드 토글이 없어짐) |
-| 바탕 | `ui/README.md`(패널 규칙, 0.77 묶음 고정), `ui/system-panel.md`(매니저 요약), design.md 6.10(워커 설정 폼), 11.4(제품 화면) |
+| 바탕 | `ui/README.md`(패널 규칙, 묶음 고정), `ui/system-panel.md`(매니저 요약), design.md 6.10(워커 설정 폼), 11.4(제품 화면) |
 
 ## 1. 구성
 
@@ -22,7 +22,7 @@
 | 묶음 "개발 도구" | 개발할 때만 쓰는 워커 패널 | 예: replay. 제품 화면에는 없음 |
 
 - 화면에서 "시스템"이라는 말은 시스템 모니터에만 남긴다. 위 띠의 "시스템 정상"은 **"정상"·"주의"·"이상"**만(누르면 워크스페이스 › 개요)
-- 위 띠 오른쪽: 시계와 문제가 있을 때만 배지(보드 응답 없음, 상태 주의·이상). "개발"·"제품"·"인증 꺼짐"은 보이지 않는다(0.90, ui/README.md 배지 원칙). 로그인을 넣은 제품만 사용자·로그아웃. 모드 토글 없음(`docs/modes.md`)
+- 위 띠 오른쪽: 시계와 문제가 있을 때만 배지(보드 응답 없음, 상태 주의·이상). "개발"·"제품"·"인증 꺼짐"은 보이지 않는다(ui/README.md 배지 원칙). 로그인을 넣은 제품만 사용자·로그아웃. 모드 토글 없음(`docs/modes.md`)
 
 **워크스페이스 탭**
 
@@ -44,10 +44,10 @@
 |---|---|---|
 | 화면 | 화면 제목(`WORKSPACE_UI_TITLE`), 영상 주소 틀(`WORKSPACE_UI_MEDIA_URL`) | 바로 |
 | 명령 | 명령 응답 대기(`WORKSPACE_REST_COMMAND_TIMEOUT`, 초) | 바로 |
-| 로그 | 로그 수준(`WORKSPACE_LOG_LEVEL`): 게이트웨이·process-manager | 바로(0.86) |
-| 보안 | HTTPS 켬·포트·인증서·평문 넘김(`WORKSPACE_HTTPS*`, `WORKSPACE_HTTP_REDIRECT`): nginx 설정 다시 만들기·다시 읽기 | 바로(0.86, nginx 뒤일 때) |
+| 로그 | 로그 수준(`WORKSPACE_LOG_LEVEL`): 게이트웨이·process-manager | 바로 |
+| 보안 | HTTPS 켬·포트·인증서·평문 넘김(`WORKSPACE_HTTPS*`, `WORKSPACE_HTTP_REDIRECT`): nginx 설정 다시 만들기·다시 읽기 | 바로(nginx 뒤일 때) |
 
-- 폼은 워커 설정 창과 같은 부품(`kit.js` 스키마 폼, design.md 6.10)으로 그린다. 칸 정의는 **`install/config/workspace-settings.json`**(키·묶음·이름·형식·범위·적용 `apply`·설명). 0.86부터 모든 칸 `live`(`docs/live-settings.md`), `restart`는 형식으로만 남김. 지금 `workspace.env` 주석에 있는 설명을 옮긴다
+- 폼은 워커 설정 창과 같은 부품(`kit.js` 스키마 폼, design.md 6.10)으로 그린다. 칸 정의는 **`install/config/workspace-settings.json`**(키·묶음·이름·형식·범위·적용 `apply`·설명). 모든 칸 `live`(`docs/live-settings.md`), `restart`는 형식으로만 남김. 설명은 `workspace.env` 주석과 같다
 - 저장 → 게이트웨이가 `<데이터>/config/workspace.env`의 그 줄만 바꿈(주석·순서 그대로, 원자적 쓰기), 명령 이력에 남김. 칸마다 그 값을 쓰는 곳만 바로 다시 적용(워크스페이스 전체를 다시 시작하지 않음, `docs/live-settings.md`). 적용하지 못한 칸은 응답 `failed`에 이유(예: nginx 없음, 인증서 못 읽음): 값은 저장돼 다음 시작에 쓰인다. `pending`은 늘 `false`(칸은 그대로 둠)
 - 바꾸면 화면이 끊길 수 있는 값(받는 주소·포트·토큰·화면 켬)은 설정 탭에 없다. 관리 탭에 읽기 전용으로, 바꾸는 법 한 줄
 - 제품 화면에는 설정 탭이 없다(설정 잠금, design.md 11.4)
@@ -74,9 +74,9 @@
 | `ui/web/panels/workspace/` | 탭 여섯을 담는 패널로. `system`·`logs`·`commands`·`connections` 패널 폴더는 탭 파일로 옮기고 없앰 |
 | `ui/web/panels/board/` | 그대로(맨 위 "시스템 모니터") |
 | `gateway/src` | `GET`·`PUT /workspace/settings`, `live` 칸 다시 읽기, `PUT /mode` 없앰(`docs/modes.md`) |
-| `install/config/workspace-settings.json` | 칸 정의(새로) |
-| `dev/test_workers.py` | 0.77 묶음 검사를 "공용 패널은 맨 위, 워커 패널은 페이로드·개발 도구"로 |
-| 문서 | `ui/README.md` 화면 표, `ui/system-panel.md`(개요 탭으로), design.md 변경 기록 |
+| `install/config/workspace-settings.json` | 칸 정의 |
+| `dev/test_workers.py` | 묶음 검사: 공용 패널은 맨 위, 워커 패널은 페이로드·개발 도구 |
+| 문서 | `ui/README.md` 화면 표, `ui/system-panel.md`(개요 탭) |
 
 ## 5. 시험
 
@@ -92,7 +92,7 @@
 | # | 항목 | 초안 |
 |---|---|---|
 | 1 | 탭 이름 | 개요 · 로그 · 명령 이력 · 워커 연결 · 설정 · 관리 |
-| 2 | 바로 적용 칸 | 전부(0.86, `docs/live-settings.md`). 처음 초안은 화면 제목·영상 주소 틀·명령 응답 대기만 |
-| 3 | 화면에서 다시 시작 | 없음. 0.86부터 다시 시작할 칸이 없어 필요 없음(바꾼 칸을 쓰는 곳만 다시 적용) |
+| 2 | 바로 적용 칸 | 전부(`docs/live-settings.md`) |
+| 3 | 화면에서 다시 시작 | 없음. 다시 시작할 칸이 없어 필요 없음(바꾼 칸을 쓰는 곳만 다시 적용) |
 | 4 | 위 띠 | "정상"·"주의"·"이상" + "개발"/"제품" |
 | 5 | 순서 | `docs/modes.md` 먼저(토글 없앰) → 화면 개편 → 워커 패널 정리 |

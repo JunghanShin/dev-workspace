@@ -2,14 +2,13 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | 0.97 |
 | 대상 | 워크스페이스(워커를 실행·감시·설정·관찰하는 플랫폼)와 워커 템플릿(워커를 만드는 틀) |
 | 대상 보드 | Jetson Orin NX 16GB, JetPack 6.2.2 (시험: L4T R36.5.2, Ubuntu 22.04.5). 개발 PC: WSL·Linux |
 | 워커 설계 | 각 워커 폴더 `workers/<이름>/design.md`. 이 문서는 특정 워커를 모른다 |
 | 현장 값 | 주소·장비 구성 등은 프로필(`install/profiles/<이름>/`)에. 이 문서는 `<보드 주소>`처럼 자리만 쓴다 |
-| 상태 | 구현 반영(0.37 기준 코드와 일치). 0.38 워커 간 통신 정의(6.6.7)는 형식·템플릿·점검만 구현, 나머지는 12장. 0.40 계층과 매니저(4.1)·0.41 계약 규칙(6.6.7.1~6.6.7.2)·0.42 언어(원칙 10: 상주 블록 C++)는 설계 확정, 구현 전. 미결은 15장 |
+| 상태 | 코드와 일치. 영역별 상태는 12장, 미결은 15장, 결정과 그 이유는 `docs/decisions.md` |
 
-절 번호는 코드 주석이 참조하므로(예: "design.md 9.5") 바꾸지 않는다. 변경 이력은 부록 B.
+절 번호는 코드 주석이 참조하므로(예: "design.md 9.5") 바꾸지 않는다. 바뀐 기록은 git 기록에 있다.
 
 ## 1. 목적
 
@@ -124,7 +123,7 @@
 | record-manager(매니저) | 1 | C++ | Manager 상태·지표·명령 이력을 부팅 단위 파일로 기록. `managers/record/design.md` | Manager(기본 탑재, 끌 때 마지막) |
 | Manager API를 쓰는 워커(외부 운용 인터페이스 등) | 0~N | C/C++ | 다른 워커 시작·정지·설정. 워커 폴더로 넣는 선택 부품(6.5) | Manager(워커로) |
 | config-manager(매니저) | 1 | C++ | 소프트웨어 버전 목록(BUILD·sha256·libworker), 설정 스냅숏 남기기·비교·되돌리기(워커 설정·연결 선언, 개발 모드). `managers/config/design.md` | Manager(기본 탑재) |
-| fault-manager(매니저) | 1 | C++ | 규칙으로 이상을 올리고 내리며, 올릴 때 대응을 mission에 요청(운용 모드에서만). 기본 규칙 없음. `managers/fault/design.md` | Manager(기본 탑재) |
+| fault-manager(매니저) | 1 | C++ | 규칙으로 이상을 올리고 내리며, 올릴 때 대응을 mission에 요청(운용 모드에서만). 기본 규칙 3개(`docs/device-safety.md` 3장). `managers/fault/design.md` | Manager(기본 탑재) |
 | payload-manager(매니저) | 1 | C++ | 들어간 모듈(매니저가 아닌 워커) 목록·건강, 켜고 끄기(운용 모드에서도 start·stop). `managers/payload/design.md` | Manager(기본 탑재) |
 | mission-manager(매니저) | 1 | C++ | 명령 입구: 게이트웨이가 넘긴 워커 명령을 (대상, 역할)마다 한 번에 하나씩 워커로. `managers/mission/design.md` | Manager(기본 탑재) |
 | status-manager(매니저) | 1 | C++ | 워커 상태·heartbeat·링크 지표로 건강을 정해 시스템 상태 하나(주제 `system`)로 냄. 보기만. `managers/status/design.md` | Manager(기본 탑재) |
@@ -138,16 +137,24 @@
 - Manager 클라이언트 ↔ Manager, REST·워커 ↔ 워커는 Unix 소켓만 쓴다. 제어망 IP가 바뀌어도 영향이 없다
 - 워커 간 대용량 데이터(프레임·원시 레코드)는 데이터 버스(프레임 버스)로만 공유한다
 
-장애 영향 범위:
+장애 영향 범위(기준 B1 — 실행 단위 전부. 배포물의 실행 단위 목록과 대조: 띄운 뒤 프로세스 목록 시험 `test_manager_accept`·`dev/e2e-product.sh` 끝내기):
 
-| 죽은 프로세스 | 영향 | 복구 |
-|---|---|---|
-| REST·logger | 그 기능만 안 됨. Manager·워커는 계속 | 자동 재시작 없음. `workspace-start.sh` |
-| Manager API를 쓰는 워커 | 그 워커의 기능만 안 됨 | 워커처럼 Manager가 다시 띄움 |
-| Manager | 시작 셸이 전체를 내림(워커는 systemd가 정리) | `workspace-start.sh`. 같은 부팅이면 직전 실행 상태로 복원 |
-| 워커 | 그 워커만. 다른 워커는 계속 | Manager가 다시 띄움(2 s부터 두 배씩 최대 30 s, 1분 정상이면 처음으로, 횟수 제한 없음) |
+| 실행 단위 | 수명 | 최대 | 소유자(띄우고 끝냄) | 죽으면 안 되는 것 | 누가 복구 | 상한에서 |
+|---|---|---|---|---|---|---|
+| 시작 셸 | 상시 | 1 | systemd(서비스) | 전부(아래를 다 내림) | systemd 3 s 뒤(`Restart=always`), 워치독 60 s | — |
+| Manager | 상시 | 1 | 시작 셸 | 워커 관리·감시. 시작 셸이 전체를 내림(워커는 PDEATHSIG 로 정리, 1 s 안) | systemd 가 서비스째. 같은 부팅이면 직전 실행 상태 복원 | — |
+| 게이트웨이 | 상시 | 1 | 시작 셸 | 화면·원격 API(워커·매니저는 계속) | 시작 셸 2→30 s | 요청 동시 상한 넘으면 503 + `Retry-After`(`test_rest_accept`) |
+| 게이트웨이 요청 스레드 | 풀 | `WORKSPACE_GATEWAY_THREADS`(기본 48) + 여분 4 | 게이트웨이 | 그 요청만 | — | 대기열 256 넘으면 닫음 |
+| 게이트웨이 스트림 위쪽 연결 | 필요할 때(구독자 있을 때) | 워커당 1 | 게이트웨이 허브 | 그 워커 스트림만 | 1 s 뒤 다시 붙음, 구독자 없으면 닫음 | — |
+| 제품 빌드 자식 | 필요할 때 | 1 | 게이트웨이(PDEATHSIG) | 그 빌드만 | 사람이 다시 | 두 번째 요청 409 conflict |
+| nginx | 상시(깔려 있으면) | 1 | 시작 셸 | 바깥 접속(게이트웨이는 계속) | 시작 셸 2→30 s | 연결 상한(`limit_conn`) |
+| tegrastats 수집기 | 상시(있으면) | 1 | 시작 셸 | 보드 EMC·엔진 값만 | 시작 셸 2→30 s | — |
+| MediaMTX | 상시 | 1 | systemd(따로 서비스) | 영상 중계 | systemd | — |
+| 매니저 6개(config·fault·mission·payload·record·status) | 상시 | 각 1 | Manager(기본 탑재) | 그 매니저 기능만 — mission 이 죽으면 명령이 503, fault 면 이상 감시, status 면 시스템 건강(게이트웨이는 직전 값 + `stale`), record 면 기록, config·payload 면 그 화면 | Manager 2→30 s(워커와 같음) | — |
+| 워커 | 상시(autostart) 또는 사람이 | 보드 자원(`docs/operations.md` 자원 예산) | Manager | 그 워커만(`safe_state`) | Manager 2→30 s, 5분 5번이면 `crash_loop` 표시(계속 시도) | 워커 cgroup 상한(메모리·프로세스 수), 폭주만 끝남 |
+| 워커 자식(송출 ffmpeg·helper) | 필요할 때 | 워커가 정함 | 워커 호스트(PDEATHSIG) | 그 송출만 | 워커 호스트 2 s 뒤 | — |
 
-### 4.1 계층과 매니저 (0.40)
+### 4.1 계층과 매니저
 
 위 구성은 프로세스를 나눈 것이다. 그 위에 **누가 판단하고 누가 일만 하는지**를 층으로 나누고, 층 사이는 계약(입출력 정의, 6.6.7)으로만 잇는다. 블록별 입출력·규칙·매니저 책임의 자세한 판은 `docs/layers.md`.
 
@@ -177,7 +184,7 @@
 
 매니저도 워커와 같은 프로세스 계약(9장)을 따른다. 이름은 `<용도>-manager`이고, 이 문서에서 "Manager"는 process-manager를 뜻한다.
 
-**매니저 공통 틀(0.62, `docs/managers.md`):** 매니저는 워커와 같은 틀(libworker 호스트 + 모듈)로 만들고 공개 저장소에 둔다. process-manager가 기본 탑재로 늘 띄우고 감시한다. 역할 명령은 게이트웨이 → mission-manager → 워커로 가며, mission-manager가 생기기 전까지는 게이트웨이가 바로 보낸다. 만드는 순서는 record → status → mission → payload → fault → config.
+**매니저 공통 틀(`docs/managers.md`):** 매니저는 워커와 같은 틀(libworker 호스트 + 모듈)로 만들고 공개 저장소에 둔다. process-manager가 기본 탑재로 늘 띄우고 감시한다. 역할 명령은 게이트웨이 → mission-manager → 워커로 가며, mission-manager가 설치되지 않았으면 게이트웨이가 바로 보낸다.
 
 ## 5. 설계 원칙
 
@@ -203,14 +210,14 @@
 14. **명령 임대.** 명령하는 매니저는 임대를 주기적으로 갱신하고, 끊기면 워커는 정의에 적힌 안전 상태로 간다(매니저가 죽어도 장치가 마지막 명령대로 계속 움직이지 않게)
 15. **장치 자체 안전장치와의 경계.** 빠른 제어와 최후 안전장치는 장치(자체 제어기·펌웨어)가 맡고, 매니저는 시스템 수준 감독이다. 보드가 통째로 멈춰도 장치는 자기 안전장치로 버틴다
 16. **빠른 제어 고리는 예외.** 매 프레임 오가는 제어는 소유 매니저가 켜고 끄고, 켜진 동안만 정해진 두 워커가 직접 주고받는다(켜진 고리는 매니저 상태에 보이고 임대가 걸림)
-17. **모드는 배포 형태가 정한다(0.79, `docs/modes.md`).** 워크스페이스(개발 작업대)는 늘 개발 모드, 제품 묶음(장비)은 늘 운용 모드. 실행 중에 바꾸지 않는다(토글 없음). 운용 모드에서는 읽기와 역할 명령만 되고, 워커 전용 명령(`io/self.json`·계약에 없는 명령)·설정·시작/정지·연결 선언 바꾸기는 개발 모드에서만 된다(`docs/command-path.md` 3장). 명령 조건·fault 대응 같은 운용 규칙은 두 모드에서 같게 검사하고, 개발 모드는 막지 않고 알린다(`advisory`, 잡아 둔 대응). 제품 동작을 워크스페이스에서 미리 보려면 시작할 때 `WORKSPACE_ACCESS_MODE=operation`
+17. **모드는 배포 형태가 정한다(`docs/modes.md`).** 워크스페이스(개발 작업대)는 늘 개발 모드, 제품 묶음(장비)은 늘 운용 모드. 실행 중에 바꾸지 않는다(토글 없음). 운용 모드에서는 읽기와 역할 명령만 되고, 워커 전용 명령(`io/self.json`·계약에 없는 명령)·설정·시작/정지·연결 선언 바꾸기는 개발 모드에서만 된다(`docs/command-path.md` 3장). 명령 조건·fault 대응 같은 운용 규칙은 두 모드에서 같게 검사하고, 개발 모드는 막지 않고 알린다(`advisory`, 잡아 둔 대응). 제품 동작을 워크스페이스에서 미리 보려면 시작할 때 `WORKSPACE_ACCESS_MODE=operation`
 18. **매니저는 엔진과 규칙을 나눈다.** 엔진(상태 모으기, 이상 판단 틀, 명령 소유·임대 관리)은 코드로 한 번 만들고, 장비·시스템마다 바뀌는 규칙(예: 전압이 몇 V 아래면 어떤 대응, 상태별 허용 모드)은 데이터(프로파일)로 둔다. 규칙은 config-manager가 관리·검증한다. 장비가 바뀌어도 매니저 코드는 그대로
 
 ## 6. 구성 요소 상세
 
 ### 6.1 Manager 클라이언트와 쓰기 권한
 
-워크스페이스는 워커를 개발·시험하는 작업대다. 워크스페이스 저장소 그대로는 장비(납품·운용 장비)에 싣지 않는다. 장비에는 같은 코드에서 개발 부품을 걷어낸 제품 묶음을 싣는다(11.4: 소스 없음, 설정 잠금, 로그인, 기본 화면). 그래서 운용 모드·제어권은 워크스페이스에 두지 않는다(0.25에서 없앰). 명령 주체는 운용 절차나 운용 인터페이스 워커 설계에서 정한다.
+워크스페이스는 워커를 개발·시험하는 작업대다. 워크스페이스 저장소 그대로는 장비(납품·운용 장비)에 싣지 않는다. 장비에는 같은 코드에서 개발 부품을 걷어낸 제품 묶음을 싣는다(11.4: 소스 없음, 설정 잠금, 로그인, 기본 화면). 그래서 운용 모드·제어권은 워크스페이스에 두지 않는다. 명령 주체는 운용 절차나 운용 인터페이스 워커 설계에서 정한다.
 
 | 클라이언트(소켓) | 쓰기 op | 기동 |
 |---|---|---|
@@ -256,16 +263,16 @@
 | `delete_preset` | `id`, `name` | ✓ | `DELETE /workers/{id}/presets/{name}` |
 | `set_autostart` | `id`, `autostart` | ✓ | `PUT /workers/{id}/autostart` |
 | `start` / `stop` | `id` | ✓ | `POST /workers/{id}/start`, `/stop` |
-| `set_access_mode` | `mode`(`operation`\|`development`) | ✓(`manager-rest.sock`만) | 게이트웨이 `PUT /api/mode`(원칙 17, `docs/gateway.md` 3장). 메모리에만, `system`·구독에 `access_mode`, 재시작하면 `operation`(0.52). `peers.json`에 반영(0.55, `docs/command-path.md`) |
-| `set_log_level` | `level`(`DEBUG`\|`INFO`\|`WARNING`\|`ERROR`) | ✓(`manager-rest.sock`만) | 게이트웨이 `PUT /workspace/settings`의 `WORKSPACE_LOG_LEVEL` 바로 적용(0.86, `docs/live-settings.md`). 메모리에만(다시 시작하면 `workspace.env` 값), 명령 이력에는 남기지 않음 |
-| `get_connections` | (없음) | | 연결 선언(`connections.json`)과 검사 결과(`commanders` 항목별 `ok`·`error`). 0.55는 `commanders`만 | `GET /connections` |
+| `set_access_mode` | `mode`(`operation`\|`development`) | ✓(`manager-rest.sock`만) | 게이트웨이가 시작할 때 알림(원칙 17, `docs/modes.md`). 메모리에만, `system`·구독에 `access_mode`, 재시작하면 `operation`. `peers.json`에 반영(`docs/command-path.md`) |
+| `set_log_level` | `level`(`DEBUG`\|`INFO`\|`WARNING`\|`ERROR`) | ✓(`manager-rest.sock`만) | 게이트웨이 `PUT /workspace/settings`의 `WORKSPACE_LOG_LEVEL` 바로 적용(`docs/live-settings.md`). 메모리에만(다시 시작하면 `workspace.env` 값), 명령 이력에는 남기지 않음 |
+| `get_connections` | (없음) | | 연결 선언(`connections.json`)과 검사 결과(`commanders` 항목별 `ok`·`error`) | `GET /connections` |
 | `set_connections` | `connections`(파일 전체) | ✓ | 검사 후 저장, `peers.json` 다시 씀. 운용 모드에서는 Manager API 워커에 `forbidden`(관리 조작) | `PUT /connections` |
 
 에러 `code`: `bad_request`(설정 오류면 `fields: {경로: 메시지}`), `not_found`, `conflict`, `forbidden`, `internal`. Manager는 요청 처리 중 워커 기동·종료를 기다리지 않는다.
 
 ### 6.3 Manager
 
-**C++ process-manager로 다시 만든다(0.46, 설계 `docs/process-manager.md`):** 하는 일·API·파일은 이 절 그대로 두고, 상태는 제어 루프 하나, 기다릴 수 있는 일(구독 송신 `pm.pub`, 파일 쓰기 `pm.store`, 자원 측정 `pm.res`)은 스레드로 뺀다. 더하는 일: 누구에게 붙을지 알려 주기(6.6.7.4 연결 선언), 명령하는 곳 허용 목록(`run/peers.json`, 워커는 환경 변수 `WORKSPACE_PEERS_FILE`이 있을 때만 봄, 없으면 막지 않음, `docs/command-path.md`). 0.58부터 C++ 판만 있다(Python 판 삭제).
+**C++ process-manager(설계 `docs/process-manager.md`):** 하는 일·API·파일은 이 절 그대로, 상태는 제어 루프 하나, 기다릴 수 있는 일(구독 송신 `pm.pub`, 파일 쓰기 `pm.store`, 자원 측정 `pm.res`)은 스레드로 뺀다. 그 밖에 하는 일: 누구에게 붙을지 알려 주기(6.6.7.4 연결 선언), 명령하는 곳 허용 목록(`run/peers.json`, 워커는 환경 변수 `WORKSPACE_PEERS_FILE`이 있을 때만 봄, `docs/command-path.md`).
 
 별도 프로세스, 시스템 상태의 단일 소유자. 하나의 non-blocking 이벤트 루프로 API 소켓, 구독자 송신, heartbeat 수신, 워커 exit 감시, 자원 측정을 처리한다.
 
@@ -347,7 +354,7 @@ workers/<워커>/workspace/
 
 ### 6.4 REST
 
-**nginx + C++ 게이트웨이로 다시 만든다(0.49, 설계 `docs/gateway.md`):** 바깥은 nginx 하나(화면 파일·HTTPS·제한), 게이트웨이는 보드 안 Unix 소켓만 엶. 이 절의 경로·상태 코드는 그대로, 더하는 일: 신분 확인(세션·토큰, 역할 viewer·operator·maintainer, 개발 보드 기본 끔), 운용/개발 모드(명령 종류 검사, `docs/command-path.md`), 명령 기록, Manager 구독 캐시. 0.54부터 게이트웨이만 있다(Python REST 삭제, `docs/gateway.md` 6.3).
+**nginx + C++ 게이트웨이(설계 `docs/gateway.md`):** 바깥은 nginx 하나(화면 파일·HTTPS·제한), 게이트웨이는 보드 안 Unix 소켓만 엶. 경로·상태 코드는 이 절 그대로, 그 밖에 하는 일: 신분 확인(세션·토큰, 역할 viewer·operator·maintainer, 개발 보드 기본 끔), 운용/개발 모드(명령 종류 검사, `docs/command-path.md`), 명령 기록, Manager 구독 캐시(`docs/gateway.md` 6장).
 
 별도 프로세스(늘 띄움), C++ 실행 파일 `gateway/bin/gateway`, 무상태. 바인딩 `WORKSPACE_REST_BIND:WORKSPACE_REST_PORT`(기본 `0.0.0.0:8080`).
 
@@ -360,7 +367,7 @@ workers/<워커>/workspace/
 |---|---|
 | 조회 / 등록 / 접수(start·stop·config, 반영은 비동기) | `200` / `201` / `202` |
 | `bad_request` / `forbidden` / `not_found` / `conflict` / `internal` | `400` / `403` / `404` / `409` / `500` |
-| 워커 명령 오류(9.6) `bad_request` / `forbidden` / `busy` / `internal` | `400` / `403` / `409` / `500`(0.86부터 `forbidden`·`busy`도 500이 아님) |
+| 워커 명령 오류(9.6) `bad_request` / `forbidden` / `busy` / `internal` | `400` / `403` / `409` / `500` |
 | Manager 연결 불가, 워커 명령 소켓 불가·장치 없음(`unavailable`) | `503` |
 | 장치 응답 timeout | `504` |
 
@@ -406,7 +413,7 @@ Manager API(워커 시작·정지·설정·상태)를 쓰는 워커. 외부 운�
 - 처리 루프 안에 자체 워치독(아래). 모든 블로킹 호출에 timeout
 - 외부 대상 무응답 시 살아서 보고·재연결. SIGTERM 또는 복구 불가 오류면 정리 후 스스로 종료(exit code 9.2)
 - 명령을 받으면 명령 소켓(9.6), 텔레메트리를 내면 스트림 소켓(9.7)
-- 다른 워커와는 명령·스트림·데이터 버스로만(6.6.7). 주고받는 것은 입출력 정의(`io.json`, `io/`)로, 상대 주소는 설정 `inputs`로(구현 전까지 설정 칸 `worker_id`)
+- 다른 워커와는 명령·스트림·데이터 버스로만(6.6.7). 주고받는 것은 입출력 정의(`io.json`, `io/`)로, 상대 주소는 설정 `inputs`로
 - 하지 않는 일: 다른 워커 spawn·시작·정지(Manager API를 쓰는 워커만, 6.5), 외부 인터페이스(HTTP 등) 직접 열기
 
 이 계약은 템플릿의 호스트(libworker)가 전부 구현한다. 워커를 템플릿으로 만들면 계약을 따로 신경 쓰지 않는다.
@@ -566,7 +573,7 @@ dev/new-worker.sh [--video] <폴더> [type]    틀 복사·워커 이름 바꾸�
 
 | 모듈 | 원본 | 하는 일 |
 |---|---|---|
-| 프레임 탭 `tap` | `lib/libvideo` | `video::TapModule`(libvideo 0.3부터). 설정 `{"tap": {"enabled", "width", "height", "pixel", ...}}`: 카메라 RTSP를 자식 gst-launch로 풀어(NVDEC) 원본 프레임을 프레임 버스(6.7)로 낸다. 소켓 기본값 `default_socket(워커 id, "frames")`. 송출과 따로라 서로 영향 없음. 인식 같은 영상 처리 워커가 받아 감 |
+| 프레임 탭 `tap` | `lib/libvideo` | `video::TapModule`. 설정 `{"tap": {"enabled", "width", "height", "pixel", ...}}`: 카메라 RTSP를 자식 gst-launch로 풀어(NVDEC) 원본 프레임을 프레임 버스(6.7)로 낸다. 소켓 기본값 `default_socket(워커 id, "frames")`. 송출과 따로라 서로 영향 없음. 인식 같은 영상 처리 워커가 받아 감 |
 | 영상 송출 `stream` | `lib/libvideo` | `video::StreamsModule`. 설정 `{"stream": {"streams": [...]}}`의 송출마다 자식 프로세스(gst-launch·ffmpeg)로 띄우고 감시·재시작. 명령 `stream.start|stop`, 지표 `stream_<이름>_link·_fps·_restarts`. 입력 기본값은 장치 모듈이 준다(`host.add<video::StreamsModule>([&dev]{ return dev.stream_defaults(); })`). 송출 항목 칸은 `stream-schema.json`이 원본 |
 | 데이터 버스 | `lib/libframebus` | 캡처 → 같은 워커 안 송출, 또는 다른 워커(AI 등)로 프레임·원시 레코드 공유(6.7) |
 | 워커 간 통신 | `lib/libworker` `peer.hpp` | 상대 워커 구독(`Subscriber`)·명령(`CommandClient`)(6.6.7) |
@@ -598,8 +605,6 @@ dev/new-worker.sh [--video] <폴더> [type]    틀 복사·워커 이름 바꾸�
 
 #### 6.6.7 워커 간 통신
 
-> **0.38:** 입출력 정의(`io/`)·입력 주소(`inputs`)·연결 선언(`connections.json`)을 정한다(6.6.7.1~6.6.7.6). **0.38에 들어간 것:** 정의 형식, 템플릿 예시, 점검(`dev/test_workers.py`). **아직(구현 순서 12장):** libworker의 `inputs`·칸 검사, Manager의 수집·연결·주입, 화면 연결 그림. 그때까지 상대 지정은 지금 방식(설정 칸 `worker_id`)이 쓰인다.
-
 **원칙(단독 실행을 기준으로 한 정석):**
 
 - **워커는 스스로 완결된다.** 무엇을 받고 무엇을 내보내는지 자기 정의(`io.json`, `io/`)로 알고, 자기 출력 통로(명령 소켓·스트림·데이터 버스)를 스스로 연다
@@ -627,13 +632,13 @@ dev/new-worker.sh [--video] <폴더> [type]    틀 복사·워커 이름 바꾸�
 
 ##### 6.6.7.1 입출력 정의 (`io.json` + `io/`, 워커가 가짐)
 
-**바깥으로 나가는 것은 모두 정의에 있다(0.41, 원칙 12).** 명령 응답, 주제, `get_status`, heartbeat 지표, 데이터 버스. 정의에 없는 칸은 내보내지 않고, 받는 쪽(매니저·다른 워커·화면)도 쓰지 않는다. 예외는 `runtime`(스레드·큐·루프 시간, 워커 속사정) 하나다. 정의는 세 가지다:
+**바깥으로 나가는 것은 모두 정의에 있다(원칙 12).** 명령 응답, 주제, `get_status`, heartbeat 지표, 데이터 버스. 정의에 없는 칸은 내보내지 않고, 받는 쪽(매니저·다른 워커·화면)도 쓰지 않는다. 예외는 `runtime`(스레드·큐·루프 시간, 워커 속사정) 하나다. 정의는 세 가지다:
 
 | 정의 | 파일 | 담는 것 | 쓰는 쪽 | 갈아 끼우면 |
 |---|---|---|---|---|
 | 역할 정의 | `io/<역할>.json` | 그 역할이면 누구나 같은 것: 받는 명령, 발행 주제, 데이터 버스 | 매니저, 다른 워커(사본) | 같은 역할 워커로 바꿔도 그대로 |
 | 워커 정의 | `io/self.json` | 이 워커 구현의 것: 모듈별 `get_status` 칸, 지표, 진단 주제, 역할에 없는 명령(정비용 등), 임대가 끊겼을 때의 안전 상태 | 정비 화면, record-manager, process-manager | 워커마다 다름(사본 없음) |
-| 공통 정의 | `lib/libworker/io/common.json`(libworker가 내보내는 칸이라 libworker 안, 원본은 틀의 사본. 0.61 전에는 `workers/_template/io/`) | 모든 워커가 같은 것: `get_status` 겉모양(`id`, `config_version`, `threads`, `runtime`), 공통 명령(임대 갱신 포함), 오류 code(9.6), heartbeat 형식(9.5), 스트림 겉모양(9.7), **이벤트**(시각·출처·심각도·코드·내용), **시각**(모든 주제의 `t_mono_ns`, 보드 CLOCK_MONOTONIC) | 모두 | 바뀌지 않음(플랫폼 버전) |
+| 공통 정의 | `lib/libworker/io/common.json`(libworker가 내보내는 칸이라 libworker 안, 원본은 틀의 사본) | 모든 워커가 같은 것: `get_status` 겉모양(`id`, `config_version`, `threads`, `runtime`), 공통 명령(임대 갱신 포함), 오류 code(9.6), heartbeat 형식(9.5), 스트림 겉모양(9.7), **이벤트**(시각·출처·심각도·코드·내용), **시각**(모든 주제의 `t_mono_ns`, 보드 CLOCK_MONOTONIC) | 모두 | 바뀌지 않음(플랫폼 버전) |
 
 **역할 정의는 역할 단위다.** 정의 이름은 워커 이름·type이 아니라 그 워커가 맡는 역할(예: 카메라, 짐벌, 위치 정보, 예제의 `example`)이다. 워커 하나가 정의를 여러 개 내보낼 수 있고, 같은 정의를 내보내는 워커끼리는 서로 바꿔 쓸 수 있다(쓰는 쪽은 사본도 연결도 그대로). 역할에 넣을지 워커 정의에 넣을지는 "다른 회사 장비로 바꿔도 같은 값이 나와야 하나"로 가른다(예: 카메라 프레임 정보는 역할, 장비별 링크 통계는 워커).
 
@@ -711,7 +716,7 @@ workers/<이름>/
 | 항목 | 뜻 |
 |---|---|
 | 정의 `name`, `version` | 정의 이름(역할, `[a-z][a-z0-9_]*`)과 버전(`큰.작은`). 파일 이름과 `name`이 같다 |
-| 정의 `commands` | 받는 명령(9.6): `args`(인자, JSON Schema), `reply`(응답 `data`, JSON Schema), `errors`(9.6 code 중 쓰는 것), `description`. `"confirm": "<문구>"`(0.87, `docs/command-confirm.md`) 화면이 보내기 전에 그 문구로 한 번 더 물음(위험한 명령, 읽기에는 안 씀). 표시(0.56, `docs/command-path.md` 3장): `"read": true` 읽기(늘 됨), `"operate": true` 워커 정의·조각의 명령이지만 운용 모드에서도 되는 조작(예: 영상 송출 켜기·끄기). 둘 다 없으면 역할 정의의 명령만 운용 모드에서 됨 |
+| 정의 `commands` | 받는 명령(9.6): `args`(인자, JSON Schema), `reply`(응답 `data`, JSON Schema), `errors`(9.6 code 중 쓰는 것), `description`. `"confirm": "<문구>"`(`docs/command-confirm.md`) 화면이 보내기 전에 그 문구로 한 번 더 물음(위험한 명령, 읽기에는 안 씀). 표시(`docs/command-path.md` 3장): `"read": true` 읽기(늘 됨), `"operate": true` 워커 정의·조각의 명령이지만 운용 모드에서도 되는 조작(예: 영상 송출 켜기·끄기). 둘 다 없으면 역할 정의의 명령만 운용 모드에서 됨 |
 | 정의 `definitions` | 여러 곳에서 쓰는 모양(예: 명령 결과). `{"$ref": "#/definitions/<이름>"}`로 가리킨다(JSON Schema 표준, 같은 파일 안만) |
 | 정의 `topics` | 발행 주제(9.7): `every_ms`(최소 간격), `schema`(주제 값, JSON Schema), `description` |
 | 정의 `data` | 데이터 버스(6.7): 이름(= 기본 소켓 이름 `default_socket(id, "<이름>")`), `format`, `description` |
@@ -724,11 +729,11 @@ workers/<이름>/
 - **원본 위치:** 정의를 처음 내보낸 워커 폴더(`io/<정의>.json`). 여러 워커가 같은 정의를 내보내거나 쓰게 되면 템플릿 공용(`workers/_template/io/`)으로 올리는 것도 같은 규칙(원본 하나, 나머지는 사본)
 - **버전과 호환:** 칸·명령·주제를 **더하면** 작은 버전(1.0 → 1.1), **빼거나 이름·형식을 바꾸면** 큰 버전(1.x → 2.0). 사본 1.0은 원본 1.0~1.x와 이어지고 2.0과는 안 이어진다(6.6.7.4 검사)
 - **설계서와의 관계:** 운용에서 쓰이는 것은 정의 파일과 설정뿐이다. 워커 design.md 3장(ICD)은 칸 목록을 다시 적지 않고 `io/`를 가리키며, 사람이 알아야 할 것(칸의 뜻, 주기를 그렇게 정한 이유, 상대가 없을 때 동작)만 둔다
-- **정의에 넣는 것(0.41):** 바깥으로 나가는 것 전부(위 세 정의). 예전(0.38~0.40)에는 워커끼리 주고받는 것만 넣고 `get_status`·지표·화면용 주제는 뺐다. 화면을 따로 맡기고 매니저가 정의만 보고 쓰려면 화면이 쓰는 칸도 계약에 있어야 해서 바꿈
+- **정의에 넣는 것:** 바깥으로 나가는 것 전부(위 세 정의). `get_status`·지표·화면용 주제도 넣는다
 - **엄격함:** 정의의 `object`는 적힌 칸만 허용한다(검사기는 `additionalProperties`를 적지 않으면 false로 본다). 이름이 바뀌는 칸(예: 메시지 이름별 주기)은 `"additionalProperties": {<값의 모양>}`으로 적는다. `runtime`만 `"additionalProperties": true`
 - **보드가 정의를 내줌:** REST `GET /workers/{id}/io`(Manager API `get_io`, 6.2) → `{"common": …, "self": …, "includes": {"<경로>": …}, "provides": {"<역할>": …}, "uses": {"<입력>": {…, "definition": <사본>}}}`. 워커 폴더의 파일을 읽는다(제품 빌드도 `io.json`·`io/`·조각·공통 정의를 넣음). 화면 담당자는 저장소 없이 실행 중인 보드에서 계약을 받는다
-- **실행 파일에 넣는다(0.61):** 워커 CMakeLists의 `worker_io(<대상> <폴더>)`가 `io.json`·`io/*.json`·`io/uses/*.json`·`lib/*/io/*.json`을 실행 파일에 넣는다(실행 때 파일을 찾지 않음, 단독 실행 그대로). `<exec> --io`가 `get_io`와 같은 모양(id만 없음)으로 출력하고 끝난다(설정·소켓 없이). 저장소 없이 실행 파일 하나로 계약을 받는다
-- **칸 검사(구현 예정):** 받는 쪽은 운용 중에도 받은 주제·응답의 칸을 사본으로 검사한다(필수 칸 없음, 형식 틀림 → 그 줄 버림 + 지표 `inputs_<입력>_bad`). 보내는 쪽은 시험 빌드에서 정의대로 내보내는지 확인한다
+- **실행 파일에 넣는다:** 워커 CMakeLists의 `worker_io(<대상> <폴더>)`가 `io.json`·`io/*.json`·`io/uses/*.json`·`lib/*/io/*.json`을 실행 파일에 넣는다(실행 때 파일을 찾지 않음, 단독 실행 그대로). `<exec> --io`가 `get_io`와 같은 모양(id만 없음)으로 출력하고 끝난다(설정·소켓 없이). 저장소 없이 실행 파일 하나로 계약을 받는다
+- **칸 검사:** 받는 쪽은 운용 중에도 받은 주제의 칸을 사본으로 검사한다(막지 않고 알림: 지표 `inputs_<입력>_bad`, 이벤트 `input_mismatch`, `docs/input-check.md`). 보내는 쪽은 시험 빌드에서 정의대로 내보내는지 확인한다(출력 대조)
 
 ##### 6.6.7.2 가져온 정의 (사본)
 
@@ -736,9 +741,9 @@ workers/<이름>/
 
 - 형식: 정의 파일의 필수 항목, 이름·버전 표기, 칸이 JSON Schema 모양인지(`type` 등), `io.json`이 가리키는 파일이 있는지, `uses`가 쓰는 주제·명령·데이터가 사본에 있는지
 - 사본: 같은 저장소에 원본이 있으면 같은지. 다르면 큰 버전이 같고 원본이 더 새것이면 알림(사본을 새로 가져오라), 큰 버전이 다르거나 사본이 더 새것이면 실패
-- 워커 정의(0.41): `io/self.json`이 있는지, `status`의 모듈 이름이 워커 모듈과 맞는지, `metrics` 이름이 `<모듈>_<이름>` 규칙인지
+- 워커 정의: `io/self.json`이 있는지, `status`의 모듈 이름이 워커 모듈과 맞는지, `metrics` 이름이 `<모듈>_<이름>` 규칙인지
 
-**출력 대조(0.41, `dev/test_io_output.py`, `dev/check.sh`가 부름):** 파일 모양이 아니라 워커가 **실제로** 정의대로 내보내는지 본다.
+**출력 대조(`dev/test_io_output.py`, `dev/check.sh`가 부름):** 파일 모양이 아니라 워커가 **실제로** 정의대로 내보내는지 본다.
 
 1. 워커를 `check.preset`(가짜 장치)으로 단독 실행한다(Manager 없이, heartbeat는 대조 도구가 받는 소켓으로)
 2. `listen_s` 동안 스트림을 구독하고, `get_status`와 `check.calls`를 부르고, heartbeat 지표를 모은다
@@ -781,7 +786,7 @@ workers/<이름>/
 | 수집 | 워커 폴더의 `io.json`·`io/`를 모은다(`list` 응답에 내보내는 정의 이름·버전, `get_io` op로 전체) |
 | 자동 연결 | 선언이 없는 입력에 그 정의(`from`)를 내보내는 워커가 **하나뿐이면** 자동으로 잇는다(상태에 `auto`). 여럿이면 선언이 필요(경고) |
 | 검사 | 띄우기 전에: 상대 워커가 있는지, 상대 정의 이름·버전이 맞는지, 쓰는 주제·명령·데이터가 상대 정의에 있는지, 같은 입력에 둘이 이어졌는지. 틀리면 그 입력을 오류로 표시(워커 기동은 막지 않음, 6.10 설정 검사와 같은 태도) |
-| 주입 | 연결 결과(선언·자동 중 검사를 통과한 것)를 `<데이터>/run/inputs/<id>.json`(`{"inputs": {"<입력>": {"worker": "<상대>"}}}`)에 쓰고 띄울 때 환경 변수 `WORKSPACE_INPUTS_FILE`로 알린다(0.57). 설정 파일 키가 아니라 따로 둔 것은 예전 libworker로 빌드된 워커가 모르는 설정 키에 멈추지 않게. libworker 0.11은 설정 `inputs` 위에 이 파일을 덮는다(같은 입력은 파일이 이김). 프리셋은 바꾸지 않음 |
+| 주입 | 연결 결과(선언·자동 중 검사를 통과한 것)를 `<데이터>/run/inputs/<id>.json`(`{"inputs": {"<입력>": {"worker": "<상대>"}}}`)에 쓰고 띄울 때 환경 변수 `WORKSPACE_INPUTS_FILE`로 알린다(설정 파일 키가 아님). libworker는 설정 `inputs` 위에 이 파일을 덮는다(같은 입력은 파일이 이김). 프리셋은 바꾸지 않음 |
 | 상태 | 워커 상태 `inputs`: `{"upstream": {"from": "example-a", "how": "declared"\|"auto"\|"config"\|null, "ok": true, "error": null, "required": false}}`(C++ process-manager). 지금의 `peers`를 대신한다. op `get_connections`에 `inputs`(워커별)·`errors`(선언 자체의 오류) |
 | 감시 | 지표 `inputs_<입력>_link`(0/1, 호스트가 냄). `dev/system-check.sh`: 이어지지 않은 필수 입력, 상대가 안 돎, 링크 끊김 |
 | 화면 | 연결 그림(워커 = 상자, 입력·출력 = 단자, 선 = 연결, 끊긴 선 표시), 연결 선언 편집(REST `GET/PUT /connections`) |
@@ -789,16 +794,16 @@ workers/<이름>/
 - **Manager는 통로를 만들지도, 데이터를 나르지도 않는다.** 이름을 풀고 검사하고 설정을 채울 뿐이다
 - **띄우는 순서는 상관없다.** 출력 통로는 내보내는 워커가 열고, 쓰는 쪽은 상대가 뜰 때까지 다시 붙는다(아래 공통 규칙). 상대가 다시 시작해도 같다
 - 연결 선언을 바꾸면 그 입력을 가진 워커만 다시 시작한다(설정 바뀜과 같음)
-- **명령하는 곳(0.55):** 같은 파일의 `commanders`(`{"<워커>[.<역할>]": ["<워커·매니저 id>", …]}`)가 역할마다 명령해도 되는 곳이다. process-manager가 검사하고 `run/peers.json`을 만든다. 화면은 적지 않아도 늘 허용. 바꾸면 표만 다시 쓰고 워커는 다시 시작하지 않는다(`docs/command-path.md` 4장)
+- **명령하는 곳:** 같은 파일의 `commanders`(`{"<워커>[.<역할>]": ["<워커·매니저 id>", …]}`)가 역할마다 명령해도 되는 곳이다. process-manager가 검사하고 `run/peers.json`을 만든다. 화면은 적지 않아도 늘 허용. 바꾸면 표만 다시 쓰고 워커는 다시 시작하지 않는다(`docs/command-path.md` 4장)
 
 ##### 6.6.7.5 libworker 도구
 
 | 도구 | 내용 |
 |---|---|
-| `host.uses("<입력>")` | 그 입력의 주소(`worker::InputAddress`: `worker`, `command`, `stream`, `data`, `from`), 없거나 이어지지 않았으면 nullptr(0.11). 모듈이 `Subscriber`·`CommandClient`·`framebus::Consumer`를 만들 때 소켓으로 쓴다(주소를 직접 계산하지 않음). 가져온 정의로 칸 검사는 다음 단계 |
-| `host.input_link("<입력>", up)` | 모듈이 붙었는지 알림(0.11) → 지표 `inputs_<입력>_link`, `get_status` `inputs`(`worker`·`from`·`link`, 공통 정의 1.2) |
+| `host.uses("<입력>")` | 그 입력의 주소(`worker::InputAddress`: `worker`, `command`, `stream`, `data`, `from`), 없거나 이어지지 않았으면 nullptr. 모듈이 `Subscriber`·`CommandClient`·`framebus::Consumer`를 만들 때 소켓으로 쓴다(주소를 직접 계산하지 않음). 받은 칸 검사는 `docs/input-check.md` |
+| `host.input_link("<입력>", up)` | 모듈이 붙었는지 알림 → 지표 `inputs_<입력>_link`, `get_status` `inputs`(`worker`·`from`·`link`, 공통 정의 1.2) |
 | `Subscriber`·`CommandClient` | 정의를 받으면 받은 칸 검사(6.6.7.1), 정의에 없는 명령은 보내기 전에 거절 |
-| 호스트 | `--io` 출력(0.61), `inputs` 읽기, 입력마다 링크 지표, `get_status`에 `inputs` |
+| 호스트 | `--io` 출력, `inputs` 읽기, 입력마다 링크 지표, `get_status`에 `inputs` |
 
 ##### 6.6.7.6 지금 방식에서 옮기기
 
@@ -830,7 +835,7 @@ workers/<이름>/
 
 **데이터 버스 녹화·재생**(가짜 장치를 보완): 가짜 장치는 장치 프로토콜을 흉내 내고, 녹화·재생은 장치 뒤 실제 데이터를 되풀이한다. 워커 `workers/replay`(type `replay_worker`, 개발 도구)가 다른 워커의 데이터 버스를 받아 `<데이터>/records/framebus/<이름>/`에 저장하고(`replay.record_start {source}`), 원래 시간 간격(배속·반복)대로 자기 데이터 버스로 다시 낸다(`replay.play_start {name, speed, loop}`). 받는 워커는 설정 상대 워커(peer)를 replay 워커 id로 바꾸면 장치 대신 녹화를 받는다. 형식·명령은 그 워커의 design.md.
 
-#### 6.6.9 안전망과 제공 도구 (libworker 0.9.0)
+#### 6.6.9 안전망과 제공 도구
 
 워커 구조(스레드를 몇 개 어떻게 둘지, 큐 크기, 우선순위, 잠금, 모듈 나누기)는 **개발자가 정한다.** 워크스페이스는 워커를 관리하는 데 꼭 필요한 것만 요구하고(①), 구조와 상관없이 뒤에서 받쳐 주며(②), 필요한 개발자가 골라 쓰는 부품을 준다(③).
 
@@ -914,7 +919,7 @@ workers/<이름>/
 | 재시작 | 다시 떴을 때 빨리 원래 상태로 돌아오나(장치 다시 연결, 설정 다시 요청)? |
 | 바깥 영향 | 워커가 죽으면 장치는 어떤 상태가 되나? 안전한가? |
 
-**옮기는 순서:** libworker 0.9.0(② 안전망, ③ 도구) + 점검(TSan) + Manager(재시작 간격·연속 실패·워커별 우선순위) + 시스템 모니터 워커 보기 → 템플릿 예제·replay로 검증 → 프로젝트 워커는 ②를 저절로 받고, ③은 각 워커 설계 때 고른다. libworker는 워커마다 사본이라 사본을 맞추고 확정본을 다시 만든다.
+**적용:** 프로젝트 워커는 ②를 저절로 받고, ③은 각 워커 설계 때 고른다. libworker는 워커마다 사본이라 사본을 맞추고 확정본을 다시 만든다.
 
 ### 6.7 프레임 버스 (데이터 버스)
 
@@ -968,7 +973,7 @@ Manager /proc 측정 ───────┘                                   
 | 워커별 자원 | Manager가 1초마다 프로세스 그룹 CPU·메모리·프로세스·스레드 수(8.2 `resources`) |
 | 워커 내부 | REST `/workers/{id}/tasks`: 프로세스·스레드와 스레드별 CPU, 스레드 우선순위(정책·값)·CPU 고정(시스템 모니터 워커 보기를 열었을 때만 측정). 루프 시간·안전망과 (단계 도구를 쓰면) 단계·큐는 워커 `get_status`의 `runtime`(6.6.9) |
 | 시스템 모니터 | 기본 탑재 워커 `system-monitor`(`monitor/`, C++ libworker 워커 `sysmon`). root 수집기가 쓴 tegrastats 한 줄 → CPU·GPU·메모리·온도·전력·전용 HW 지표. tegrastats가 없으면(PC) 사용 안 함 |
-| `record-manager` | 상태·지표·명령 이력을 같은 시간축으로 부팅 단위 파일에 기록(0.63부터, 예전 Python `workspace-logger`와 같은 파일·줄. `managers/record/design.md`) |
+| `record-manager` | 상태·지표·명령 이력을 같은 시간축으로 부팅 단위 파일에 기록(`managers/record/design.md`) |
 | 지난 지표 | `logger/workspace_history.py`가 기록을 기간·칸 평균으로 줄임(REST `/history`, 화면 그래프·CSV) |
 
 | 기록 항목 | 내용 |
@@ -1001,7 +1006,7 @@ Manager /proc 측정 ───────┘                                   
 | 칸 속성 | 뜻 |
 |---|---|
 | `key`, `type` | `string` `int` `number` `bool` `enum` `list`(`item_key`, `fields`) `map`(`key_pattern`, `value_type`) |
-| 검사 | `required`, `min`/`max`, `options`, `format`(`ipv4` `host_port` `stream_url` `worker_id`), `pattern`. `worker_id`는 워커 id 형식만 검사하고(없는 워커여도 저장됨, 상대는 나중에 붙을 수 있음), 상태 `peers`로 나간다(6.6.7). 0.38부터 상대 지정은 `inputs`·연결 선언으로 옮겨 가는 중(6.6.7.6). `unique`: 다른 워커가 같은 경로(역시 `unique`)에 같은 값을 쓰고 있으면 저장 거부(`conflict`, 예: 장치 시리얼). 빈 값은 검사 안 함. 플랫폼은 칸 이름을 모르고 이 표시만 본다(0.61) |
+| 검사 | `required`, `min`/`max`, `options`, `format`(`ipv4` `host_port` `stream_url` `worker_id`), `pattern`. `worker_id`는 워커 id 형식만 검사하고(없는 워커여도 저장됨, 상대는 나중에 붙을 수 있음), 상태 `peers`로 나간다(6.6.7). 상대 지정은 `inputs`·연결 선언이 기본(6.6.7.6). `unique`: 다른 워커가 같은 경로(역시 `unique`)에 같은 값을 쓰고 있으면 저장 거부(`conflict`, 예: 장치 시리얼). 빈 값은 검사 안 함. 플랫폼은 칸 이름을 모르고 이 표시만 본다 |
 | 꾸밈 | `label`, `unit`, `hint`, `placeholder`, `empty_label`, `default`, `advanced` |
 | 묶음 `section` | 그 묶음의 칸이 `config["<모듈>"]` 안에 있다. 오류 경로 `<모듈>.<키>` |
 
@@ -1186,7 +1191,7 @@ stdout/stderr는 Manager가 `<데이터>/state/logs/{id}.log`로 직접 리다�
 | 소켓 | `<데이터>/run/notify.sock`, Unix `SOCK_DGRAM`. Manager가 생성 |
 | 송신 | non-blocking, 실패 무시(heartbeat 때문에 워커가 멈추지 않음) |
 | 식별 | `SCM_CREDENTIALS`의 pid. 메시지 id는 보조 |
-| spawn보다 먼저 온 것 | 빨리 뜨는 워커는 Manager가 spawn을 마치기(pid를 기록하기) 전에 READY를 보낼 수 있다. 짝 없는 heartbeat는 pid별로 10 s 보관했다가 spawn 직후 처리한다(0.38, 전에는 버려져 10 s 뒤 "no READY"로 다시 시작) |
+| spawn보다 먼저 온 것 | 빨리 뜨는 워커는 Manager가 spawn을 마치기(pid를 기록하기) 전에 READY를 보낼 수 있다. 짝 없는 heartbeat는 pid별로 10 s 보관했다가 spawn 직후 처리한다 |
 
 ```text
 READY=1 id=example libworker=0.21.0
@@ -1204,7 +1209,7 @@ WATCHDOG=1 id=example progress=1834 config_version=4 source_seq=1834 peer_link=1
 | 소켓 | `<데이터>/run/cmd/{id}.sock`(config `command_socket`), Unix `SOCK_STREAM`, `0600`. 워커가 생성 |
 | 연결 | 명령 1건 = 연결 1개 |
 | 프레이밍 | UTF-8 JSON 한 줄, 64 KiB 상한 |
-| timeout | 연결 1 s, 응답 `WORKSPACE_REST_COMMAND_TIMEOUT`. 워커는 느린 연결이 루프를 막지 않게 non-blocking. 워커는 요청 한 줄을 2 s 안에 못 받으면 끊고, **받은 요청은 응답을 보낼 때까지 연결을 둔다**(모듈이 장치 응답을 기다렸다 나중에 답해도 됨, 안전 상한 60 s 뒤 `internal`, libworker 0.9.1) |
+| timeout | 연결 1 s, 응답 `WORKSPACE_REST_COMMAND_TIMEOUT`. 워커는 느린 연결이 루프를 막지 않게 non-blocking. 워커는 요청 한 줄을 2 s 안에 못 받으면 끊고, **받은 요청은 응답을 보낼 때까지 연결을 둔다**(모듈이 장치 응답을 기다렸다 나중에 답해도 됨, 안전 상한 60 s 뒤 `internal`) |
 
 ```json
 {"cmd": "source.set_rate", "args": {"hz": 20}}
@@ -1214,9 +1219,9 @@ WATCHDOG=1 id=example progress=1834 config_version=4 source_seq=1834 peer_link=1
 
 에러 `code`: `bad_request`(인자 틀림), `unavailable`(장치·상대 연결 없음), `timeout`(장치 응답 없음), `busy`(같은 동작이 진행 중), `forbidden`(설정상 금지된 동작, 허용 목록 밖), `internal`. 응답은 정확히 한 번(나중에라도). `get_status`는 호스트가 모든 모듈 상태를 모아 답한다.
 
-REST(게이트웨이 `POST /workers/{id}/command`)의 상태 코드: `bad_request` 400 · `forbidden` 403 · `busy` 409 · `unavailable` 503 · `timeout` 504 · `internal`·모르는 code 500(0.86: `forbidden`·`busy`가 500에서 403·409로, 게이트웨이 자체 막음 403과 같은 모양). 본문은 워커 `error` 그대로(`{"error": {code, message, …}}`).
+REST(게이트웨이 `POST /workers/{id}/command`)의 상태 코드: `bad_request` 400 · `forbidden` 403 · `busy` 409 · `unavailable` 503 · `timeout` 504 · `internal`·모르는 code 500(`forbidden` 403은 게이트웨이 자체 막음과 같은 모양). 본문은 워커 `error` 그대로(`{"error": {code, message, …}}`).
 
-**보낸 곳(0.55, `docs/command-path.md`):** 요청에 `"from"`(게이트웨이만 넣음: `screen`, `remote:<토큰 이름>`)을 더한다. 워커(libworker 0.10)는 환경 변수 `WORKSPACE_PEERS_FILE`이 있으면 상대 pid(`SO_PEERCRED`)로 누구인지 알아보고 `<데이터>/run/peers.json`의 허용 명령인지 본다(`guard` `warn`이면 기록만, `enforce`면 `forbidden`). 읽기(`get_status`, 계약 `"read": true`)는 늘 허용. 읽기가 아닌 명령은 `get_status`의 공통 칸 `last_command`(`cmd`·`from`·`t_mono_ns`·`ok`)에 남는다.
+**보낸 곳(`docs/command-path.md`):** 요청에 `"from"`(게이트웨이만 넣음: `screen`, `remote:<토큰 이름>`)을 더한다. 워커(libworker)는 환경 변수 `WORKSPACE_PEERS_FILE`이 있으면 상대 pid(`SO_PEERCRED`)로 누구인지 알아보고 `<데이터>/run/peers.json`의 허용 명령인지 본다(`guard` `warn`이면 기록만, `enforce`면 `forbidden`). 읽기(`get_status`, 계약 `"read": true`)는 늘 허용. 읽기가 아닌 명령은 `get_status`의 공통 칸 `last_command`(`cmd`·`from`·`t_mono_ns`·`ok`)에 남는다.
 
 ### 9.7 스트림 소켓 (워커 → REST·다른 워커, 텔레메트리 발행)
 
@@ -1250,7 +1255,7 @@ REST는 `0.0.0.0` 바인딩이라 새 IP로 닿는 즉시 재개된다(진행 �
 ### 10.3 접근 제어
 
 - REST는 정비망에서만 허용(nftables, 프로필)
-- C++ 게이트웨이(0.52): 신분 확인(로그인 세션·사용자별 토큰)과 역할 viewer·operator·maintainer, 쓰기 요청마다 명령 기록. 로그인은 워크스페이스(개발)는 늘 없음, 제품은 빌드할 때 넣을지 고름(기본 넣음, `docs/modes.md` 로그인)(`docs/gateway.md` 3장)
+- C++ 게이트웨이: 신분 확인(로그인 세션·사용자별 토큰)과 역할 viewer·operator·maintainer, 쓰기 요청마다 명령 기록. 로그인은 워크스페이스(개발)는 늘 없음, 제품은 빌드할 때 넣을지 고름(기본 넣음, `docs/modes.md` 로그인)(`docs/gateway.md` 3장)
 - Manager API·명령·스트림·프레임 버스는 Unix 소켓(`0600`). Manager 클라이언트는 접속 소켓으로 구분
 - 인증 없는 장치 프로토콜은 같은 망의 장비가 직접 제어할 수 있다. 라우터 VLAN/ACL로 막거나 운영 규칙으로 둔다(워커 설계서)
 - 화면의 워크스페이스 보기는 비밀값(이름에 PASS·TOKEN·SECRET·API_KEY)을 가린다
@@ -1433,27 +1438,24 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 
 **플랫폼 조건(워크스페이스 밖):** 제품 묶음은 애플리케이션 층이다. 올라갈 장비에는 JetPack 6.2.x(L4T R36), systemd, `/opt/<이름>`과 쓰기 가능한 데이터 폴더만 있으면 된다(장치 접근 udev·그룹은 묶음의 `install.sh`가 처리). 디스크 암호화·보안 부팅·읽기 전용 루트·A/B 갱신 같은 OS·보드 층 보호는 이 저장소가 아니라 보드 이미지 저장소(이미지 빌드·플래시 스크립트)에서, 고객 요구나 양산 단계에 따로 한다.
 
-## 12. 현재 상태 (0.38)
+## 12. 현재 상태
 
 | 영역 | 상태 |
 |---|---|
-| Manager, REST, logger, 시작 셸, 설치 | 구현, 보드 실기 운용 중 |
-| 화면(시스템 모니터, 워커 목록·내부, 설정 폼, 로그, 명령 이력, 워크스페이스 보기) | 구현 |
+| 플랫폼(process-manager·게이트웨이·nginx·시스템 모니터, 모두 C++), 시작 셸, 설치, 제품 빌드 | 구현, 보드 운용 중 |
+| 화면(워크스페이스 탭·시스템 모니터·워커 패널·자동 상태 화면·설정 폼) | 구현 |
 | 워커 템플릿(호스트 + 모듈 셋 source·processor·peer, 포트, 스레드, 자식 프로세스, 워커 간 통신, 단계별 시험, ICD 틀, 패널, Python 도우미), new/release/check/system-check 도구, 구조 검사 | 구현 |
-| 워커 간 통신(명령·스트림 구독·데이터 버스, worker_id·peers) | 구현(템플릿 시험). 기존 워커는 아직 안 씀 |
-| 입출력 정의(6.6.7.1~6.6.7.2: `io.json`·`io/`·사본) | 0.38 형식·템플릿 예시·점검(`dev/test_workers.py`) 구현. 기존 워커는 고도화할 때 붙임 |
-| 입력 주소·연결 선언(6.6.7.3~6.6.7.5: `inputs`, `connections.json`, libworker `host.uses`·칸 검사·`--io`, Manager 수집·자동 연결·검사·주입, 화면 연결 그림) | 구현(0.57): libworker 0.11 `host.uses`·`input_link`·지표·상태, process-manager 연결 풀기·검사·주입(`run/inputs/`)·바뀌면 그 워커만 다시 시작·상태, 템플릿 `peer` 모듈이 입력 `upstream`(없으면 예전 `peer.peer`), 자동 상태 화면에 입력 연결. 연결 그림·편집 화면(공용 패널 `connections`, 0.59), 프로젝트 워커가 상대 워커 데이터를 입력(`host.uses`)으로 받게 옮김. 남은 것: 받은 칸을 실행 중에 검사할지(`Subscriber`·`CommandClient`에 정의, 지금은 출력 대조로 확인), `--io` |
+| 워커 간 통신(명령·스트림 구독·데이터 버스) | 구현 |
+| 계약 규칙(6.6.7.1~6.6.7.2: 세 정의, 정의 밖 칸 금지, 출력 대조, REST `/io`, `--io`) | 구현. 모든 워커·매니저에 역할·워커 정의와 출력 대조, 미준수 목록 없음 |
+| 입력 주소·연결 선언(6.6.7.3~6.6.7.5) | 구현: libworker `host.uses`·`input_link`, process-manager 연결 풀기·검사·주입(`run/inputs/`)·바뀌면 그 워커만 다시 시작, 연결 화면. 받은 칸 실행 중 검사는 알리기만(`docs/input-check.md`) |
 | Manager API를 쓰는 워커 | 구현(`test_manager_api.py`) |
 | 워커 설정 = 워커 폴더 프리셋(임시 적용·저장·전환, 커밋은 사용자) | 구현 |
 | 프레임 버스(데이터 버스) | CPU 공유 메모리, 영상·원시 레코드, Latest·InOrder. NvBufSurface는 미결 |
 | 데이터 버스 녹화·재생 | 구현(`workers/replay`, 녹화 → 재생 왕복 시험) |
-| 계약 규칙(6.6.7.1~6.6.7.2: 세 정의, 정의 밖 칸 금지, 출력 대조, REST `/io`) | **구현 완료(0.45).** 템플릿(0.43), REST `/io`·libvideo 조각(0.44), 모든 워커에 역할·워커 정의와 출력 대조: replay(역할 `recorder`, 이 저장소), 장치 워커(프로젝트 저장소). 공통 이벤트에 `seq`·`detail`. 미준수 목록 없음 |
-| process-manager C++ 판(6.3, `docs/process-manager.md`) | 구현(0.47), 보드 확인: 메모리 25.6 → 6.7 MB, CPU 3.48 → 1.92%. 시작 셸 기본 C++(0.48), pm.res는 기억한 pid만 읽고 전체 훑기 5초마다. 보드 재측정 CPU 0.98%. 허용 목록(0.55)·입력 연결(0.57), Python 판 삭제(0.58) |
-| 게이트웨이 C++ 판(6.4, `docs/gateway.md`) | 구현(0.50): 지금 REST와 같은 경로·응답, HTTP 수락 시험·단위 시험·TSan 통과, 메모리 20.8 → 6.8 MB(PC). 시작 셸에서 고름(기본 Python). 보드 확인됨. nginx 앞단(0.51, 보드 확인: nginx가 포트 8080, 게이트웨이는 Unix 소켓만). 남은 것: 신분 확인·모드·기록·캐시 → 기본 C++, Python 삭제 |
-| 계층과 매니저(4.1, `docs/layers.md`) | 설계 확정(0.40), 구현 전. 언어(원칙 10, 0.42): 매니저는 C++(libworker 위), 지금 Python인 REST·Manager·logger는 게이트웨이·process-manager·record-manager로 재구성하면서 C++로 다시 짬. 순서: 계약 규칙(상태·화면용 주제도 정의에, 실제 출력 대조) → 게이트웨이 → record → status → fault → mission·payload → config → 명령 경로 강제 |
-| 워커 | 세 워커 모두 템플릿 규칙 충족(유닛·모듈·워커 시험, 설계서 3장 ICD, 미준수 목록 없음). 워커별 구조 설계(모듈 나누기, 워커 간 통신 적용)는 다음 단계 |
+| 계층과 매니저(4.1, `docs/layers.md`) | 구현: 매니저 6개(record·status·mission·payload·fault·config) 기본 탑재, 명령 길 검사 `enforce`, 명령 임대. 그 위에 더한 기능은 `docs/managers-next.md` |
+| 워커 | 세 워커 모두 템플릿 규칙 충족(유닛·모듈·워커 시험, 설계서 3장 ICD, 미준수 목록 없음) |
 
-지난 구현 단계와 결정 과정은 부록 B와 git 기록.
+결정과 그 이유는 `docs/decisions.md`, 지난 단계는 git 기록.
 
 ## 13. 비기능
 
@@ -1527,19 +1529,15 @@ heartbeat 송신 주기 1 s. 초기화가 `watchdog_sec`보다 오래 걸리면 
 
 ## 15. 미결
 
-0.38 6.6.7 입출력 정의에서 정한 것(2026-11-18): 정의 이름 = 역할(워커 하나가 여러 개를 내보낼 수 있음), 원본은 처음 내보낸 워커(여럿이 쓰면 템플릿 공용으로), 받는 칸은 운용 중에도 검사, 연결 선언은 `<데이터>/config/connections.json`(프로필로 배포), 내보내는 워커가 하나뿐이면 자동 연결, 칸은 JSON Schema 문법.
+워크스페이스(개발 작업대와 제품 빌드)에서 정할 것은 없다.
 
-워크스페이스(개발 작업대와 제품 빌드)에서 정할 것은 없다(0.33).
-
-모듈화(층·계약·워커 분리)와 별개라 뒤로 미룬 것(0.61): 명령 임대(원칙 14, 0.72에 함: `docs/command-lease.md`), 워커 소켓 검사를 `enforce`로 바꾸는 시점(0.71에 바꿈)(보드 `warn` 기록을 보고), HTTPS 인증서(설치가 자체 서명으로 만들지 등), 받은 칸을 실행 중에도 검사할지(지금은 출력 대조). 모듈화 작업 중에는 꺼내지 않는다.
-
-예전 미결이 간 곳: 송출 인코더·프레임 버스 GPU 메모리(NvBufSurface) 전환은 영상 워커 설계서의 미결, 외부 운용 인터페이스 워커는 그 워커를 만들 때 그 설계서, 기존 워커 고도화 순서는 워커 작업에서 정한다. OS·보드 층 보호(디스크 암호화, 보안 부팅, 읽기 전용 루트, A/B 갱신)는 워크스페이스와 별개(보드 이미지 저장소). 전원 모드는 설치가 맞춘다(11.1 개발 보드 MAXN_SUPER, 11.4 제품은 빌드에서 고름). 워커 설정을 깃에 올리는 일은 사용자가 한다(6.3.1)
+다른 곳에서 정할 것: 송출 인코더·프레임 버스 GPU 메모리(NvBufSurface) 전환은 영상 워커 설계서의 미결, 외부 운용 인터페이스 워커는 그 워커를 만들 때 그 설계서, 기존 워커 고도화 순서는 워커 작업에서 정한다. OS·보드 층 보호(디스크 암호화, 보안 부팅, 읽기 전용 루트, A/B 갱신)는 워크스페이스와 별개(보드 이미지 저장소). 전원 모드는 설치가 맞춘다(11.1 개발 보드 MAXN_SUPER, 11.4 제품은 빌드에서 고름). 워커 설정을 깃에 올리는 일은 사용자가 한다(6.3.1)
 
 ## 16. 요약
 
 - **워커 = 기능 단위(안은 멀티 스레드·프로세스 자유), 워크스페이스 = 그 워커들을 띄우고·감시하고·설정하고·보여 주는 관리 환경, 템플릿 = 워커를 만드는 틀**
 - 단계: 서브시스템(보드) > 워커(CSCI) > 모듈(CSC) > 유닛(CSU). 경계마다 통로·시험이 정해져 있다(3장)
-- Manager API(Unix 소켓)가 워커 관리의 유일한 핵심. REST(화면 제공)·logger·Manager API를 쓰는 워커(외부 운용 인터페이스 등)는 그 클라이언트
+- Manager API(Unix 소켓)가 워커 관리의 유일한 핵심. 게이트웨이(화면 제공)·매니저·Manager API를 쓰는 워커(외부 운용 인터페이스 등)는 그 클라이언트
 - 워커끼리는 명령(요청·응답)·스트림(구독)·데이터 버스(큰 데이터)로만, 상대는 설정 칸 `worker_id`
 - 워커 명령은 REST·다른 워커 → 명령 소켓, 텔레메트리는 워커 → 스트림 소켓 → SSE·다른 워커. Manager를 거치지 않음
 - Manager는 워커 프로세스만 본다(heartbeat). 장비 판단·재연결·스스로 종료는 워커. 멈춤은 자체 워치독
@@ -1550,7 +1548,7 @@ heartbeat 송신 주기 1 s. 초기화가 `watchdog_sec`보다 오래 걸리면 
 - 워크스페이스는 워커 목록·설정을 들고 있지 않다: 폴더를 넣으면 붙고 지우면 사라진다
 - 관측: 보드 전체 + 워커별 자원 + 워커 내부 스레드별 CPU + 기록·그래프
 - 모든 I/O에 timeout, 생산자는 기다리지 않음, 장애는 그 프로세스 안에서 끝남
-- 계층(0.40, 구현 전): 화면 → 게이트웨이 → 매니저(판단) → 계약·연결 선언 → 워커(일만). 매니저 6개(config·status·fault·record·mission·payload), 운용 모드 기본·정비 모드 토글
+- 계층: 화면 → 게이트웨이 → 매니저(판단) → 계약·연결 선언 → 워커(일만). 매니저 6개(config·status·fault·record·mission·payload), 모드는 배포 형태가 정함(워크스페이스 개발, 제품 운용)
 
 ## 부록 A. 문서 지도
 
@@ -1563,106 +1561,5 @@ heartbeat 송신 주기 1 s. 초기화가 `watchdog_sec`보다 오래 걸리면 
 | 화면 패널 만들기, 디자인 규칙 | ui/README.md |
 | 새 워커·모듈 만들기 | workers/_template/README.md |
 | libworker API | workers/_template/lib/libworker/README.md |
+| 무엇을 왜 그렇게 정했나 | docs/decisions.md |
 | 특정 워커 | workers/<이름>/design.md, README.md |
-
-## 부록 B. 변경 이력
-
-| 버전 | 내용 |
-|---|---|
-| 0.52 | **게이트웨이 4단계**(`docs/gateway.md` 3장·6.2): 신분 확인 `WORKSPACE_AUTH=on`(제품 모드는 늘), 사용자 파일 `config/users.json`(PBKDF2-HMAC-SHA256, 토큰은 sha256)·설정 명령 `gateway user`·`token`, 로그인 세션·Bearer 토큰·역할(viewer·operator·maintainer), 운용/정비 모드 `GET·PUT /api/mode` + Manager op `set_access_mode`(6.2, Python·C++ 판 둘 다), 명령 기록 `records/gateway/`, Manager 구독 캐시, 화면 로그인·머리 배지·워크스페이스 패널 모드 토글 |
-| 0.53 | **자동 상태 화면**(6.11): 자기 패널이 없는 워커를 워커 계약(`io/self.json` metrics·status)대로 그리는 `ui/web/panels/auto`. 화면 틀(머리·왼쪽 메뉴·본문) 위에 패널만 바뀌는 구조 그대로 |
-| 0.54 | **게이트웨이 5단계**(`docs/gateway.md` 6.3): 시작 셸 기본·유일 C++ 게이트웨이, Python REST(`rest/workspace_rest`) 삭제, PC 개발 실행이 process-manager·게이트웨이를 PC용으로 빌드해 씀, 제품 묶음에 C++ Manager·게이트웨이·nginx 틀(Python Manager·REST 컴파일 뺌), 제품 설치가 첫 계정 `admin`·원격 화면 토큰을 만듦 |
-| 0.55 | **명령 길**(`docs/command-path.md`, 그림 `docs/command-path.svg`): 명령하는 곳은 허용 목록(`connections.json` `commanders`, 화면은 늘 허용)으로, 동시 명령은 조정하지 않고 보낸 곳(`from`)을 남김(조정은 매니저 규칙). 정비 모드 → **개발 모드**(`development`): 운용 모드에서는 읽기·역할 명령만, 워커 전용·계약에 없는 명령·설정·시작/정지·연결 선언은 개발 모드에서만. 검사 세 곳: 게이트웨이(모드 × 역할 × 명령 종류), 워커 명령 소켓(libworker, `SO_PEERCRED` + `run/peers.json`, `command_guard` warn → enforce), process-manager(Manager API 쓰기 × 모드). `get_status` 공통 칸 `last_command`. 원칙 13·17 고침 |
-| 0.56 | **명령 표시 `operate`**(6.6.7.1, `docs/command-path.md` 3장): 워커 정의·조각의 명령 중 운용 중에도 쓰는 조작을 계약에 표시하면 운용 모드에서도 통과(게이트웨이), 연결 선언에 워커 전체로 적은 명령하는 곳에도 열림(process-manager). libvideo `stream.start`·`stop`에 표시(조각 1.1). 점검이 명령 칸 `read`·`operate`를 받음(true만, 같이 쓰지 않음) |
-| 0.57 | **입력 연결 구현**(6.6.7.3~6.6.7.5): process-manager가 계약(uses·provides)·연결 선언(`connections`)·프리셋 `inputs`로 입력을 풀고(선언 → 자동 → 설정), 검사(역할·버전·주제·명령·데이터)한 결과를 `run/inputs/<id>.json` + `WORKSPACE_INPUTS_FILE`로 넣음, 바뀌면 그 워커만 다시 시작, 워커 상태 `inputs`. libworker 0.11 `host.uses`·`input_link`(지표 `inputs_<입력>_link`, 공통 정의 1.2 `inputs`). 템플릿 `peer` 모듈이 입력 `upstream`으로. 자동 상태 화면에 입력 연결 |
-| 0.58 | **Python 판 process-manager 삭제**: 시작 셸은 C++ 실행 파일만(없으면 끝냄, `manager_impl` 없어짐), `manager/workspace_manager/`·`test_notify_race.py` 삭제, 수락 시험은 C++ 전용(`MANAGER_BIN` 없으면 건너뜀), 저장소 설정 점검 `test_schema.py`는 기준 코드 `manager/reference_schema.py`로 |
-| 0.59 | **연결 화면**(6.6.7.4): 공용 패널 `connections`(설정 묶음): 연결 그림, 입력마다 상대 고르기(자동·내보내는 워커, 저장은 `PUT /connections`, 개발 모드에서만), 명령하는 곳 보기. 서버 기능은 더하지 않음(있는 경로만) |
-| 0.60 | **시스템 모니터 C++**(`monitor/`, 설계 `monitor/design.md`): Python sysmon을 libworker 워커로(코어 `lib/sysmon/core`는 libworker 없음, tegrastats 해석은 옛 정규식 그대로·같은 입력 3008줄에서 출력 글자까지 같음). 확정 실행 파일 `monitor/bin/sysmon`(`dev/release-worker.sh monitor`), 제품 묶음은 Nuitka 대신 이 실행 파일. 지표 이름·뜻 그대로. 설정은 `{"sysmon": {"interval_ms"}}`(옛 맨 위 `interval_ms`도 읽음). logger는 record-manager 때 정리 |
-| 0.61 | **`--io`**(6.6.7.1): libworker 0.12 `worker_io()`·`--io`, 공통 정의를 `lib/libworker/io/common.json`으로 옮김(process-manager `get_io`는 워커의 libworker 사본 것을 먼저). **설정 칸 `unique`**(6.10): process-manager에 박혀 있던 칸 이름 `device_sn` 검사를 걷어내고, 스키마 칸 표시 `"unique": true`로 일반화(묶음 `section` 안도 봄. 예전 검사는 맨 위 키만 봐서 묶음 안 시리얼은 걸리지 않았음). 15장에 모듈화와 별개로 미룬 것 목록 |
-| 0.62 | **매니저 공통 설계**(`docs/managers.md`): 정한 것 ① 6개 모두 공개 저장소(시스템마다 다른 것은 규칙 데이터뿐) ② process-manager가 기본 탑재(`builtin`, `"kind": "manager"`)로 띄움 ③ 역할 명령은 게이트웨이 → mission-manager → 워커(생기기 전까지 바로) ④ 순서 record → status → mission → payload → fault → config. 함께 정함: 폴더 `managers/<용도>/`, 운용 모드에서 매니저 정지 막음, 여러 워커 입력 `uses` `many: true`, mission 다시 켜지는 중 `unavailable`, `from` + `origin`, mission은 허용 목록에 자동. 그림 `docs/managers.svg`(배치·외부 연동 워커 입구)·`docs/managers-inside.svg`(매니저 안 큐 구조) |
-| 0.63 | **record-manager 기본 탑재**(`managers/record/design.md` 4장 1~2단계): process-manager가 `managers/*/worker-types.json`도 기본 탑재로 찾고 상태에 `kind`(worker·manager), 운용 모드에서 매니저 정지·설정 바꾸기 `forbidden`(`need: development`), 끌 때 type `stop_order` 순서(워커 0 → 매니저 1 → record 2). 시작 셸은 Python logger를 띄우지 않음(PC `workspace-dev.sh`는 매니저를 저장소 안 `build/`에 빌드). 제품 묶음에 매니저 실행 파일. `dev/release-worker.sh record` |
-| 0.64 | **여러 워커 입력 `many`**(`docs/managers.md` 5장): `io.json` `uses`의 `"many": true`(`"from": "*"`이면 자기 말고 모두) → process-manager가 검사를 통과한 워커 목록을 입력 파일 `"many"` 칸에(예전 libworker 보호), 상태 `inputs`에 `how: "many"`. 목록만 바뀌면 다시 시작하지 않고 파일만 다시 씀. record-manager 3단계: 워커·매니저 스트림의 주제(규칙 `topics`·`exclude`, 솎기, kf는 늘)·이벤트(모두)를 `topic`·`event` 줄로 |
-| 0.65 | **Python workspace-logger 삭제**(`managers/record/design.md` 4장 4단계): `logger/workspace_logger/` 지움, 환경 변수 `WORKSPACE_LOGGER_*` 없앰(값은 record-manager 설정 칸으로만). 비교 시험은 지우기 전에 저장한 정답 줄과 맞댐. record-manager는 kf에 다시 실려 오는 지난 이벤트를 뺌 |
-| 0.66 | **status-manager**(`managers/status/design.md`): 워커마다 건강(`off`·`fault`·`starting`·`degraded`·`ok`, 상태·heartbeat·`*_link` 지표·규칙 지표 조건) → 시스템 건강 하나(필수 워커, 비면 autostart), 주제 `system`(`io/system.json`, 시각 기준 `clock` 포함)·이벤트·`status.get_system`. 매니저마다 읽기 전용 소켓 `manager-<id>.sock`(process-manager, `WORKSPACE_MANAGER_SOCKET`). libworker 0.13 `worker/manager_link.hpp`: `ManyInputs`·`ManagerSubscription`(record-manager도 이것을 씀) |
-| 0.67 | **mission-manager**(`managers/mission/design.md`): 게이트웨이는 읽기가 아닌 워커 명령을 역할 `mission`을 내보내는 매니저로 `mission.send`(설치됐는데 꺼져 있으면 503, 없으면 지금처럼 바로), mission은 (대상, 역할)마다 한 번에 하나·대기 4·넘치면 `busy`·기다림 2.8 s 넘으면 `timeout`, 주제 `mission`. process-manager는 `"command_entry": true` 매니저를 허용 목록에서 게이트웨이처럼(`"*"`, `trusted_from`). libworker 0.14: 믿는 곳의 봉투 `origin` → `last_command.origin`(common 1.3), `CommandClient::send(cmd, args, envelope)`, `Host::current_from()` |
-| 0.68 | **payload-manager**(`managers/payload/design.md`): 모듈 = 매니저가 아닌 워커(역할은 계약, 건강은 status 주제 `system`), `payload.power`·`power_group`(규칙 `groups`)으로 process-manager에 start·stop 요청, 주제 `payload`. process-manager는 `"module_control": true` 매니저에게 쓰기 소켓을 주고 운용 모드에서도 매니저가 아닌 워커의 `start`·`stop`만 허용(매니저 대상은 늘 `forbidden`) |
-| 0.69 | **fault-manager**(`managers/fault/design.md`): 규칙(조건 health·metric·event·system → 심각도 → 대응 `do`)으로 이상 올림(`for_s`, 이벤트는 `hold_s`)·내림, 워커마다 따로, 올릴 때 대응을 mission에 `mission.send`로 한 번(개발 모드에서는 건너뜀), status가 3 s 끊기면 `status_lost`, 주제 `fault`·`fault.list`·`fault.ack`. 기본 규칙 없음. process-manager는 역할 `mission`을 쓰는 매니저를 명령 입구 매니저 허용 목록에 자동으로 넣음 |
-| 0.70 | **config-manager**(`managers/config/design.md`): 버전 목록(실행 파일 BUILD 커밋·sha256 대조 → `build_mismatch`, 워커 libworker, 설치 기록), 스냅숏(워커 설정·연결 선언·워크스페이스 설정 파일·버전, 시작할 때 바뀌었으면 자동, 20개·auto부터 지움)·diff·되돌리기(워커 설정·연결 선언만, `manager_api` 쓰기 소켓이라 개발 모드에서만), 주제 `config`. 매니저 6개가 모두 들어감. record-manager 폴더 다시 만들기 권한 고침(호스트 umask) |
-| 0.71 | **명령 검사 기본 `enforce`**(`docs/command-path.md` 5장 ②): 보드 워커·매니저 로그에 허용 목록 밖 명령이 없음을 확인(2026-11-24)하고 process-manager `command_guard` 기본을 `warn` → `enforce`. 허용 목록 밖의 읽기가 아닌 명령은 `forbidden`, 읽기는 그대로. 되돌리려면 데이터 `config/manager.json`에 `"command_guard": "warn"`. 보드 확인: 화면 명령은 mission을 거쳐 됨, 허용 목록 밖의 직접 제어 명령은 `forbidden`, 읽기는 그대로 |
-| 0.72 | **명령 임대**(`docs/command-lease.md`, 원칙 14): 역할 정의 명령 `lease_ms`·역할 `safe_state`(계약 점검이 짝 검사), libworker 0.15 호스트가 ok인 임대 명령의 기한을 재고 같은 명령·공통 명령 `lease.renew`로 갱신, 기한이 지나면 `safe_state`를 모듈에 넣고 이벤트 `lease_expired`(호스트 이벤트 큐 `take_events`), `get_status` `leases`·지표 `host_lease_*`(common 1.4). 틀 예 `source.boost`(임대 300 ms)·`source.normal`. 남은 일 목록 `docs/managers-next.md` |
-| 0.73 | **외부 연동 워커를 mission으로**(`managers/mission/external-link.md`, 그림 `external-link.svg`): `peers.json`에 `entry`(명령 입구)·`workers.<id>.via`(입구를 거쳐 보내도 되는 곳, `commanders`가 옮겨 옴), 입구가 있으면 워커 `allow`는 게이트웨이·입구만. libworker 0.16 `CommandClient`가 입구로 감쌈(`mission.send`), 기다리는 동안 맥박. mission이 `via`로 허락(`forbidden`, 이벤트 `command_forbidden`), 읽기·`lease.renew`는 빠른 줄 `mf.<대상>`. 역할 정의 `mission` 1.1 |
-| 0.74 | **남은 일 목록 3~8**(`docs/managers-next.md`, 항목마다 설계서·그림 따로, 초안 값으로 구현): 명령 **우선순위**·잡아 두기(`managers/mission/priority.md`, 설정 `priority`), **명령 조건**(`managers/mission/conditions.md`, 설정 `conditions`, 워커 상태·지표·모드, 막히면 `forbidden`+이유), fault **조건 조합·단계 대응**(`managers/fault/escalate.md`, `all`/`any`, `stages`, 역할 정의 `fault` 1.1), **받은 칸 실행 중 검사**(`docs/input-check.md`, libworker 0.17, 공통 1.5 `input_check`·`inputs_<입력>_bad`), 워크스페이스 화면 **건강 띠·패널 "시스템"**(`ui/system-panel.md`), **HTTPS**(`docs/https.md`, `WORKSPACE_HTTPS=on`, 기본 꺼짐, 자체 서명 또는 사용자 인증서). 역할 정의 `mission` 1.2. 새 동작은 설정이 없으면 지금과 같음(받은 칸 검사는 알리기만 해서 기본 켬) |
-| 0.75 | 워커 명령 오류 code를 9.6 목록에 맞춤: `fault.ack`·`config.diff`·`config.restore`·`payload.power`·`payload.power_group`이 없는 대상에 `not_found` 대신 **`bad_request`**(인자가 가리키는 것이 없음). Manager·게이트웨이 API의 `not_found`(404)는 그대로 |
-| 0.76 | 보드 확인 뒤 고침: nginx가 주는 화면 파일에 `Cache-Control: no-cache`(업데이트 뒤 브라우저가 옛 `panel.js`를 쓰던 문제, `docs/gateway.md`). 패널 "시스템" 명령 큐 빈 문구가 보낸 수를 반영 |
-| 0.77 | 화면 왼쪽 목록 **묶음을 셋으로 고정**(`ui/README.md`): **시스템**(공용 패널: 개요·모니터·로그·명령 이력·워크스페이스·연결, 전체 관리), **페이로드**(워커 패널·자동 화면, 들어간 모듈), **개발 도구**(replay). 워커가 `panel.json` `group`으로 새 묶음을 만들지 못함(점검 `dev/test_workers.py`, 화면은 밖의 이름을 페이로드·시스템으로). 처음 열리는 화면은 패널 "시스템" |
-| 0.78 | **설계만(구현 전)**: `docs/modes.md`(모드를 배포 형태로: 워크스페이스는 늘 개발, 제품 묶음은 늘 운용, 토글 없앰. 명령 조건·fault 대응은 두 곳에서 같게 검사하고 워크스페이스는 알리기만(`advisory`, 잡아 둔 대응) — 구현하면 원칙 17 고침), `ui/workspace-screen.md`(왼쪽 목록 넷: 시스템 모니터·워크스페이스·페이로드·개발 도구, 워크스페이스 탭 여섯: 개요·로그·명령 이력·워커 연결·설정·관리, 설정을 화면에서 바꿈) |
-| 0.79 | **모드를 배포 형태로**(`docs/modes.md` 구현): 워크스페이스는 늘 개발, 제품 묶음은 늘 운용, 실행 중 바꾸지 않음(게이트웨이 `PUT /mode` 405, `GET /mode` `fixed`, 화면 토글·모드 카드 없앰, 머리 "개발"·"제품" 표시). 제품 동작 미리 보기는 시작할 때 `WORKSPACE_ACCESS_MODE=operation`. 개발 모드에서 mission 명령 조건은 막지 않고 응답에 `advisory`(게이트웨이 머리 `X-Workspace-Advisory`, 화면 노란 알림, 지표 `would_block`, 이벤트 `command_would_block`, 역할 정의 `mission` 1.3), fault 대응은 잡아 둠(`held_actions`, 이벤트 `fault_action_held`, 지표 `fault_held_actions`, 명령 `fault.run_action`, 역할 정의 `fault` 1.2, 화면 이상 칸에 실행 버튼). 원칙 17 고침 |
-| 0.80 | **화면 개편**(`ui/workspace-screen.md` 구현): 왼쪽 목록 = 맨 위 "시스템 모니터"·"워크스페이스", 묶음 "페이로드"·"개발 도구"(공용 패널은 group 없음). 워크스페이스 패널에 탭 여섯(`#/workspace/<탭>`): 개요(옛 패널 "시스템", 문제 있는 카드가 위로, 정상 워커·모듈은 개수만), 로그, 명령 이력, 워커 연결(옛 "연결", 설명 한 줄), **설정**(기능별 폼, 게이트웨이 `GET`·`PUT /workspace/settings`, 칸 정의 `install/config/workspace-settings.json`, 화면 제목·영상 주소·명령 응답 대기는 바로 적용, 나머지는 다시 시작하면 적용), 관리(제품 빌드·보드 정보·바꾸지 않는 값·파일 출처). 위 띠 "정상"·"주의"·"이상"(누르면 개요). 옛 패널 폴더 system·logs·commands·connections 없앰. 시작 셸이 workspace.env의 HTTPS 키를 읽지 않던 것 고침 |
-| 0.81 | **명령 이력 고침**(보드 확인에서 0건): 화면 명령 이력이 예전 logger 자리(`records/*.jsonl`의 process-manager 관리 조작 줄, 최근 파일 3개를 5 s마다 통째로 읽음)를 보던 것을 게이트웨이 명령 기록(`records/gateway`) 끝에서 읽게(`/records/commands`). 게이트웨이는 읽기 명령(`get_status`, 계약의 `read`)을 기록하지 않음(보드 기록 237,563줄 중 237,556줄이 `get_status`였음), `advisory`를 기록 줄에. 탭: 사람·보낸 곳·대상·명령·결과·걸린 시간·운용이었으면 막힘 |
-| 0.82 | libvideo 0.3.1: 송출 `fps`를 ffmpeg `frame=` 변화로 센 최근 3 s 값으로(보드에서 실제 30 fps인데 16~17로 보였음: ffmpeg `fps=`는 시작부터의 평균이라 다시 시작할 때 기다린 몇 초가 섞임). 프레임이 2 s 넘게 안 늘면 0 |
-| 0.83 | **워커 패널 정리**(`ui/worker-panels.md`): 워커 패널 = 머리 + 탭 셋 **운용**(주 화면·운용 조작) · **상태**(상세 값·셈·이벤트) · **도구**(정비·시험·직접 보내기, 제품 화면에 없음). 공용 부품 `panelTabs`(주소 `?tab=`, 다시 띄우지 않음). 틀·replay 패널 나눔, 장치 패널(siyi·flight-control·ximea)은 DURU에서 같은 기준. 영상은 운용 탭에서만 받음 |
-| 0.84 | **기록 보존**(`managers/record/retention.md`): 보드 실측 하루 약 1.5 GB·상한 2 GB라 약 32시간치만 남던 것을 고침. 워커 상태 줄 실행 중 5 s·실행 중이 아니면 60 s(상태가 바뀌면 바로, 전에는 모두 1 s), 규칙이 없을 때 관리 요약 주제(status·payload) 5 s. 지우기: 전체 8 GB·14일·디스크 빈 곳 4 GB 아래 중 하나라도 걸리면 오래된 것부터(새 파일 + 10분마다), 지표 `removed_size`·`removed_age`·`removed_free` |
-| 0.85 | **영상 넘기기**(`docs/media-proxy.md`): nginx `location ^~ /media/` → MediaMTX WebRTC(127.0.0.1:8889, 앞의 `/media`를 뗌, render.sh `RENDER_MEDIA`). 게이트웨이가 nginx 뒤면 기본 영상 주소가 같은 주소 `/media/{path}/`라 HTTPS 화면에서도 영상이 막히지 않고 SSH 터널로도 신호가 같은 길로. `WORKSPACE_UI_MEDIA_URL`을 적으면 그 값, 설정 탭에서 비우면 자동 |
-| 0.86 | **모듈 이벤트·송출 끊김 이벤트**: libworker 0.18 `Host::event(module, severity, code, text, detail)`(모듈이 공통 이벤트를 냄, source `<워커>.<모듈>`, 스트림을 내는 모듈이 `take_events`로 발행). libvideo 0.4 `stream_down`·`stream_up`(이유·끊긴 시간)·`tap_down`·`tap_up`. 보드에서 카메라 끊김이 로그 글자로만 남고 기록에 없어 찾기 어려웠던 것을 고침 |
-| 0.87 | **검토에서 정한 한계 고침**(`docs/review-2026-11-25.md` 6장): ① 워커 거절 HTTP: `forbidden` 403·`busy` 409(9.6) ② 로그인을 켜면 영상도 같은 계정·토큰으로(`docs/media-auth.md`: nginx `/media/` `auth_request` + MediaMTX `authMethod: http` → 게이트웨이 `127.0.0.1:8079/api/auth/media`, 판정은 게이트웨이 한 곳) ③ 스트림 묶기 `GET /streams?ids=`(`docs/stream-mux.md`, 화면 하나에 연결 하나, 셸 `ctx.stream`) ④ 두 번 확인: 계약 명령 `confirm` → 셸이 보내기 전에 물음(`docs/command-confirm.md`) ⑤ libworker 0.19 `worker::stream_line`(스트림 한 줄을 만들며 호스트 이벤트를 저절로 실음) ⑥ 설정은 모두 바로 적용, 필요한 부분만 다시 적용하고 워크스페이스 전체 재시작 없음(`docs/live-settings.md`: 로그 수준 즉시·process-manager op `set_log_level`, 로그인 검사기 교체, HTTPS는 `gateway/nginx/apply.sh`로 nginx 설정 다시 만들고 reload) |
-| 0.88 | **CI와 문서 버전.** GitHub Actions `.github/workflows/check.yml`(push `--quick`, PR 전체 빌드·ctest `--no-tsan`, 태그 TSan), `dev/check.sh --no-tsan`. 문서의 라이브러리 버전: 지금 버전을 말하는 곳(예시 줄·"지금 x")은 틀 `CMakeLists.txt` VERSION과 같아야 하고 실제보다 높은 버전은 없어야 함(`dev/test_workers.py` `DocVersions`). 어긋난 곳(실행 뼈대 원본 0.9.1, 예시 `libworker` 0.9.1, "지금 0.18") 고침 |
-| 0.89 | **영상 로그인은 켰을 때만 묻기**(`docs/media-auth.md` 1장): MediaMTX 서비스의 `MTX_AUTH*` 환경 변수(늘 게이트웨이에 물음)를 없애고, 게이트웨이가 시작할 때와 로그인을 바꿀 때 `<데이터>/config/mediamtx.yml`의 `authMethod`(켬 `http`, 끔 `internal`)·`authHTTPAddress`를 맞춘다. MediaMTX는 파일을 다시 읽음(재시작·root 없음). 평소(끔)에는 게이트웨이가 멈춰도 영상이 돈다. `apply.sh --reload`는 옛 nginx worker가 새 연결을 그만 받을 때까지 기다림(`docs/live-settings.md`) |
-| 0.90 | **로그인은 제품 빌드의 선택**(`docs/modes.md` 로그인): 워크스페이스(개발)는 늘 없음(시작 셸이 `WORKSPACE_AUTH=off`, 설정 탭 칸 없앰), 제품은 빌드할 때 넣을지 고름(`--login`, 빌드 창, product.json `login`, 기본 없음 → `PRODUCT_LOGIN`). 게이트웨이의 "제품이면 늘 켬"을 없앰. **배지 원칙**(ui/README.md): 배지는 info·warn·bad만, ok·idle은 보통 글자이고 패널 머리·위 띠에서는 숨김. 위 띠 "개발"·"인증 꺼짐"·"보드 연결됨", 설정 칸 "바로 적용" 없앰 |
-| 0.91 | **지도 타일**(`docs/map-tiles.md`): nginx `/maps/<종류>/<z>/<x>/<y>` = 오프라인 폴더(`<데이터>/maps`) → 보드가 온라인에서 받아 캐시 → `204`. 기본 종류 `osm`·`satellite`, `WORKSPACE_MAPS`·`WORKSPACE_MAPS_ONLINE`, 로그인 켬이면 `/media/`처럼 로그인한 사람만. 워커 패널에 **"제어" 탭**(선택: 운용 탭이 지도·영상으로 차서 운용 명령을 따로 둘 때, ui/worker-panels.md) |
-| 0.92 | **교차 출처 쓰기 거절**(아키텍처 기준 S4): 게이트웨이가 다른 출처에서 온 쓰기(Origin·`Sec-Fetch-Site`)를 403 `cross_origin`, 폼·글 본문을 415 로 거절 — 신분 확인보다 먼저, 로그인 켬·끔 모두(`gateway/core/access.cpp` `check_write_origin`). 토큰을 실은 요청·브라우저 아닌 도구는 그대로. **제품 로그인 기본 넣음**(`docs/modes.md` 로그인): 빼려면 `--login off`·`"login": false`, 빌드가 경고. **제품 HTTPS 기본 켬**(기준 S12, `docs/https.md`): 평문은 308 로 넘김(보드 안 127.0.0.1 은 그대로), 사용자 인증서면 HSTS(자체 서명에는 안 붙임), 워크스페이스(개발)는 그대로 끔. **명령 보호는 막는 쪽으로**(기준 O7·S5, `docs/command-path.md` 4.2): libworker 0.20 — 허용 목록(`peers.json`)이 없거나 못 읽으면 쓰기 명령 거절(읽기는 통과), `guard` 칸이 없거나 모르는 값이면 `enforce`(Manager `command_guard` 도). 로그인 뺀 제품에 토큰도 없으면 게이트웨이가 매 시작 오류 줄. **묶음 서명**(기준 S16): 빌드가 SHA256SUMS 에 ECDSA P-256 서명(키 `WORKSPACE_RELEASE_KEY`, 기본 `~/.config/workspace/release-signing.pem`, 없으면 만들고 백업하라고 알림), 설치는 `install/product/verify-bundle.sh` 로 확인 — 처음 설치는 묶음 키를 `PREFIX/release.pub` 에 고정(`--trust-key` 로 미리 아는 키), 그 뒤로는 그 키가 서명한 묶음만. **같은 요청 한 번만**(기준 I5, `docs/command-path.md` 4.3): 화면이 명령마다 `request_id`, 답 못 받은 같은 명령은 1분 안 재시도에 같은 id, 게이트웨이가 워커까지 넘기고 libworker 0.20 이 보낸 곳+id 로 기억(끝났으면 기억한 응답 `replayed`, 도는 중이면 `in_progress` 409). **워치독**(기준 F2): 제품 서비스 `WatchdogSec=60`·`NotifyAccess=all`, Manager 가 모든 스레드가 살아 있을 때만 1 s 마다 `WATCHDOG=1`(알림 소켓은 Manager 만 — 워커 환경에서 지움), 설치가 `/etc/systemd/system.conf.d/<이름>-watchdog.conf` 에 `RuntimeWatchdogSec=60` — systemd 가 보드 하드웨어 워치독을 먹이고, systemd 가 멈추면 보드 리셋. **안전 상태까지 시간**(기준 F1): 틀 통합 시험이 마지막 갱신부터 `safe_state` 명령까지를 잰다(≤ `lease_ms`+50 ms+왕복). **위험 명령 확인을 게이트웨이도**(기준 F3, `docs/command-confirm.md`): 계약 `confirm` 명령은 `"confirmed": true` 없으면 428. **계약 인자 검사**(기준 I4): libworker 0.20 호스트가 역할 명령 인자를 io 정의 `args` 스키마로 모듈 앞에서 거절(bad_request). **설정 PUT 직렬화 문서 정정**(기준 B4, `docs/gateway.md` 2장): `settings_mu_` 는 PUT 만 하나씩 — 바로 적용이 3 s 멈춰도 설정 GET·health 는 늦지 않음을 시험으로 고정 |
-| 0.93 | **설계서를 코드에 맞춤**(기준 Q6·B11): 4장 실행 구성에 nginx·tegrastats 수집기·MediaMTX·record-manager, 뜨지 않는 workspace-logger 뺌. 11.4 제품 묶음: 플랫폼은 C++ 확정 실행 파일(Nuitka 컴파일 없음), 인증은 빌드에서 고른 로그인(토큰은 선택). **실시간 예산**(기준 C7): Manager 가 워커에 `RLIMIT_RTTIME`(type `process.rt_time_ms`, 기본 1000, 0 = 끔). 워커별 메모리·CPU 몫(cgroup)은 아직. **다시 붙는 간격·차단기·통로 약속**(기준 B9·B12): libworker `worker/backoff.hpp`(두 배씩 상한까지, 지터 ±20 %)를 스트림 구독·Manager 구독·게이트웨이 허브·Manager 캐시에, 게이트웨이 → Manager 차단기(연달아 응답 초과 3번이면 5 s 바로 거절), 통로마다 보장·순서·상한 표(`docs/managers.md` 3장). **죽은 뒤 다시 뜸**(기준 C1·C4): 시작 셸이 게이트웨이·nginx·수집기를 2 s부터 두 배씩 최대 30 s 간격으로 다시 띄움(전에는 영영 안 뜸), 개발 서비스 `Restart=on-failure`. 재시작 간격 "고정"이라 적던 곳 정정. **남은 시간을 입구까지**(기준 B13): 게이트웨이가 mission.send 에 `deadline_ms`(명령 상한 − 200 ms), mission 은 큐·보낸 뒤 모두 그 안에 timeout(역할 정의 `mission` 1.4). **fault 오르내림 상한**(기준 C12): 규칙 `max_actions`(기본 3)·`window_s`(기본 600) — 넘으면 대응 멈춤·`fault_action_suppressed`, ack 로 다시(역할 정의 `fault` 1.3). **고아 빌드 없음**(기준 B10): 게이트웨이가 내려가면 빌드 그룹을 끄고, 갑자기 죽으면 빌드가 부모가 바뀐 것을 보고 그룹째 끝냄(`WORKSPACE_BUILD_PARENT`). **두 화면이 서로 덮지 않게**(기준 D2): 설정 쓰기가 `If-Match: <config_version>` 을 받아 다르면 409 `conflict`(Manager `if_version`), 화면은 읽은 판을 늘 보낸다. **원자 쓰기 fsync**(기준 A7·D4): libworker `worker/fs.hpp` `write_file_atomic`(임시 → fsync → rename → 폴더 fsync) 하나로 — 게이트웨이도 그것을 부르고, fsync 없던 config 스냅숏·replay 메타를 고침, rename 하는 곳은 fsync 도 하는지 `AtomicWrites` 검사. **실시간 단계 큐**(아키텍처 기준 R2): libworker 0.21 `BoundedQueue` 를 미리 잡은 고리 + `worker::Mutex` + eventfd 깨움으로(할당·보통 잠금·조건 변수 없음), 단계 오류 잠금도 `worker::Mutex`. 할당 0 시험과 금지 목록 검사(`RealtimePath`), 게이트웨이·Manager 부분 사본도 원본과 같은지 검사. **명령 보호 표 다시 읽기**: 바뀐 시각만 보던 것을 시각·inode·크기로 — 시각 틱 안에 두 번 바꾼 표를 놓치던 것 |
-| 0.94 | **규칙을 검사로**(아키텍처 기준 4순위, `dev/test_workers.py`): 코어 OS 헤더 장부·플랫폼 core 는 core 헤더만(A1·A6), third_party 사본 같은 판(A11), 운용/개발 판단 장부 — 판단은 프로그램마다 `development()` 하나(A2), 파일 크기 래칫(800줄, 넘은 5개는 장부 — A19), `|| true`·빈 catch 에 이유(C11), 상한 없는 대기·감시 밖 스레드 장부(B5·B8), Python `CommandClient` 응답 큐 상한(B6, py-1.2), 출력 대조에 매니저 6개 + 매니저 정의 `io/self.json`(I1), 입구 표 `docs/entrypoints.md` 와 설정 대조(S1·S8), 비밀값 탐색·제품 첫 계정은 root 만 읽는 파일로(S3), 실행 단위 표와 시작 셸 대조(B11). 쓰지 않던 시작 셸 `run_as_owner` 지움 |
-| 0.95 | **남은 검사**(기준 4순위): 벽시계는 찍는 시각만(장부, 제품 빌드 걸린 시간은 단조 — B15), 플랫폼 확정본도 확정 뒤 소스 변경이면 제품 빌드가 막음·매니저 목록 자동(A10·A17), 요청 ID — nginx `$request_id`/`X-Request-Id` → 게이트웨이 로그·명령 기록 `rid`·응답 머리·워커 명령 `trace_id`, nginx 자체 오류도 JSON(I3·O2), 정의를 바꾸면 판을 올리고 깨지는 변경이면 큰 판(I2, 매니저 정의도 같은 검사 — 고치며 fault 가 쓰는 mission 판 1.3→1.4 어긋남 고침), Store 포트 계약 시험을 실제·가짜에(A18), 게이트웨이 요청 줄에 사용자 — 저널 사본(S6), 보안 점검표 `docs/security-checklist.md`(S19)·요구↔시험 `docs/requirements-tests.md`(Q8)·운영 권장 이유 `docs/operations.md`(O9·O15~O17) — 표의 시험 이름 검사, 재현 빌드 대조 `dev/repro-check.sh`(Q1) |
-| 0.96 | **화면 글 언어팩**(기준 I6, `ui/README.md` "화면 글"): 화면 코드의 글을 아이디로(`/i18n.js` `tr()`), 글은 셸 `ui/web/lang/<언어>.json`·패널 `lang/`·워커 `workspace/lang/`(Manager `get_schema` `texts`). 패널 제목·묶음은 아이디·코드(`payload`·`dev`), 설정 탭·워커 설정 스키마의 이름·도움말은 경로 아이디(`set.*`·`cfg.*`), 서버가 화면에 보내는 글(설정 검사·제품 빌드 진행)은 `{id, args, message}`, 오류 코드는 `err.<code>`. 로그·명령줄은 영어 한 벌(설치·사용자 명령 글 영어로). 기본 프리셋 이름은 저장하지 않고 화면 글로. 검사 `I18n`. **격리·상한**(기준 C7·C8): 워커 cgroup(메모리·CPU·pids, 워커 전체 RAM 85 %), 서비스 `Delegate=yes`, Manager 프로세스 옵션 해석을 `core/process_opts` 로 |
-| 0.97 | **실기동 e2e**(기준 Q2, `dev/e2e-product.sh`, CI full): 묶음 → install.sh → 시작 → HTTPS·로그인·워커 — 고치며 찾은 결함 셋: 앱이 없는데 Nuitka 를 요구하던 점검(이제 strip 만), 공통 정의 옛 경로로 제품 빌드가 실패하던 것, install.sh 의 sudo 의존(setpriv 로). **바깥 의존 흉내**(Q7): 일부 응답 뒤 매달림을 Manager·워커 가짜와 libworker 명령 클라이언트에. **포트 계약**(A18): Spawner·Clock 도 실제·가짜에 같은 시험(가짜 Spawner 가 없는 실행 파일을 띄우던 것 고침, 실제 시계는 `src/steady_clock.hpp`). **로그**(O1): `worker/logline.hpp` — 글 또는 `WORKSPACE_LOG_FORMAT=json`, 초당 200줄 예산(넘으면 버린 수 한 줄), Manager 로그 구현은 `src/` 로. **포트 위치**(A4): 계약 꾸러미 `lib/ports`(processor 는 source 를 모름). **함께 바뀜**(A15): 여러 모듈 커밋 비율 래칫, 설정 키 세 곳 대조. 검사들이 올리지 않은 새 파일도 본다 |
-| 0.51 | **nginx 앞단**(`docs/gateway.md` 6.1): 설정 틀·`render.sh`, 시작 셸이 데이터 폴더에 설정을 만들어 워크스페이스 계정으로 띄움(시스템 nginx 안 씀, 점검 실패·없음이면 게이트웨이가 TCP로), 게이트웨이 `WORKSPACE_GATEWAY_TCP=0`, 시험 `rest/test_nginx_front.py`·`check.sh` |
-| 0.50 | **게이트웨이 C++ 판 구현**(`gateway/` CMake: core·src·lib 사본(cpp-httplib v0.18.3)·단위 시험). HTTP 수락 시험 `rest/test_rest_accept.py` 새로(`REST_BIN`으로 판을 고름). 시작 셸 `WORKSPACE_REST_IMPL=cpp`·`config/rest_impl`(기본 Python), `dev/release-worker.sh gateway`, `dev/check.sh`가 빌드·단위·수락·TSan. Python 판과 다른 점은 `docs/gateway.md` 6.1 |
-| 0.49 | **게이트웨이 설계 확정**(`docs/gateway.md`, 그림 `docs/gateway.svg`): Python REST → nginx(웹서버: 화면 파일·HTTPS·제한, 시작 셸이 워크스페이스 계정으로) + C++ 게이트웨이(Unix 소켓만, `gw.http`·`gw.up.<워커>`·`gw.mgr`·`gw.log`). 경로·응답 그대로, 신분 확인·역할·운용/정비 모드·명령 기록·Manager 캐시, 화면 전용 기능 금지 |
-| 0.48 | process-manager: 시작 셸 기본을 C++로(되돌리기 `WORKSPACE_MANAGER_IMPL=python`·`config/manager_impl`), pm.res가 그룹 pid를 기억해 /proc 전체 훑기를 5초마다로(보드 CPU 대부분이 여기서 나왔음) |
-| 0.47 | **process-manager C++ 판 구현**(`manager/` CMake: core·src·lib 사본·단위 시험). 수락 시험 `manager/test_manager_accept.py`(15) 새로, `test_manager_api.py`는 `MANAGER_BIN`으로 판을 고름. 시작 셸 `WORKSPACE_MANAGER_IMPL=cpp`·`config/manager_impl`(기본 Python), `dev/release-worker.sh manager`, `dev/check.sh`가 빌드·단위·수락·TSan. Python 판과 다른 점은 `docs/process-manager.md` 6.1 |
-| 0.46 | **process-manager 설계 확정**(`docs/process-manager.md`, 그림 `docs/process-manager.svg`): 지금 Manager를 C++로(하는 일·API·파일 그대로, 수락 시험 = 지금 Python 시험), 제어 루프 + `pm.pub`·`pm.store`·`pm.res`, 연결 선언·명령 소유·권한 표, 워커는 process-manager에 기대지 않음(설정 값이 없으면 단독 실행 기본값), 막기 단계 `command_guard` off → warn → enforce(6단계) |
-| 0.45 | **계약 규칙 1단계 끝.** replay 정의(역할 `recorder`, `io/self.json`, `check`), replay 오류 code를 9.6에 맞춤(`conflict` → `busy`·`bad_request`). 공통 이벤트에 `seq`(순서 번호)·`detail`(낸 쪽이 덧붙이는 칸). 출력 대조: 주제를 정의하지 않은 워커는 스트림 없어도 됨 |
-| 0.44 | **보드가 계약을 내줌:** Manager API `get_io`(6.2)·REST `GET /workers/{id}/io`: 공통·워커(+ 조각)·역할·쓰는 정의 사본을 워커 폴더에서 읽어 줌. 제품 빌드가 `io.json`·`io/`·include 조각·공통 정의를 넣음. **libvideo 조각 정의** `lib/libvideo/io/stream.json`(송출 상태·지표 `stream_<송출>_*`·`stream.start`·`stop`), `io/tap.json`(프레임 탭 상태·지표). 조각 점검(`dev/test_workers.py`) |
-| 0.43 | **계약 규칙 템플릿 구현(6.6.7.1~6.6.7.2).** 공통 정의 `workers/_template/io/common.json`(get_status 겉모양·공통 명령·오류·호스트·단계 지표·스트림 겉모양·이벤트), 예제 워커 정의 `io/self.json`(모듈별 status·지표), `io.json` `check`(가짜 장치 프리셋·부를 명령·듣는 시간). 정의 파일 점검(`dev/test_workers.py`: 공통·워커 정의·include 조각, 지표 이름 `<모듈>_`, check), 출력 대조(`dev/test_io_output.py`, `dev/io_contract.py`: 워커를 띄워 실제 출력을 정의와 대조, 정의 밖 칸 실패. `check.sh`가 부름). 예제 주제 `source`에 `t_mono_ns`(정의 `example` 1.1). 6.6.7.1에 라이브러리 조각(`lib/<라이브러리>/io/<모듈>.json`, `include`), 이름 자리 `<이름>`, 주제 값의 시각. `new-worker.sh`는 `common.json`을 복사하지 않음 |
-| 0.42 | **언어 원칙(원칙 10):** 보드에 상주하는 플랫폼(process-manager·게이트웨이·기록)과 매니저는 C++(한 번 만들고 늘 도는 것이라 실행 비용 우선, 보드 실측 Python 12~25 MB vs C++ 2~5 MB), 워커는 성능에 따라 C/C++ 또는 Python. 4장 프로세스 표 언어를 C++로. **원칙 18:** 매니저는 엔진(코드)과 규칙(데이터, config-manager가 관리)을 나눔. 12장: REST·Manager·logger는 재구성하면서 C++로 |
-| 0.41 | **계약 규칙(6.6.7.1~6.6.7.2).** 바깥으로 나가는 것은 모두 정의에(명령 응답·주제·`get_status`·지표·이벤트·데이터 버스, 예외 `runtime`). 정의 세 가지: 역할 정의 `io/<역할>.json`(매니저·다른 워커, 갈아 끼워도 같음), 워커 정의 `io/self.json`(모듈별 status·지표·진단 주제·정비 명령·임대 끊김 안전 상태, 사본 없음), 공통 정의 `_template/io/common.json`(get_status 겉모양·오류·heartbeat·스트림·이벤트·시각·임대). `object`는 적힌 칸만(정의 밖 칸 실패). 출력 대조 `dev/test_io_output.py`: 가짜 장치 프리셋(`io.json` `check`)으로 띄워 실제 출력을 정의와 대조. REST `GET /workers/{id}/io`. **계층 보강(4.1, 원칙 13~17):** 기능 평면(매니저·워커)과 플랫폼 평면(게이트웨이·추상화 층·process-manager), 블록별 입출력 표, 명령 소유(역할마다 매니저 하나, 소켓 접근 허용), 매니저 간 방향(fault → mission, mission ↔ payload, 상태는 status), 명령 임대(끊기면 안전 상태), 장치 자체 안전장치와의 경계, 그림 `docs/layers-io.svg`. 설계 문서에서 현재 구현 서술을 뺌(옮기는 계획은 12장) |
-| 0.40 | **계층과 매니저(4.1, 설계 확정·구현 전, `docs/layers.md`).** 프로세스 나누기 위에 판단과 일을 층으로 나눔: 화면·외부 운용 → 게이트웨이(지금 REST를 키움: 신분 확인·전달·기록) → 매니저 층(config·status·fault·record·mission·payload, 각각 프로세스) → 추상화 층(계약·연결 선언) → 장치·처리 워커(일하고 결과만). 원칙 11~14: 명령은 위에서 아래로·판단은 매니저 한 곳, 층 사이는 계약으로만(상태·화면용 주제도 정의에, 정의 밖은 `runtime`만), 빠른 제어 고리 예외, 운용 모드 기본·정비 모드 토글(재시작하면 운용). 지금 Manager는 process-manager. 바탕: PX4, ROS 2, STANAG 4586, MIL-STD-498 ICD, FDIR |
-| 0.39 | **libvideo 0.3: 프레임 탭**(`video::TapModule`, 6.6.6 표): 장치 워커가 카메라 RTSP를 풀어 원본 프레임을 프레임 버스로 냄(영상 처리 워커용). 송출과 따로 띄우는 자식 프로세스, 받기 스레드가 슬롯에 바로 읽어 넣음, 끝나거나 멈추면 다시 띄우고 프레임 버스는 그대로 |
-| 0.38 | **Manager: spawn보다 먼저 온 heartbeat**(9.5): 빨리 뜨는 워커의 READY가 spawn 기록 전에 처리되면 버려져 10 s 뒤 다시 시작되던 것을 고침(pid별로 잠시 보관 후 처리, `manager/test_notify_race.py`). **libworker 0.9.1:** 명령 소켓이 요청을 받은 연결을 2 s에 끊던 것을 고침(받은 요청은 응답까지 연결을 둠, 안전 상한 60 s 뒤 internal, 9.6). 2 s 넘게 걸리는 명령(장치 응답 대기)은 응답 대신 빈 연결 끊김을 받았다. **워커 간 통신의 입출력 정의(6.6.7).** 워커가 자기 입출력을 정의 파일로 갖는다: `io.json`(내보내는 정의·쓰는 정의 목록), `io/<정의>.json`(역할 단위 정의, 받는 명령·발행 주제·데이터 버스, 칸은 JSON Schema, 버전), `io/uses/<정의>.json`(가져온 사본). 입력 주소는 설정 `inputs`, 연결은 `<데이터>/config/connections.json` 한 곳에서 선언하고 Manager가 수집·자동 연결·검사·주입(데이터는 거치지 않음). 이번에 구현: 형식, 템플릿 예시(`example` 정의, `peer`의 `uses`), `dev/test_workers.py` 점검, `dev/new-worker.sh` 정의 이름 바꾸기, 새 워커 설계서 3장 틀. libworker·Manager·화면은 12장 순서로. **워커 설계 가이드**(`workers/_template/new/GUIDE.md`): 설계서 먼저·확정 뒤 구현, 작성 순서(품질 목표 → 맥락 → 구성 → 실행 구조 한눈 그림 → 인터페이스 → 끊겼을 때 → 시험 → 미결·구현 순서, arc42·C4·4+1·MIL-STD-498 기준), 안정성 패턴, 확정 전 체크리스트, AI에게 맡길 때. 예제 실행 구조 그림 `new/structure.svg`(new-worker가 시작점으로 복사), 설계서 틀에 품질 목표·맥락·끊겼을 때·목표 확인 표 |
-| 0.37 | `dev/release-worker.sh`가 `jetson-build --test`를 직접 돌린다(따로 빌드하게 두면 빌드가 안 돌았을 때 예전 결과가 복사돼 `BUILD`의 소스 커밋과 실행 파일이 어긋났음). 빌드·시험 실패면 아무것도 바꾸지 않음. libframebus `Consumer::skipped()` 경합 수정 |
-| 0.36 | 연결 지표 이름: `_link`와 함께 `_up`도(모듈 이름이 `link`일 때 `link_up`). `dev/system-check.sh`가 둘 다 본다 |
-| 0.35 | **안전망과 제공 도구(6.6.9), 시스템 모니터 보기(6.11).** libworker 0.9.0: 기본 안전망(모든 진입점 예외 잡기, 연달아 3번·`worker::Fatal`이면 exit 4, 루프 시간 `host_loop_ms`, 멈춤이면 워치독보다 먼저 `safe_state()` 뒤 exit 4, `get_status` `runtime`), 제공 도구(입력·출력 단계 `host.input`/`host.output`과 설정 `stages`·`loop_budget_ms`, `ThreadOptions` 실시간·nice·CPU, `worker::Mutex` 우선순위 상속, `Overflow::DropNewest`, 장애 주입 `__fault`), 실행 중 스레드 등록 경합 수정. Manager: 재시작 간격 늘림(최대 30 s), 연속 실패 `crash_loop`, worker type `process`(nice·CPU). REST: 스레드 정책·rt·nice·CPU 고정. 화면: 시스템 모니터 보기 드롭다운(보드 전체 / 워커: 스레드·우선순위, 단계·큐, 안전망, 추이, 자식 프로세스), 공통 부품 `select`. 점검: 모든 워커 시험을 ThreadSanitizer로도. 서비스 `LimitRTPRIO`·`LimitNICE`. 템플릿 `source.gen`을 입력 단계로 |
-| 0.34 | **공개 플랫폼 정리.** 분야 전용 부품을 플랫폼에서 뺌: MAVLink 라우터(설치·서비스·설정·문서·FC 시험)는 그것을 쓰는 장치 워커가 맡는다(워커 `install.sh`). 프로필은 정해진 파일 목록 대신 폴더 맨 위의 설정 파일을 모두 넣는다(워커가 쓰는 설정도 함께, 6.12). 운용 인터페이스 예시를 일반 용어로. README를 워크스페이스 → 워커 순서로, 제품 빌드·프로젝트 저장소로 쓰기 절 |
-| 0.33 | **미결 없음(15장), 깃 기능 없앰, 전원 모드.** 워크스페이스는 깃에 쓰지 않는다(깃에 올리기·`/system/git` 없앰, 커밋은 사용자, 6.3.1). 설치가 전원 모드를 맞춤: 개발 보드 MAXN_SUPER(`install_workspace.sh --power-mode`), 제품은 빌드에서 고른 모드(`product.json` `power_mode`, 모달, `--power-mode`)를 `install.sh`가 맞춤(`install/bin/workspace-power-mode`). 예전 미결은 워커 쪽으로 넘기거나 지움 |
-| 0.32 | **화면 제품 빌드와 제품 기본 화면(11.4).** 설정 > 워크스페이스 [제품 빌드]: 점검 → 진행(진행 막대·로그·취소) → 내려받기 모달, 보드가 스스로 컴파일(`build_product.py --local`, `--check`, `--profiles`, `--replace`, 진행 줄), REST `/system/product-build`(제품 모드 404), 마지막 묶음 하나 `<데이터>/dist/`. 제품 화면은 기본만: 시스템 모니터 + 워커 패널, 진단·설정 패널은 묶음에서 뺌, kit.js 제품 모드(`setProduct`, `settingsButton`: 설정 창·프리셋·시작/정지·자동 시작 없음). 고객용 화면은 REST로 별도 |
-| 0.31 | **데이터 버스 녹화·재생 워커(6.6.8).** `workers/replay`: 다른 워커의 데이터 버스를 순서대로 전부 녹화(파일 `meta.json` + `frames.bin`, 잘린 파일 안전), 원래 간격·배속·반복으로 자기 데이터 버스에 재생, 목록·삭제, 폴더 용량 상한, 패널 "녹화·재생". 미결 D8 해소. 제품 빌드: 워커 실행 파일·앱 실행 파일 심볼 제거(`strip --strip-unneeded`) |
-| 0.30 | **제품 빌드(11.4)와 Python 통신 도구.** `dev/build-product.sh <프로필>`: 개발 부품을 걷어낸 묶음 하나(확정 워커, Nuitka로 컴파일한 Manager·REST·logger·시스템 모니터, 잠근 설정, 프로필, 시작 셸, `install.sh`: `/opt/<이름>/releases` + `current`, 장비별 토큰, `Restart=always` 서비스, `--rollback`). 제품 모드: Manager 설정 잠금·`sim` 거부·개발 빌드 후보 안 씀(`WORKSPACE_PRODUCT`, `WORKSPACE_CONFIG_WRITE`), REST 토큰 인증(`WORKSPACE_REST_TOKEN`)·화면 옵션(`WORKSPACE_UI`)·깃 기능 없음, 화면 토큰 입력. 프로필 `product.json`. Python 도우미 py-1.1: `CommandServer`·`Publisher`·`CommandClient`·`Subscriber`·`FramebusConsumer`(C++과 같은 통로, `test_comm`으로 C++ 워커와 양방향 시험) |
-| 0.29 | **가짜 장치 모드(6.6.8).** libworker 0.8.0 호스트 키 `sim`(가짜 장치 프로그램 자식 실행·다시 띄우기, READY `sim=1`, `@EXEC_DIR@`), 워커 상태 `sim`, 화면 "가상" 배지, system-check 표시. siyi `siyi-sim`, flight-control `mavlink-sim`, ximea 가짜 xiAPI 설치, 프리셋 `sim`, 템플릿 `example-sim`·new-worker 이름 바꾸기. 워커 통합 시험에 가짜 장치 모드 단계 |
-| 0.28 | 워커만 빠르게 반영(11.3): type `exec_candidates`(Manager가 띄울 때마다 실행 파일 고름), 워커 상태 `exec`, `dev/deploy-worker.sh`(빌드 → 보드 build/ → 그 워커만 다시 시작, `--revert`) |
-| 0.27 | 데이터 버스 동시성 검증(6.7): 동기화 방식 정리, 스트레스 시험 `test_framebus_stress`, `dev/check.sh`가 ThreadSanitizer로 실행. 데이터 폴더 정리(6.3, 11.2): 예전 소켓·빠진 워커 실행 설정·쓰지 않는 파일을 시작할 때 지움 |
-| 0.26 | **어댑터 개념 없앰.** 폴더 `adapters/rest` → `rest`. "어댑터 워커" → Manager API를 쓰는 워커(선언 `"manager_api": true`, 소켓 `manager-<워커 id>.sock`, `manager_call` 오류 `no_manager_api`, libworker 0.7.1). Manager 설정 `adapters` 없앰(플랫폼 클라이언트 rest·logger 고정). 상태 `clients`·`manager_api_workers`, 명령 이력 `client`. 장비 탑재는 제품용 실행 환경(당시 15장 D3, 0.30부터 제품 묶음 11.4) |
-| 0.25 | **운용 모드·제어권 없앰(6.1).** 워크스페이스는 워커 개발 작업대이고 그 자체를 장비에 싣지 않으므로: `config/mode`·`manager.json` `"control"` 없음, REST 늘 띄움, 쓰기 op는 logger·`manager.sock`만 막음. 프로필 파일 5개. 운용 시 명령 주체는 실제 시스템 설계로(D3) |
-| 0.24 | **단계 구조와 워커 간 통신.** 용어 "단계"(3장: 서브시스템 > 워커 > 모듈 > 유닛, 경계 규칙·시험). 어댑터 워커(6.5: type `"adapter"`, `WORKSPACE_MANAGER_SOCKET`, `manager_call`). 워커 간 통신(6.6.7: `CommandClient`·`Subscriber`, 데이터 버스 원시 레코드·InOrder, 스키마 `worker_id`, 상태 `peers`). libworker 0.7.0. 템플릿 다시 씀(6.6.5: source·processor·peer, 워커 통합 시험 워커 둘, ICD 틀). 구조 검사 층 규칙·미준수 목록, 시스템 시험 `dev/system-check.sh`, `manager/test_adapter.py`. 설치는 늘 모든 워커(`--workers` 없음) |
-| 0.23 | **워커 설정을 워커 폴더로(6.3.1):** `workers.json` 없앰. 워커 = 워커 폴더, 설정 = `workspace/config.json` + `presets/<이름>.json`(깃). 화면에서 적용(임시)·저장·프리셋 전환·새 이름으로 저장, 깃에 올리기(`/system/git`). 설치·new-worker는 등록하지 않음, 설치는 모든 워커의 시스템 설치. G1 바로 적용(libworker 0.6.0 `Module::reconfigure`, SIGHUP), G2 워커 간 의존 기동 삭제, G3 템플릿 발행 예, G4 `dev/check.sh`, G5 READY `libworker=`, G6 제거 = 폴더 지우기, G7 패널 id 검사, G8 Python 도우미 `workspace_worker.py` |
-| 0.22 | **워크스페이스 + 워커 템플릿 기준으로 다시 씀.** 특정 워커·프로젝트 내용(예전 캡처·AI 단계 예시, 지난 구현 단계)을 본문에서 뺌. 화면(6.11), 설정 체계·프로필(6.12), 템플릿(6.6.5), 공용 모듈·type 선언(6.6.6), 개발 도구(11.3), 현재 상태(12), 부족한 것 G1~G8(15) 추가. 절 번호는 유지 |
-| 0.21 | 워커 틀 맞추기(모든 워커의 모듈이 틀 구성, 모듈 `schema.json`·README·test). 검사 `dev/test_workers.py`, `test_schema.py` 모듈 스키마 비교. 화면 설정 > 워크스페이스(`GET /system/workspace`), 설치가 `profile.json` 기록 |
-| 0.20 | 워커 층 나누기(① 코어 ② 실행 ③ 연동), 연동 파일은 `workspace/`, libworker `WORKER_WORKSPACE`. 틀이 예제 워커, `dev/new-worker.sh`. 화면이 워커 폴더의 패널을 읽음 |
-| 0.19 | 워커 모듈 구조(libworker `Host` + `Module`), 이름 규칙, 스키마 `section`. 시스템 모니터 워커별 모니터링(프로세스·스레드) |
-| 0.18 | 워커 설정 스키마(`config_schema`), 화면 공용 설정 폼, Manager 저장 전 검사 |
-| 0.17 | 설치 때 워커 고르기(`enabled: true`, `autostart: false`), 프로필은 처음 한 번만 |
-| 0.16 | 페이로드 하나 = 워커 하나(송출은 장치 워커 안 자식 프로세스, `lib/libvideo`). 워커 id에서 번호 뺌 |
-| 0.15 | 프레임 버스 구현(`lib/libframebus`, CPU 공유 메모리) |
-| 0.14 | 시스템 모니터는 플랫폼 부품(`monitor/`, 기본 탑재 워커 `builtin`·`requires`) |
-| 0.13 | 화면은 보드 REST만(원격 화면 서버 삭제) |
-| 0.12 | 워커 표준 구성, 공통 뼈대 원본은 `workers/_template` |
-| 0.11 | 텔레메트리 발행-구독(스트림 소켓, SSE 중계) |
-| 0.10 | 워커 설계 분리: 이 문서는 플랫폼과 공통 계약만 |
-| 0.9 | 모든 C/C++ 워커는 워크스페이스 없이 단독 실행·빌드 |
-| 0.8 | 감시 기준: Manager는 heartbeat만, `progress`는 지표만 |
-| 0.7 | 장비별 설치·준비를 워커 폴더로, `enabled` |
-| 0.6 | 종료 판단은 워커, 자체 워치독, 명령 소켓 |
-| 0.5 | 시스템 폴더 미사용, 서비스 1개 + 시작 셸, 데이터 폴더, `autostart`와 실행 상태 분리, 관측 |
-| 0.4 | 워커 구성 파일 `workers.json` |
-| 0.3 | 워커 애드온(type 레지스트리), heartbeat 계약, 초기 설정값 |
-| 0.2 | Manager API 중심 구조, 어댑터·운용 모드, 제어면/데이터면 분리 |
-| 0.1 | 최초 초안 |

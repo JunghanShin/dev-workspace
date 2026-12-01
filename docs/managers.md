@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 확정(2026-11-24, design.md 0.62). 구현은 record-manager부터(1장 ④) |
+| 상태 | 구현(매니저 6개 모두, 각 `managers/<용도>/design.md`) |
 | 대상 | 기능 평면의 매니저 6개(config, status, fault, record, mission, payload)가 함께 따르는 틀: 어디에 두고, 어떻게 뜨고, 무엇을 받고 내보내고, 명령 길이 어떻게 바뀌나 |
 | 하지 않는 것 | 매니저 하나하나의 속 설계. 그것은 매니저 폴더의 `design.md`(워커와 같음) |
 | 바탕 | design.md 4.1·원칙 11~18, `docs/layers.md`(층·규칙·책임), `docs/process-manager.md`, `docs/command-path.md`, 워커 틀(design.md 6.6.3·6.6.7) |
@@ -91,7 +91,7 @@
 
 | | 지금 | mission-manager가 생긴 뒤 |
 |---|---|---|
-| 역할 명령·운용 조작 | 게이트웨이 → 워커 | 게이트웨이 → mission → 워커(구현 0.67, `managers/mission/design.md`) |
+| 역할 명령·운용 조작 | 게이트웨이 → 워커 | 게이트웨이 → mission → 워커(`managers/mission/design.md`) |
 | 읽기(`get_status`, `"read": true`) | 게이트웨이 → 워커 | 그대로(판단이 없음) |
 | 워커 전용 명령(개발 모드) | 게이트웨이 → 워커 | mission을 거치되 운용 조건 검사는 건너뜀(원칙 17) |
 | 관리 조작(설정·시작/정지) | 게이트웨이 → process-manager | 그대로 |
@@ -110,25 +110,25 @@
           "streams": {"from": "*", "many": true}}}
 ```
 
-- `many: true`: process-manager가 그 역할을 내보내는 워커를 모두 찾아(버전·주제 검사를 통과한 것만, `"from": "*"`이면 자기 말고 모든 워커) 주소 목록을 넣어 준다. 목록은 입력 파일(`run/inputs/<id>.json`)의 **`"many"` 칸**에 따로 둔다: `{"inputs": {...}, "many": {"camera": [{"worker": "cam1"}, {"worker": "cam2"}]}}`. `"inputs"` 칸에 목록을 넣으면 예전 libworker가 파일 전체를 버리기 때문이다(구현 0.64)
+- `many: true`: process-manager가 그 역할을 내보내는 워커를 모두 찾아(버전·주제 검사를 통과한 것만, `"from": "*"`이면 자기 말고 모든 워커) 주소 목록을 넣어 준다. 목록은 입력 파일(`run/inputs/<id>.json`)의 **`"many"` 칸**에 따로 둔다: `{"inputs": {...}, "many": {"camera": [{"worker": "cam1"}, {"worker": "cam2"}]}}`. `"inputs"` 칸에 목록을 넣으면 예전 libworker가 파일 전체를 버리기 때문이다
 - 워커가 늘거나 줄면 매니저를 다시 시작하지 않고 파일만 다시 쓴다. 매니저는 1 s마다 파일이 바뀌었나 보고 구독을 더하고 뺀다(record-manager). 상태 `inputs`에는 `how: "many"`, `from: [목록]`, 검사에서 뺀 것은 `skipped`
-- libworker 0.13 `worker::ManyInputs`가 읽는다(`refresh()`로 바뀌었나 봄). process-manager 구독은 `worker::ManagerSubscription`(`worker/manager_link.hpp`)
-- 매니저는 process-manager가 만들어 주는 읽기 전용 소켓 `manager-<id>.sock`으로 구독한다(환경 변수 `WORKSPACE_MANAGER_SOCKET`, 쓰기 op는 `forbidden`, 0.66)
+- libworker `worker::ManyInputs`가 읽는다(`refresh()`로 바뀌었나 봄). process-manager 구독은 `worker::ManagerSubscription`(`worker/manager_link.hpp`)
+- 매니저는 process-manager가 만들어 주는 읽기 전용 소켓 `manager-<id>.sock`으로 구독한다(환경 변수 `WORKSPACE_MANAGER_SOCKET`, 쓰기 op는 `forbidden`)
 - 매니저는 목록의 워커마다 `Subscriber`를 하나씩 만든다. 받은 줄에는 어느 워커에서 왔는지 붙는다
 - 워커 쪽은 바뀌는 것이 없다(구독자가 하나 더 붙을 뿐)
 
-## 6. 첫 판 범위
+## 6. 매니저마다 하는 것
 
-매니저마다 처음 만드는 것만. 자세한 것은 그 매니저의 `design.md`에서 같이 정한다.
+자세한 것은 그 매니저의 `design.md`.
 
-| 매니저 | 첫 판 | 나중 |
+| 매니저 | 하는 것 | 하지 않는 것 |
 |---|---|---|
-| record | 고른 역할 주제·이벤트를 받아 같은 시간축(`t_mono_ns`)으로 파일에 기록, 파일 나누기·오래된 것 지우기, 시간 범위로 찾기·내보내기 | 저장 방식(내장 DB 등), 암호화. 영상 녹화는 지금처럼 replay 워커 |
-| status | 역할 주제 + 워커 프로세스 상태 → 시스템 상태 하나(건강·동작 상태·링크), 주제로 발행 | 규칙으로 동작 상태 정의 |
-| mission | 명령 입구(게이트웨이·외부 연동 워커 → 워커), 역할마다 한 번에 명령 하나(먼저 온 것이 끝나야 다음), 응답 돌려주기 | 우선순위 규칙, 모드 전환 허가, 임대 |
-| payload | 모듈 목록(역할을 내보내는 워커와 상태), 모듈 켜고 끄기(워커 시작·정지 요청) | 모듈 묶어 쓰기, 빠른 제어 고리 켜고 끄기 |
-| fault | 규칙(조건 → 심각도·대응)으로 이상 목록, 대응은 mission에 요청 | 격리, 단계별 대응 |
-| config | 규칙 데이터 관리·검증·백업·되돌리기 | 사용자·권한·키, 소프트웨어 버전 |
+| record | 고른 역할 주제·이벤트를 같은 시간축(`t_mono_ns`)으로 파일에 기록, 파일 나누기·오래된 것 지우기, 시간 범위로 찾기 | 내보내기, 저장 방식(내장 DB 등), 암호화. 영상 녹화는 replay 워커 |
+| status | 역할 주제 + 워커 프로세스 상태 → 시스템 상태 하나(건강·링크), 주제로 발행 | 규칙으로 동작 상태 정의 |
+| mission | 명령 입구(게이트웨이·외부 연동 워커 → 워커), 역할마다 한 번에 명령 하나, 응답 돌려주기, 우선순위·명령 조건(`managers/mission/priority.md`·`conditions.md`) | 임대(libworker가 함, `docs/command-lease.md`) |
+| payload | 모듈 목록(역할을 내보내는 워커와 상태), 모듈 켜고 끄기(워커 시작·정지 요청), 묶어 쓰기 | 빠른 제어 고리 켜고 끄기 |
+| fault | 규칙(조건 → 심각도·대응)으로 이상 목록, 조건 조합·단계 대응(`managers/fault/escalate.md`), 대응은 mission에 요청 | 격리 |
+| config | 버전 목록, 스냅숏·diff·되돌리기 | 규칙 데이터 따로 검증, 사용자·권한·키(게이트웨이) |
 
 ## 7. 끊겼을 때
 
