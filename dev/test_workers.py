@@ -219,6 +219,7 @@ class WaitsAndThreads(unittest.TestCase):
         "gateway/src/sys.cpp": 2, "gateway/src/sys.hpp": 1, "gateway/src/ui.cpp": 1,
         "manager/src/app.cpp": 1, "manager/src/steady_clock.hpp": 1, "workers/_template/lib/libworker/include/worker/logline.hpp": 1, "workers/_template/lib/libworker/src/host.cpp": 1,
         "workers/_template/lib/libworker/src/stream.cpp": 1,
+        "workers/_template/lib/libworker/include/worker/clock.hpp": 1,  # unix_s(): 매니저 5벌 손 사본을 모은 것(이벤트 t_unix)
     }
 
     def test_wall_clock_only_for_timestamps(self):
@@ -368,6 +369,273 @@ class SupplyChain(unittest.TestCase):
         doc = read(os.path.join(ROOT, "docs", "supply-chain.md"))
         for name, ver in listed.items():
             self.assertIn("%s %s" % (name, ver), doc, "docs/supply-chain.md 에 판이 없다")
+
+
+class FunctionLength(unittest.TestCase):
+    """읽을 수 있는 크기(아키텍처 기준 A19, 복잡도 래칫): 120줄 넘는 함수는 파일마다 개수 장부 — 새로 생기면 실패(나눈다),
+    줄면 장부를 낮춘다. 함수 시작은 줄 끝 '{' 로 끝나는 정의 줄, 끝은 중괄호 짝(머리 파일 인라인·람다 안은 놓친다)"""
+    MAX_LINES = 120
+    LEDGER = {
+        "gateway/src/main.cpp": 1, "gateway/src/server.cpp": 2, "manager/core/supervisor.cpp": 1, "manager/src/main.cpp": 1,
+        "managers/config/lib/config/src/module.cpp": 1, "managers/mission/lib/mission/src/module.cpp": 1,
+        "workers/_template/lib/libworker/src/host.cpp": 1,
+    }
+    START = re.compile(r"^(?:[A-Za-z_][\w:<>,\*&~ ]*\s)?[~A-Za-z_][\w:]*\([^;]*\)\s*(?:const)?\s*(?:noexcept)?\s*(?:override)?\s*\{\s*$")
+
+    def test_long_functions_do_not_grow(self):
+        got = {}
+        for rel in DeadCode.platform_sources(self):
+            if not rel.endswith(".cpp") or "/test/" in rel or os.path.basename(rel).startswith("test_"):
+                continue
+            lines = read(os.path.join(ROOT, rel)).split("\n")
+            i, n = 0, 0
+            while i < len(lines):
+                if self.START.match(lines[i]):
+                    depth, j = 0, i
+                    while j < len(lines):
+                        depth += lines[j].count("{") - lines[j].count("}")
+                        if depth <= 0 and j > i:
+                            break
+                        j += 1
+                    n += (j - i + 1) > self.MAX_LINES
+                    i = j + 1
+                else:
+                    i += 1
+            if n:
+                got[rel] = n
+        self.assertEqual(got, self.LEDGER, "%d줄 넘는 함수가 바뀌었다 — 늘었으면 나누고, 줄었으면 장부를 낮춘다" % self.MAX_LINES)
+
+
+class Stability(unittest.TestCase):
+    """의존은 더 안정적인 쪽으로만(아키텍처 기준 A16). CMake 라이브러리 그래프에서 불안정도 I = Ce/(Ca+Ce)를 재고,
+    낮은 I → 높은 I 로 가는 링크는 이유 적은 장부에(지금 0)"""
+    LEDGER = {}
+
+    def test_dependencies_point_to_stability(self):
+        import collections
+        import subprocess
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*CMakeLists.txt"],
+                              capture_output=True, text=True).stdout.split()
+        txt = {r: read(os.path.join(ROOT, r)) for r in rels if "third_party" not in r and os.path.exists(os.path.join(ROOT, r))
+               and not re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", r)}
+        libs = {n for t in txt.values() for n in re.findall(r"add_library\((\w+)", t)}
+        edges = collections.defaultdict(set)
+        for t in txt.values():
+            for m in re.finditer(r"target_link_libraries\((\w+)\s+([^)]*)\)", t):
+                if m.group(1) in libs:
+                    edges[m.group(1)] |= {b for b in re.findall(r"[\w:]+", m.group(2)) if b in libs and b != m.group(1)}
+        ca = collections.Counter(b for a in list(edges) for b in edges[a])
+        inst = {l: (len(edges[l]) / (len(edges[l]) + ca[l]) if len(edges[l]) + ca[l] else 0.0) for l in libs}
+        bad = {"%s -> %s" % (a, b): "I %.2f -> %.2f" % (inst[a], inst[b]) for a in list(edges) for b in edges[a] if inst[a] < inst[b]}
+        self.assertGreater(len(libs), 20)  # 그래프가 실제로 읽혔는지
+        self.assertEqual(sorted(bad), sorted(self.LEDGER), "덜 안정적인 쪽으로 의존한다: %s" % bad)
+
+
+class StateOwners(unittest.TestCase):
+    """상태·데이터는 주인 하나만 직접 쓴다(아키텍처 기준 A12). 데이터 폴더 파일마다 주인(쓰는 쪽)과 이유 있는 읽는 쪽 장부.
+    코드(주석 빼고)에 그 이름이 나오는 모듈 = 장부 — 새로 나오면 실패(주인에게 API 로 묻는다), 빠지면 장부를 줄인다"""
+    OWNERS = {
+        "users.json": {"gateway": "주인(설정 명령·다시 읽기)"},
+        "peers.json": {"manager": "주인(연결 선언으로 만듦). 워커는 경로를 환경 변수로만 받는다"},
+        "workspace.env": {"gateway": "주인(설정 탭 쓰기)", "workspace-start.sh": "시작할 때 읽음", "install": "처음 설치·포트 선언",
+                          "managers/config": "설정 스냅숏(읽기만, 기록)", "ui": "관리 탭 파일 이름 글(내용 아님)"},
+        "network.conf": {"workspace-start.sh": "주인 없음 — 사람이 쓰고 시작할 때 적용", "install": "처음 설치(프로필)",
+                         "managers/config": "설정 스냅숏(읽기만)", "ui": "관리 탭 파일 이름 글"},
+        "mediamtx.yml": {"gateway": "주인(영상 인증 설정 바로 적용)", "workspace-start.sh": "처음 씨앗", "install": "MediaMTX 설치",
+                         "managers/config": "설정 스냅숏(읽기만)", "ui": "관리 탭 파일 이름 글"},
+        "payload.env": {"workspace-start.sh": "주인(시작할 때 만듦)"},
+        "records/framebus": {"workers/replay": "주인(녹화 폴더)"},
+        "worker-types.d": {"manager": "읽는 쪽(형식 선언 모음)", "workers/_template": "워커 설치가 자기 선언을 놓음(틀)",
+                           "workers/replay": "워커 설치가 자기 선언을 놓음", "workspace-start.sh": "폴더를 만듦"},
+    }
+
+    def test_data_files_have_one_owner(self):
+        import collections
+        import subprocess
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard",
+                               "*.cpp", "*.hpp", "*.py", "*.sh", "*.js", "workspace-start.sh"], capture_output=True, text=True).stdout.split()
+        got = collections.defaultdict(set)
+        for rel in rels:
+            if ("third_party/" in rel or "/test/" in rel or os.path.basename(rel).startswith("test_") or rel.startswith(("dev/", "rest/"))
+                    or re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", rel)
+                    or not os.path.exists(os.path.join(ROOT, rel))):
+                continue
+            parts = rel.split("/")
+            mod = "/".join(parts[:2]) if parts[0] in ("managers", "workers") else parts[0]
+            for line in read(os.path.join(ROOT, rel)).splitlines():
+                code = re.sub(r"//.*", "", line) if rel.endswith((".js", ".cpp", ".hpp")) else re.sub(r"(^|\s)#.*", "", line)
+                for name in self.OWNERS:
+                    if name in code:
+                        got[name].add(mod)
+        self.assertEqual({k: sorted(v) for k, v in got.items()}, {k: sorted(v) for k, v in self.OWNERS.items()},
+                         "데이터 파일을 장부 밖 모듈이 직접 다룬다(또는 장부가 남았다)")
+
+
+class EngineAndRules(unittest.TestCase):
+    """엔진과 규칙을 나눈다(아키텍처 기준 A9): 장비마다 다른 값(주소·포트)은 코드 상수가 아니라 설정·프리셋·프로필에.
+    코드에 남은 것은 이유 적은 예외 장부(파일마다 줄 수, 줄기만)"""
+    LEDGER = {
+        "gateway/core/ui_rules.cpp": (1, "주소를 모를 때 보드 안(127.0.0.1) — 장비 값 아님"),
+        "gateway/src/main.cpp": (4, "설정 키 기본값(WORKSPACE_REST_BIND·REST_PORT·MEDIA_AUTH_PORT·UI_REFRESH_MS 가 덮음)"),
+        "gateway/src/server.cpp": (2, "영상 인증 소켓은 늘 보드 안(루프백)"),
+        "gateway/src/server.hpp": (1, "기본값(시작 셸이 설정으로 덮음)"),
+        "manager/core/schema.cpp": (2, "오류 글의 보기"),
+        "workers/_template/lib/libvideo/src/pipeline.cpp": (1, "ffmpeg 인자(장비 값 아님)"),
+    }
+    PAT = re.compile(r'"[^"\n]*?(?:\b(?:\d{1,3}\.){3}\d{1,3}\b|[a-z}]:\d{3,5}\b)[^"\n]*"|"\d{4,5}"')
+
+    def test_device_values_are_not_constants(self):
+        got = {}
+        for rel in DeadCode.platform_sources(self):
+            if "/test/" in rel or os.path.basename(rel).startswith("test_"):
+                continue
+            n = sum(1 for l in read(os.path.join(ROOT, rel)).splitlines() if self.PAT.search(l.split("//", 1)[0]))
+            if n:
+                got[rel] = n
+        self.assertEqual(got, {k: v[0] for k, v in self.LEDGER.items()}, "주소·포트 같은 장비 값을 코드에 — 설정으로 빼거나 이유와 함께 장부에")
+
+
+class Dependencies(unittest.TestCase):
+    """의존은 순환하지 않고 선언과 실제가 같다(아키텍처 기준 A5). 그래프 = 계약 io.json uses(명령을 보내는 쪽 → 그 역할을
+    내는 쪽). 같은 형식끼리(틀 example → example, 인스턴스가 다름)는 뺀다. 코드의 host.uses("이름")는 선언한 uses 안에서만"""
+
+    def components(self):
+        out = {}
+        for io in glob.glob(os.path.join(ROOT, "managers", "*", "io.json")) + glob.glob(os.path.join(ROOT, "workers", "*", "io.json")):
+            out[os.path.relpath(os.path.dirname(io), ROOT)] = load_json(io)
+        return out
+
+    def test_command_graph_has_no_cycle(self):
+        comps = self.components()
+        providers = {}
+        for c, d in comps.items():
+            for role in d.get("provides", []):
+                providers.setdefault(role, set()).add(c)
+        edges = {c: set() for c in comps}
+        for c, d in comps.items():
+            for u in d.get("uses", {}).values():
+                if u.get("commands") and u.get("from") not in (None, "*"):
+                    edges[c] |= providers.get(u["from"], set()) - {c}
+        state = {}
+
+        def visit(n, path):
+            if state.get(n) == 1:
+                self.fail("의존 순환: " + " → ".join(path + [n]))
+            if state.get(n) == 2:
+                return
+            state[n] = 1
+            for m in sorted(edges[n]):
+                visit(m, path + [n])
+            state[n] = 2
+        for n in sorted(edges):
+            visit(n, [])
+        self.assertIn("managers/mission", edges["managers/fault"])  # 그래프가 실제로 만들어졌는지(fault → mission)
+
+    def test_code_uses_only_declared_inputs(self):
+        bad = []
+        for c, d in self.components().items():
+            declared = set(d.get("uses", {}))
+            for f in glob.glob(os.path.join(ROOT, c, "lib", "*", "src", "*.cpp")):
+                if "/libworker/" in f:
+                    continue
+                for name in re.findall(r'uses\("([a-z_]+)"\)', read(f)):
+                    if name not in declared:
+                        bad.append("%s: uses(%s)" % (os.path.relpath(f, ROOT), name))
+        self.assertEqual(bad, [], "계약에 선언하지 않은 입력을 코드가 쓴다(io.json uses)")
+
+
+class PublicEntrances(unittest.TestCase):
+    """모듈 밖은 공개 입구만(아키텍처 기준 A3): 다른 모듈의 내부(src/·상대 경로 ../)를 include 하지 않고, CMake include 경로도
+    자기 폴더 안(include/·core/include/)만 연다 — 남의 헤더는 그 모듈 라이브러리를 링크해 공개 include 로 받는다"""
+
+    def test_no_internal_includes(self):
+        import subprocess
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp", "*.h"],
+                              capture_output=True, text=True).stdout.split()
+        bad = []
+        for rel in rels:
+            if "third_party/" in rel or not os.path.exists(os.path.join(ROOT, rel)):
+                continue
+            for n, line in enumerate(read(os.path.join(ROOT, rel)).splitlines(), 1):
+                if re.match(r'\s*#include\s+"(?:\.\./|[^"]*/src/)', line):
+                    bad.append("%s:%d" % (rel, n))
+        self.assertEqual(bad, [], "다른 모듈 내부를 include 한다 — 공개 include/ 로")
+
+    def test_cmake_include_dirs_stay_home(self):
+        import subprocess
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*CMakeLists.txt"],
+                              capture_output=True, text=True).stdout.split()
+        bad = []
+        for rel in rels:
+            s = read(os.path.join(ROOT, rel))
+            for m in re.finditer(r"(?:target_)?include_directories\(([^)]*)\)", s):
+                if re.search(r"\.\./|\$\{CMAKE_SOURCE_DIR\}/(?!lib/)|/src\b", m.group(1)):
+                    bad.append("%s: %s" % (rel, " ".join(m.group(1).split())))
+        self.assertEqual(bad, [], "CMake 가 다른 모듈 폴더나 src/ 를 include 경로로 연다")
+
+
+class ThirdPartyCopies(unittest.TestCase):
+    """바깥 라이브러리 사본도 원본 하나와 같다(아키텍처 기준 A7): 게이트웨이·Manager 의 nlohmann 은 libworker 틀의 것과 바이트까지"""
+
+    def test_json_copies_match(self):
+        orig = os.path.join(ROOT, "workers", "_template", "lib", "libworker", "third_party", "nlohmann")
+        for copy in ("gateway/lib/third_party/nlohmann", "manager/lib/third_party/nlohmann"):
+            d = os.path.join(ROOT, copy)
+            self.assertEqual(files(d), files(orig), copy)
+            for f in files(orig):
+                with open(os.path.join(d, f), "rb") as a, open(os.path.join(orig, f), "rb") as b:
+                    self.assertEqual(a.read(), b.read(), copy + "/" + f)
+
+
+class PortSize(unittest.TestCase):
+    """작은 단위를 좁은 입구로(아키텍처 기준 A14): 포트(순수 가상 인터페이스)의 연산 수 상한(래칫 — 줄면 낮춘다, 8 넘으면 나눈다).
+    네트워크 경계는 docs/network-boundaries.md 목록에만"""
+    CAPS = {
+        "manager/core/ports.hpp": {"Clock": 2, "Spawner": 4, "Store": 1, "FileSystem": 5},
+        "gateway/core/pipeline.hpp": {"Auth": 3, "Recorder": 1},
+    }
+
+    def test_ports_stay_narrow(self):
+        got = {}
+        for rel in self.CAPS:
+            s = read(os.path.join(ROOT, rel))
+            for m in re.finditer(r"^(?:struct|class) (\w+)\s*\{(.*?)^\};", s, re.M | re.S):
+                n = len(re.findall(r"virtual [^;]*= 0;", m.group(2)))
+                if n:
+                    got.setdefault(rel, {})[m.group(1)] = n
+        self.assertEqual(got, self.CAPS, "포트 연산 수가 바뀌었다 — 늘었으면 나누고, 줄었으면 상한을 낮춘다")
+        self.assertTrue(all(n <= 8 for caps in self.CAPS.values() for n in caps.values()))
+        doc = read(os.path.join(ROOT, "docs", "network-boundaries.md"))
+        for name in ("Manager API", "워커 명령 소켓", "데이터 버스"):
+            self.assertIn(name, doc)
+
+
+class DeadCode(unittest.TestCase):
+    """실린 코드는 쓰인다(아키텍처 기준 A13): 헤더에 선언한 공개 함수마다 시험 밖 부르는 자리를 센다. 선언·정의 말고 없으면
+    이유 적은 장부에(줄기만). 한 줄 선언만 본다(템플릿·여러 줄 선언은 놓친다 — 래칫)"""
+    LEDGER = {
+        "call_module": "모듈 단위 시험의 공개 입구(워커 저장소의 시험이 부른다 — 바깥 워커 포함)",
+        "hmac_sha256": "공개 벡터(RFC 4231)로 시험하는 원시 함수 — PBKDF2 는 같은 계산을 블록 안에서",
+        "io_file_count": "워커 진단(--io 로 넣은 계약 파일 수) — 바깥 워커가 쓰는 libworker 공개 입구",
+        "register_io_files": "CMake worker_io() 가 만든 코드가 부른다(생성 코드는 검사 밖)",
+    }
+    DECL = re.compile(r"^ {0,4}(?:(?:virtual|static|inline|explicit)[ \t]+)*(?!return\b)[A-Za-z_][\w:<>,]*(?:[ \t]*[\*&])?[ \t]+"
+                      r"([a-z][a-z0-9_]*[a-z0-9])[ \t]*\([^;{}\n]*\)[ \t]*(?:const)?[ \t]*(?:override)?[ \t]*(?:=[ \t]*0)?[ \t]*;", re.M)
+
+    def platform_sources(self):
+        import subprocess
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp"],
+                              capture_output=True, text=True).stdout.split()
+        return [r for r in rels if "third_party/" not in r and not re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", r)
+                and os.path.exists(os.path.join(ROOT, r))]
+
+    def test_public_functions_are_called(self):
+        rels = self.platform_sources()
+        src = {r: read(os.path.join(ROOT, r)) for r in rels}
+        names = {m.group(1) for r, s in src.items() if r.endswith(".hpp") and "/test/" not in r for m in self.DECL.finditer(s)}
+        body = "\n".join(s for r, s in src.items() if "/test/" not in r and not os.path.basename(r).startswith("test_"))
+        unused = sorted(n for n in names if len(re.findall(r"\b%s\s*\(" % n, body)) + len(re.findall(r"[&:]%s\b(?!\s*\()" % n, body)) <= 2)
+        self.assertEqual(unused, sorted(self.LEDGER), "부르는 곳 없는 공개 함수 — 지우거나 이유와 함께 장부에(장부에서 빠진 것은 장부를 줄인다)")
 
 
 class Secrets(unittest.TestCase):
@@ -731,15 +999,17 @@ class Layers(unittest.TestCase):
 
     # 코어(규칙, 시스템 호출 없음)가 쓰는 OS 헤더 장부(아키텍처 기준 A6). 줄기만 한다: 새로 쓰면 실패, 안 쓰게 되면 여기서 지운다.
     # 남은 것은 파일 이름 짜맞추기(fnmatch)·폴더 훑기(dirent·stat) — 포트 뒤로 옮길 때 지운다
+    # 순수 층의 OS 헤더 허용 목록(기준 A6 — 이유 적은 목록, 줄기만). 이유: fnmatch 는 libc 글롭 비교(시스템 호출 없음),
+    # 나머지는 그 코어가 "파일 형식·폴더 정리" 자체가 일인 저장 단위라 파일 API 가 곧 규칙(포트로 빼면 같은 일을 두 번 적음)
     CORE_OS_HEADERS = {
-        "managers/config/lib/config/core/src/core.cpp": {"dirent.h", "sys/stat.h"},
-        "managers/fault/lib/fault/core/src/engine.cpp": {"fnmatch.h"},
-        "managers/payload/lib/payload/core/src/modules.cpp": {"fnmatch.h"},
-        "managers/record/lib/record/core/src/store.cpp": {"dirent.h", "fnmatch.h", "sys/stat.h", "sys/statvfs.h", "unistd.h"},
-        "managers/record/lib/record/core/src/topics.cpp": {"fnmatch.h"},
-        "managers/status/lib/status/core/src/health.cpp": {"fnmatch.h"},
-        "monitor/lib/sysmon/core/src/extras.cpp": {"dirent.h", "sys/statvfs.h", "unistd.h"},
-        "workers/replay/lib/replay/core/src/recording.cpp": {"dirent.h", "fcntl.h", "sys/stat.h", "unistd.h"},
+        "managers/config/lib/config/core/src/core.cpp": {"dirent.h", "sys/stat.h"},  # 프리셋 폴더 목록·파일 시각(설정 파일 형식 단위)
+        "managers/fault/lib/fault/core/src/engine.cpp": {"fnmatch.h"},  # 규칙의 주제 글롭(순수 함수)
+        "managers/payload/lib/payload/core/src/modules.cpp": {"fnmatch.h"},  # 모듈 이름 글롭(순수 함수)
+        "managers/record/lib/record/core/src/store.cpp": {"dirent.h", "fnmatch.h", "sys/stat.h", "sys/statvfs.h", "unistd.h"},  # 기록 파일 회전·보존(디스크 여유가 규칙)
+        "managers/record/lib/record/core/src/topics.cpp": {"fnmatch.h"},  # 주제 글롭(순수 함수)
+        "managers/status/lib/status/core/src/health.cpp": {"fnmatch.h"},  # 워커 이름 글롭(순수 함수)
+        "monitor/lib/sysmon/core/src/extras.cpp": {"dirent.h", "sys/statvfs.h", "unistd.h"},  # /proc·/sys 읽기가 곧 측정 규칙
+        "workers/replay/lib/replay/core/src/recording.cpp": {"dirent.h", "fcntl.h", "sys/stat.h", "unistd.h"},  # 녹화 파일 형식 단위
     }
     OS_HEADER = re.compile(r"#include <((?:sys|linux|netinet|arpa)/[^>]+|unistd\.h|dirent\.h|fnmatch\.h|fcntl\.h|poll\.h|pthread\.h|"
                            r"signal\.h|termios\.h|dlfcn\.h|spawn\.h|sched\.h|semaphore\.h|mqueue\.h)>")
