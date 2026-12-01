@@ -16,8 +16,12 @@ void CommandGuard::reload() {
     const long long m = ::stat(path_.c_str(), &st) == 0
                             ? static_cast<long long>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec
                             : 0;
-    if (m == mtime_ns_) return;
+    const unsigned long long ino = m ? static_cast<unsigned long long>(st.st_ino) : 0;
+    const long long size = m ? static_cast<long long>(st.st_size) : -1;
+    if (m == mtime_ns_ && ino == ino_ && size == size_) return;
     mtime_ns_ = m;
+    ino_ = ino;
+    size_ = size;
     if (m == 0) {  // 표가 아직 없음(process-manager가 곧 씀): 쓰기 명령은 거절(check)
         loaded_ = false;
         return;

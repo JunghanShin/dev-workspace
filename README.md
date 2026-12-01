@@ -196,7 +196,7 @@ curl -X POST localhost:8080/workers/<id>/command -H 'Content-Type: application/j
 |---|---|
 | `GET /system`, `GET /health` | Manager 클라이언트 접속, 상태 확인 |
 | `GET /workers`, `GET /workers/<id>` | 워커 목록·상태·지표 |
-| `GET /workers/<id>/config`, `PUT` / `POST …/config/apply` | 설정 읽기, 저장(사용 중 프리셋) / 적용만(임시) |
+| `GET /workers/<id>/config`, `PUT` / `POST …/config/apply` | 설정 읽기, 저장(사용 중 프리셋) / 적용만(임시). `If-Match: <config_version>` 이면 그새 바뀐 경우 409 |
 | `POST /workers/<id>/presets`, `…/presets/<이름>/use`, `PUT·DELETE …/presets/<이름>` | 새 이름으로 저장, 프리셋 고르기, 이름 바꾸기·삭제 |
 | `PUT /workers/<id>/autostart` | 부팅 시 자동 시작 `{"autostart": true}` |
 | `POST /workers/<id>/start`, `/stop` | 시작·정지 |

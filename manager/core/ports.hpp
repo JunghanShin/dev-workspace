@@ -21,6 +21,9 @@ struct SpawnSpec {
     std::string log_path;                  // stdout·stderr를 이어 쓸 파일
     std::optional<int> nice;
     std::vector<int> cpus;
+    // 실시간 예산(아키텍처 기준 C7·R2): 실시간 스레드가 막히지 않고 이만큼 CPU 를 쓰면 SIGXCPU(+200 ms 면 SIGKILL).
+    // 보통 스레드에는 상관없다. 0 = 없음
+    long long rt_time_us = 0;
 };
 
 struct Spawner {

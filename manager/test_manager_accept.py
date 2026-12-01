@@ -42,8 +42,13 @@ d = load()
 cfg = d.get("config", {})
 b = cfg.get("behavior", {})
 ver = d.get("config_version")
+try:
+    import resource
+    rttime = list(resource.getrlimit(resource.RLIMIT_RTTIME))
+except (ImportError, AttributeError, OSError):
+    rttime = None
 log(ev="start", pid=os.getpid(), pgid=os.getpgid(0), ver=ver, config=cfg, argv=sys.argv, payload=d,
-    nice=os.nice(0), env={k: os.environ.get(k) for k in ("WORKSPACE_WORKER_ID", "WORKSPACE_NOTIFY_SOCKET",
+    nice=os.nice(0), rttime=rttime, env={k: os.environ.get(k) for k in ("WORKSPACE_WORKER_ID", "WORKSPACE_NOTIFY_SOCKET",
                                                           "WORKSPACE_MANAGER_SOCKET", "WORKSPACE_DATA",
                                                           "WORKSPACE_PEERS_FILE", "WORKSPACE_INPUTS_FILE", "NOTIFY_SOCKET")})
 print("hello stdout from %s" % d.get("id"), flush=True)
@@ -514,6 +519,29 @@ class Accept(unittest.TestCase):
         self.assertTrue(text.endswith("}\n"))
         self.assertIn('\n  "label": "기본"', text)
 
+    def test_if_version_conflict(self):
+        """두 화면이 같은 판을 읽고 차례로 쓰면 둘째는 conflict — 첫째 값을 덮지 않는다(기준 D2)"""
+        base = {"mod": {"level": 1, "name": "a"}}
+        e = self.env({"w": {"config": base, "decl": {"config_schema": SCHEMA}}}).start()
+        v = e.call("manager.sock", {"op": "get_config", "id": "w"})["data"]["config_version"]
+        first = {"mod": {"level": 2, "name": "a"}}
+        d = e.ok({"op": "set_config", "id": "w", "config": first, "if_version": v})
+        self.assertEqual(d["config_version"], v + 1)
+        for op in ({"op": "set_config", "id": "w", "config": {"mod": {"level": 3, "name": "a"}}, "if_version": v},
+                   {"op": "set_config", "id": "w", "config": {"mod": {"level": 3, "name": "a"}}, "save": False, "if_version": v},
+                   {"op": "save_preset", "id": "w", "preset": {"name": "p2", "config": {"mod": {"level": 3, "name": "a"}}}, "if_version": v}):
+            with self.subTest(op=op["op"], save=op.get("save")):
+                r = e.rest(op)
+                self.assertFalse(r["ok"])
+                self.assertEqual(r["error"]["code"], "conflict")
+        d = e.call("manager.sock", {"op": "get_config", "id": "w"})["data"]
+        self.assertEqual((d["config"], d["config_version"]), (first, v + 1))
+        self.assertEqual(read_json(os.path.join(e.ws["w"], "presets", "default.json"))["config"], first)
+        self.assertFalse(os.path.exists(os.path.join(e.ws["w"], "presets", "p2.json")))
+        r = e.rest({"op": "set_config", "id": "w", "config": first, "if_version": "1"})
+        self.assertEqual(r["error"]["code"], "bad_request")
+        e.ok({"op": "set_config", "id": "w", "config": base, "if_version": v + 1})  # 새 판이면 된다
+
     def test_schema_rejection(self):
         e = self.env({"w": {"autostart": False, "decl": {"config_schema": SCHEMA}},  # 프리셋 파일 없음
                       "o": {"config": {"dev": {"sn": "A1"}}, "autostart": False, "decl": {"config_schema": UNIQUE_SCHEMA}},
@@ -854,6 +882,21 @@ class Accept(unittest.TestCase):
         self.assertEqual((d["config"], d["temp"], d["config_version"]), ({"mod": {"level": 1}}, False, 3))
 
     # ---- heartbeat·종료 ---------------------------------------------------
+
+    @unittest.skipUnless(hasattr(__import__("resource"), "RLIMIT_RTTIME"), "Linux RLIMIT_RTTIME")
+    def test_realtime_budget(self):
+        """실시간 예산(기준 C7·R2): 기본 1 s, type process.rt_time_ms 로 바꾸고 0 이면 없음. 상태 process 에 정한 값"""
+        e = self.env({"d": {"autostart": True},
+                      "s": {"autostart": True, "decl": {"process": {"rt_time_ms": 300}}},
+                      "z": {"autostart": True, "decl": {"process": {"rt_time_ms": 0}}}}).start()
+        for name in ("d", "s", "z"):
+            e.wait_state(name, "running")
+        inf = __import__("resource").RLIM_INFINITY
+        self.assertEqual(e.starts("d")[-1]["rttime"], [1000000, 1200000])
+        self.assertEqual(e.starts("s")[-1]["rttime"], [300000, 500000])
+        self.assertEqual(e.starts("z")[-1]["rttime"], [inf, inf])
+        self.assertEqual(e.status("s")["process"], {"rt_time_ms": 300})
+        self.assertIsNone(e.status("d")["process"])
 
     def test_heartbeat_fields(self):
         e = self.env({"h": {"config": {"behavior": {"sim": True, "metrics": {"x_fps": 30, "x_ratio": 0.5,

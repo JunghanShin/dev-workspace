@@ -1,5 +1,7 @@
 #include "sys.hpp"
 
+#include <cstdio>
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -255,20 +257,51 @@ std::string os_error(int err) {
 }  // namespace
 
 Json ManagerClient::call(const Json& request) const {
+    {
+        std::lock_guard<std::mutex> lock(breaker_mu_);
+        double retry_in = 0;
+        if (!breaker_.allow(mono_now(), &retry_in)) {
+            char buf[96];
+            std::snprintf(buf, sizeof buf, "not answering (stopped asking for %.0f s after repeated timeouts)", retry_in < 0 ? 0 : retry_in);
+            throw ManagerUnavailable(buf);
+        }
+    }
+    bool timed_out = false;
+    try {
+        Json j = call_once(request, timed_out);
+        std::lock_guard<std::mutex> lock(breaker_mu_);
+        breaker_.result(true, false, mono_now());
+        return j;
+    } catch (const ManagerUnavailable&) {
+        std::lock_guard<std::mutex> lock(breaker_mu_);
+        breaker_.result(false, timed_out, mono_now());
+        throw;
+    }
+}
+
+bool ManagerClient::breaker_open() const {
+    std::lock_guard<std::mutex> lock(breaker_mu_);
+    return breaker_.open();
+}
+
+Json ManagerClient::call_once(const Json& request, bool& timed_out_out) const {
     int err;
     bool timed_out;
     FdGuard g{connect_unix(path_, connect_s_, err, timed_out)};
-    if (g.fd < 0) throw ManagerUnavailable("connect: " + (timed_out ? std::string("timed out") : os_error(err)));
+    if (g.fd < 0) {
+        timed_out_out = timed_out;
+        throw ManagerUnavailable("connect: " + (timed_out ? std::string("timed out") : os_error(err)));
+    }
     const double deadline = mono_now() + response_s_;
     switch (send_all(g.fd, compact(request) + "\n", deadline, err)) {
         case Io::Ok: break;
-        case Io::Timeout: throw ManagerUnavailable("response timeout");
+        case Io::Timeout: timed_out_out = true; throw ManagerUnavailable("response timeout");
         default: throw ManagerUnavailable(errno_text(err));
     }
     std::string buf;
     switch (read_line(g.fd, buf, max_, deadline, err)) {
         case Io::Ok: break;
-        case Io::Timeout: throw ManagerUnavailable("response timeout");
+        case Io::Timeout: timed_out_out = true; throw ManagerUnavailable("response timeout");
         case Io::Closed: throw ManagerUnavailable("connection closed");
         case Io::TooLarge: throw ManagerUnavailable("response too large");
         case Io::Error: throw ManagerUnavailable(errno_text(err));

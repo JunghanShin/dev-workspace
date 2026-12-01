@@ -8,6 +8,8 @@
 #include <cerrno>
 #include <stdexcept>
 
+#include "worker/fs.hpp"
+
 #include "log.hpp"
 #include "routes.hpp"
 #include "sys.hpp"
@@ -29,42 +31,7 @@ std::string random_bytes(size_t n) {
 }
 
 bool write_file_atomic(const std::string& path, const std::string& data, int mode, std::string& err) {
-    const std::string tmp = path + ".tmp." + std::to_string(::getpid());
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode);
-    if (fd < 0) {
-        err = tmp + ": " + errno_text(errno);
-        return false;
-    }
-    ::fchmod(fd, static_cast<mode_t>(mode));  // umask와 상관없이
-    size_t off = 0;
-    while (off < data.size()) {
-        const ssize_t n = ::write(fd, data.data() + off, data.size() - off);
-        if (n < 0) {
-            if (errno == EINTR) continue;
-            err = tmp + ": " + errno_text(errno);
-            ::close(fd);
-            ::unlink(tmp.c_str());
-            return false;
-        }
-        off += static_cast<size_t>(n);
-    }
-    if (::fsync(fd) != 0 || ::close(fd) != 0) {
-        err = tmp + ": " + errno_text(errno);
-        ::unlink(tmp.c_str());
-        return false;
-    }
-    if (::rename(tmp.c_str(), path.c_str()) != 0) {
-        err = path + ": " + errno_text(errno);
-        ::unlink(tmp.c_str());
-        return false;
-    }
-    const std::string dir = path.substr(0, path.rfind('/') == std::string::npos ? 0 : path.rfind('/'));
-    const int dfd = ::open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (dfd >= 0) {  // 이름 바꾸기까지 디스크에(전원이 나가도 옛 파일 또는 새 파일)
-        ::fsync(dfd);
-        ::close(dfd);
-    }
-    return true;
+    return worker::write_file_atomic(path, data, mode, &err);  // libworker 하나로(손 사본 두지 않음)
 }
 
 bool load_users(const std::string& path, UsersDb& out, std::string& err) {

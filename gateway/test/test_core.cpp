@@ -9,6 +9,7 @@
 #include <string>
 
 #include "access.hpp"
+#include "breaker.hpp"
 #include "board_parse.hpp"
 #include "crypto.hpp"
 #include "history.hpp"
@@ -766,6 +767,41 @@ void test_mediamtx_yaml() {
 }
 
 // 교차 출처 쓰기(S4): 다른 웹페이지가 보내는 쓰기는 거절, 이 보드 화면·토큰·도구는 통과
+void test_breaker() {
+    gw::Breaker b(3, 5.0);
+    double retry = -1;
+    CHECK(b.allow(0));
+    b.result(false, false, 0);  // 연결 거절: 세지 않음
+    b.result(false, false, 0);
+    b.result(false, false, 0);
+    CHECK(b.allow(1) && !b.open());
+    b.result(false, true, 1);
+    b.result(false, true, 2);
+    b.result(true, false, 2);   // 사이에 답이 오면 처음부터
+    b.result(false, true, 3);
+    b.result(false, true, 3);
+    CHECK(b.allow(3) && !b.open());
+    b.result(false, true, 4);   // 연달아 셋째
+    CHECK(b.open() && !b.allow(4.5, &retry) && retry > 4.4 && retry < 4.6);
+    CHECK(!b.allow(8.9));
+    CHECK(b.allow(9.1));        // 반열림: 한 건만
+    CHECK(!b.allow(9.2));
+    b.result(false, true, 9.5); // 시험 실패 → 다시 5 s
+    CHECK(!b.allow(14.0) && b.allow(14.6));
+    b.result(true, false, 14.7);
+    CHECK(!b.open() && b.allow(14.8) && b.allow(14.8));
+}
+
+void test_if_match() {
+    long long v = -1;
+    CHECK(parse_if_match("", v) == IfMatch::None && v == -1);
+    CHECK(parse_if_match("  ", v) == IfMatch::None);
+    CHECK(parse_if_match("4", v) == IfMatch::Version && v == 4);
+    CHECK(parse_if_match(" \"12\" ", v) == IfMatch::Version && v == 12);
+    for (const char* bad : {"*", "\"\"", "-1", "4, 5", "W/\"4\"", "1234567890123456789"})
+        CHECK(parse_if_match(bad, v) == IfMatch::Bad);
+}
+
 void test_write_origin() {
     auto v = [](const char* method, const char* origin, const char* site, const char* ctype, long long len,
                 bool bearer = false) {
@@ -898,6 +934,8 @@ int main() {
     test_settings();
     test_media_auth();
     test_write_origin();
+    test_if_match();
+    test_breaker();
     test_mediamtx_yaml();
     std::cout << (g_fail ? "FAILED " : "OK ") << g_checks - g_fail << "/" << g_checks << " checks\n";
     return g_fail ? 1 : 0;

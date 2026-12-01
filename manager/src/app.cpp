@@ -648,9 +648,10 @@ void App::run_write(int fd) {
     OpPlan plan;
     try {
         if (op == "set_config")
-            plan = sup_.set_config(id, jget(req, "config"), !(req.contains("save") && req["save"] == Json(false)));
+            plan = sup_.set_config(id, jget(req, "config"), !(req.contains("save") && req["save"] == Json(false)),
+                                   jget(req, "if_version"));
         else if (op == "use_preset") plan = sup_.use_preset(id, jget(req, "name"));
-        else if (op == "save_preset") plan = sup_.save_preset(id, jget(req, "preset"));
+        else if (op == "save_preset") plan = sup_.save_preset(id, jget(req, "preset"), jget(req, "if_version"));
         else if (op == "rename_preset") plan = sup_.rename_preset(id, jget(req, "name"), jget(req, "preset"));
         else if (op == "delete_preset") plan = sup_.delete_preset(id, jget(req, "name"));
         else if (op == "set_autostart") plan = sup_.set_autostart(id, jget(req, "autostart"));

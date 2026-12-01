@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -475,6 +476,37 @@ def build(a):
     print("install on the device: tar xzf %s.tar.gz && sudo bash %s/install.sh --owner <user>" % (name, name))
 
 
+def on_term(*_):
+    """끝내기: 이 빌드가 그룹 우두머리면(게이트웨이가 새 세션으로 띄움) 그룹 전체(Nuitka·gcc)에도 알리고 끝낸다"""
+    if os.getpgrp() == os.getpid():
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        try:
+            os.killpg(os.getpgrp(), signal.SIGTERM)
+        except OSError:
+            pass
+    sys.exit(143)
+
+
+def watch_parent(parent):
+    """게이트웨이가 띄운 빌드: 게이트웨이가 갑자기 죽어 부모가 바뀌면 1 s 안에 스스로 끝낸다(고아 빌드 금지, 기준 B10)"""
+    if not parent or not parent.isdigit():
+        return
+    want = int(parent)
+    if os.getppid() != want:  # 띄우자마자 죽었다
+        os.kill(os.getpid(), signal.SIGTERM)
+        return
+
+    def loop():
+        while True:
+            time.sleep(1)
+            if os.getppid() != want:
+                print("build-product: gateway (pid %d) went away; stopping" % want, file=sys.stderr, flush=True)
+                os.kill(os.getpid(), signal.SIGTERM)
+                return
+
+    threading.Thread(target=loop, name="parent-watch", daemon=True).start()
+
+
 def main():
     ap = argparse.ArgumentParser(description="build a product bundle from the workspace")
     ap.add_argument("profile", nargs="?")
@@ -489,7 +521,8 @@ def main():
     ap.add_argument("--allow-dirty", action="store_true", help="uncommitted changes / changed worker sources (test only)")
     ap.add_argument("--skip-compile", action="store_true", help="no Python compile (test only: bundle needs app/)")
     a = ap.parse_args()
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # 취소(화면): finally에서 임시 폴더를 지운다
+    signal.signal(signal.SIGTERM, on_term)  # 취소(화면): finally에서 임시 폴더를 지운다
+    watch_parent(os.environ.get("WORKSPACE_BUILD_PARENT"))
     if a.profiles:
         print(json.dumps(profiles(), ensure_ascii=False))
         return 0

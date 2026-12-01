@@ -885,6 +885,22 @@ class ManagerRoutes(unittest.TestCase):
         status, obj, req, _ = self.call("POST", "/workers/w1/presets", ["가", 1, None])
         self.assertEqual(req["preset"], ["가", 1, None])
 
+    def test_if_match_carries_the_version(self):
+        """설정 쓰기의 If-Match(화면이 읽은 config_version)는 Manager 요청 if_version 으로(기준 D2). 이상한 값은 400"""
+        for path, method in (("/workers/w1/config", "PUT"), ("/workers/w1/config/apply", "POST"), ("/workers/w1/presets", "POST")):
+            with self.subTest(path=path):
+                status, obj, req, _ = self.call(method, path, {"a": 1}, headers={"If-Match": "7"})
+                self.assertEqual((status, req["if_version"]), (202, 7))
+                status, obj, req, _ = self.call(method, path, {"a": 1}, headers={"If-Match": '"8"'})
+                self.assertEqual(req["if_version"], 8)
+                status, obj, req, _ = self.call(method, path, {"a": 1})
+                self.assertNotIn("if_version", req)
+                for bad in ("*", "-1", "v1", '""'):
+                    status, obj, req, _ = self.call(method, path, {"a": 1}, headers={"If-Match": bad})
+                    self.assertEqual((status, obj["error"]["code"], req), (400, "bad_request", None))
+        status, obj, req, _ = self.call("PUT", "/workers/w1/autostart", {"autostart": True}, headers={"If-Match": "7"})
+        self.assertNotIn("if_version", req)  # 설정 쓰기만
+
     def test_cross_origin_writes(self):
         """다른 웹페이지가 쿠키·익명 권한으로 보내는 쓰기는 Manager 까지 가지 않는다(S4). 이 보드 화면·도구·토큰은 그대로"""
         host = "127.0.0.1:%d" % self.srv.port
@@ -948,6 +964,27 @@ class ManagerRoutes(unittest.TestCase):
                     self.assertLess(time.monotonic() - t0, 2.9)
                     self.assertGreater(time.monotonic() - t0, 1.5)
         self.mgr.mode = None
+
+    def test_manager_breaker(self):
+        """Manager 가 떠 있는데 답을 안 하면 세 번 기다린 뒤 5 s 동안 바로 503(HTTP 스레드가 묶이지 않게, 기준 B12), 지나면 다시 묻는다"""
+        self.mgr.mode = "slow"
+        try:
+            for _ in range(3):
+                st, obj, _, _ = self.call("GET", "/workers")
+                self.assertEqual(st, 503)
+            n = len(self.mgr.requests)
+            t0 = time.monotonic()
+            st, obj, _, _ = self.call("GET", "/workers")
+            self.assertEqual((st, obj["error"]["code"]), (503, "unavailable"))
+            self.assertLess(time.monotonic() - t0, 0.5)
+            self.assertIn("not answering", obj["error"]["message"])
+            self.assertEqual(len(self.mgr.requests), n, "열린 동안 Manager 에 묻지 않는다")
+        finally:
+            self.mgr.mode = None
+        time.sleep(5.2)
+        st, obj, _, _ = self.call("GET", "/workers")  # 반열림 한 건이 되면 닫힘
+        self.assertEqual(st, 200)
+        self.assertEqual(self.call("GET", "/workers")[0], 200)
 
     def test_health(self):
         st, obj, _, _ = self.call("GET", "/health")
@@ -2302,8 +2339,11 @@ class MissionRoute(unittest.TestCase):
             mm = FakeCommandWorker(os.path.join(T["data"], "run", "cmd", "mm.sock"), "mm")
             st, obj, _ = srv.json("POST", "/workers/w2/command", {"cmd": "source.set_rate", "args": {"hz": 2}})
             self.assertEqual(st, 200)
-            self.assertEqual(mm.requests[-1], {"cmd": "mission.send", "from": "screen",
-                                               "args": {"target": "w2", "cmd": "source.set_rate", "args": {"hz": 2}}})
+            sent = json.loads(json.dumps(mm.requests[-1]))
+            deadline = sent["args"].pop("deadline_ms")  # 게이트웨이의 남은 시간(명령 상한 − 답 몫 200 ms, 기준 B13)
+            self.assertEqual(sent, {"cmd": "mission.send", "from": "screen",
+                                    "args": {"target": "w2", "cmd": "source.set_rate", "args": {"hz": 2}}})
+            self.assertEqual(deadline, max(100, int(COMMAND_TIMEOUT * 1000) - 200))
             self.assertEqual(obj["cmd"], "mission.send")
             self.assertEqual(len(T["w2"].requests), n + 1)  # 워커에 바로 가지 않음
         finally:

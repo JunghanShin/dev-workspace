@@ -7,6 +7,8 @@
 //   status가 3 s 넘게 끊기면 이상 status_lost(warning)를 스스로 올림
 //   조합·단계(managers/fault/escalate.md): when {"all"|"any": [조건...]}(중첩, 시스템 전체로 한 번 판정, 이름 = 규칙 id),
 //   stages [{after_s, severity, text?, do?}]: 올라간 뒤 after_s가 지나면 심각도를 올리고 그 단계 대응을 한 번
+//   오르내림 상한(아키텍처 기준 C12): 같은 이상이 window_s 안에 max_actions 번 대응을 보냈으면 그다음 올림부터 대응을 멈춘다
+//   (fault_action_suppressed 경고, 대응 칸 "suppressed"). 사람이 ack 해야 다시 보낸다. max_actions 0 = 상한 없음
 #pragma once
 
 #include <cstdint>
@@ -48,6 +50,8 @@ struct Rule {
     std::string id, severity = "warning", text;
     Condition when;
     double for_s = 0, hold_s = 10;
+    int max_actions = 3;     // window_s 안에 대응을 보낸 올림 수 상한(0 = 없음)
+    double window_s = 600;
     std::vector<Action> actions;
     std::vector<Stage> stages;  // after_s 오름차순, 심각도는 내려가지 않음
     bool combined() const { return when.kind == Condition::All || when.kind == Condition::Any; }
@@ -95,6 +99,7 @@ private:
         std::string rule, worker, severity, text;
         int64_t since = 0;
         bool acked = false;
+        bool suppressed = false;  // 오르내림 상한을 넘어 대응을 멈춤(ack 로 풂)
         size_t stage = 0;  // 0 = 처음, n = stages[n-1]까지 감
         Json actions = Json::array();
         struct Hold {
@@ -122,6 +127,8 @@ private:
     std::map<std::string, std::map<std::string, int64_t>> leaf_event_at_;  // 조합: "<규칙>#<번호>" → 워커 → 마지막 이벤트
     std::map<std::string, int64_t> true_since_; // 조건이 참이 된 시각
     std::map<std::string, Active> active_;
+    std::map<std::string, std::vector<int64_t>> action_at_;  // 이상 이름 → 대응을 보낸 올림 시각(창 안만)
+    std::set<std::string> suppressed_;                       // 상한을 넘어 사람 확인을 기다리는 이상(내려가도 남는다)
 };
 
 }  // namespace fault

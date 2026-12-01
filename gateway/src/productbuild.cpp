@@ -42,13 +42,19 @@ ProductBuild::ProductBuild(std::string script, std::string data_dir, std::string
 ProductBuild::~ProductBuild() { shutdown(); }
 
 void ProductBuild::shutdown() {
+    {
+        // 게이트웨이가 내려가면 빌드도 내린다(그룹째 — Nuitka·gcc 까지). 남겨 두면 다음 게이트웨이가 모르는 고아가 된다
+        std::lock_guard<std::mutex> lock(mu_);
+        if (pid_ > 0) ::killpg(pid_, SIGTERM);
+    }
     stop_.store(true);
     if (reader_.joinable()) reader_.join();
 }
 
 std::vector<std::string> ProductBuild::env_extra() const {
     // 자식 Python의 입출력을 UTF-8로(서비스 환경은 LANG이 없어 한글 진행 글이 깨진다)
-    return {"PYTHONIOENCODING=utf-8", "PYTHONUTF8=1"};
+    // WORKSPACE_BUILD_PARENT: 게이트웨이가 갑자기 죽으면(부모가 바뀌면) 빌드가 스스로 그룹째 끝낸다(build_product.py)
+    return {"PYTHONIOENCODING=utf-8", "PYTHONUTF8=1", "WORKSPACE_BUILD_PARENT=" + std::to_string(::getpid())};
 }
 
 Json ProductBuild::profiles() {

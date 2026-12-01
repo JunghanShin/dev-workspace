@@ -84,6 +84,7 @@ int PosixSpawner::spawn(const SpawnSpec& spec, std::string& err) {
     const bool has_nice = spec.nice.has_value();
     const int nice = spec.nice.value_or(0);
     const bool has_cpus = !spec.cpus.empty();
+    const long long rt_us = spec.rt_time_us;
     const pid_t parent = ::getpid();
     sigset_t empty;
     sigemptyset(&empty);
@@ -109,6 +110,10 @@ int PosixSpawner::spawn(const SpawnSpec& spec, std::string& err) {
         // 우선순위·CPU: exec 전에 정해 워커의 모든 스레드가 물려받음. 실패해도 띄운다
         if (has_nice) ::setpriority(PRIO_PROCESS, 0, nice);
         if (has_cpus) ::sched_setaffinity(0, sizeof cpus, &cpus);
+        if (rt_us > 0) {  // 실시간 예산: 막히지 않고 돈 실시간 CPU 시간(µs). 넘으면 SIGXCPU, 200 ms 더면 SIGKILL
+            const rlimit rl{static_cast<rlim_t>(rt_us), static_cast<rlim_t>(rt_us + 200000)};
+            ::setrlimit(RLIMIT_RTTIME, &rl);
+        }
         ::dup2(nullfd, 0);
         ::dup2(logfd, 1);
         ::dup2(logfd, 2);

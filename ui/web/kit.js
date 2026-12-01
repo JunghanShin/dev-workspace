@@ -879,6 +879,9 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     presetInfo.textContent = st.files ? `파일: ${st.files}/presets/${st.preset}.json` : "";
   }
 
+  // 409: 다른 화면·도구가 먼저 바꿨다. 고친 칸은 그대로 두고 알린다(다시 열면 새 값)
+  const CHANGED_ELSEWHERE = "다른 곳에서 설정이 먼저 바뀌었습니다. 창을 다시 열어 새 값을 확인한 뒤 저장하세요";
+
   async function load() {
     const [s, c] = await Promise.all([ctx.api("GET", `/workers/${id}/schema`), ctx.api("GET", `/workers/${id}/config`)]);
     st.schema = s.schema;
@@ -925,10 +928,10 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     if (!name) return;
     name = name.trim();
     try {
-      await ctx.api("POST", `/workers/${id}/presets`, { name, label, config: st.draft });
+      await ctx.api("POST", `/workers/${id}/presets`, { name, label, config: st.draft }, { ifVersion: st.version });
       ctx.toast(`프리셋 '${label}' 저장·사용`, "ok");
       await load();
-    } catch (e) { ctx.toast("새 프리셋 저장 실패: " + e.message, "bad"); }
+    } catch (e) { ctx.toast("새 프리셋 저장 실패: " + (e.status === 409 ? CHANGED_ELSEWHERE : e.message), "bad"); }
   }
 
   async function renamePreset() {
@@ -975,14 +978,15 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     if (running() && pending.length && !live
         && !confirm(`설정 ${pending.length}개를 ${persist ? "저장하고 " : ""}반영합니다. 워커가 다시 시작됩니다(영상·제어가 잠깐 끊김).`)) return;
     try {
-      if (persist) await ctx.api("PUT", `/workers/${id}/config`, st.draft);
-      else await ctx.api("POST", `/workers/${id}/config/apply`, st.draft);
+      // 읽은 판을 같이 보낸다: 그새 다른 화면·도구가 바꿨으면 덮지 않고 409
+      if (persist) await ctx.api("PUT", `/workers/${id}/config`, st.draft, { ifVersion: st.version });
+      else await ctx.api("POST", `/workers/${id}/config/apply`, st.draft, { ifVersion: st.version });
       ctx.toast(persist ? "프리셋에 저장·반영" : "반영(저장 안 함, 재부팅하면 저장값으로)", "ok");
       await load();
     } catch (e) {
       st.serverErrs = (e.detail && e.detail.fields) || {};
       refresh();
-      ctx.toast((persist ? "저장" : "적용") + " 실패: " + e.message, "bad");
+      ctx.toast((persist ? "저장" : "적용") + " 실패: " + (e.status === 409 ? CHANGED_ELSEWHERE : e.message), "bad");
     }
   }
 

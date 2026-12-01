@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | 0.92 |
+| 문서 버전 | 0.93 |
 | 대상 | 워크스페이스(워커를 실행·감시·설정·관찰하는 플랫폼)와 워커 템플릿(워커를 만드는 틀) |
 | 대상 보드 | Jetson Orin NX 16GB, JetPack 6.2.2 (시험: L4T R36.5.2, Ubuntu 22.04.5). 개발 PC: WSL·Linux |
 | 워커 설계 | 각 워커 폴더 `workers/<이름>/design.md`. 이 문서는 특정 워커를 모른다 |
@@ -91,14 +91,15 @@
    ▼                                 ▼
 보드 ─────────────────────────────────────────────────────────────────────────
  workspace-start.sh (시작 셸, root: 데이터 폴더 준비 · 워커 prepare · 감시 · 순서 종료)
+ nginx :8080/:8443 (앞단: 화면 파일·요청 제한·HTTPS, docs/gateway.md 2장) ─▶ 게이트웨이 Unix 소켓
  ┌───────────────────────────┐  ┌──────────────┐  ┌─────────────────────┐
- │ REST :8080                │  │ Manager API를 │  │ workspace-logger     │
- │  · Manager API 번역        │  │ 쓰는 워커(선택)│  │  (읽기 전용 구독 →    │
- │  · 화면 제공(ui/web+패널)   │  └──────┬───────┘  │   records/*.jsonl)   │
- │  · 보드 읽기(로그·프로세스) │         │          └──────────┬──────────┘
- └──────┬──────────┬─────────┘         │                     │
-        │ Unix 소켓 manager-{rest|logger|<워커 id>}.sock (워커 관리) │
-        ▼                                                     ▼
+ │ 게이트웨이(REST)            │  │ Manager API를 │  │ tegrastats 수집기    │
+ │  · Manager API 번역        │  │ 쓰는 워커(선택)│  │  (root, 최신 한 줄 → │
+ │  · 화면 제공(ui/web+패널)   │  └──────┬───────┘  │   sysmon 이 읽음)     │
+ │  · 보드 읽기(로그·프로세스) │         │          └─────────────────────┘
+ └──────┬──────────┬─────────┘         │
+        │ Unix 소켓 manager-{rest|<워커 id>}.sock (워커 관리)
+        ▼
  ┌──────────────────────────────────────────────────────────────────┐
  │ Manager: 워커 폴더(type 선언·설정 파일) · 실행/감시/재실행 · 설정 검사·저장 │
  │          heartbeat 수신(notify.sock) · 워커별 자원 측정            │
@@ -116,14 +117,17 @@
 |---|---|---|---|---|
 | 시작 셸 `workspace-start.sh` | 1 | bash | 데이터 폴더 준비, 네트워크 적용, 워커 `prepare.sh`, 아래 프로세스 기동·감시·순서 종료 | systemd 서비스 1개 |
 | Manager | 1 | C++ | 워커 관리 상태 단일 소유, 실행·감시·재실행, 설정 검사·저장 | 시작 셸 |
-| REST | 1 | C++ | HTTP ↔ Manager API, 명령·스트림 중계, 화면 제공, 보드 읽기 | 시작 셸 |
+| 게이트웨이(REST) | 1 | C++ | HTTP ↔ Manager API, 명령·스트림 중계, 화면 제공, 보드 읽기. 죽으면 시작 셸이 다시 띄움(2→30 s) | 시작 셸 |
+| nginx | 0~1 | — | 앞단 웹서버(포트·화면 파일·요청 제한·HTTPS). 깔려 있고 `WORKSPACE_NGINX` 가 off 가 아니면. 죽으면 시작 셸이 다시 | 시작 셸 |
+| tegrastats 수집기 | 0~1 | bash | root 로 tegrastats 를 돌려 최신 한 줄을 남김(EMC·하드웨어 엔진 값). tegrastats 가 있으면. 죽으면 시작 셸이 다시 | 시작 셸 |
+| MediaMTX | 0~1 | — | 로컬 미디어 서버(영상 중계). 따로 서비스 `workspace-mediamtx.service`(`Restart=always`) | systemd |
+| record-manager(매니저) | 1 | C++ | Manager 상태·지표·명령 이력을 부팅 단위 파일로 기록. `managers/record/design.md` | Manager(기본 탑재, 끌 때 마지막) |
 | Manager API를 쓰는 워커(외부 운용 인터페이스 등) | 0~N | C/C++ | 다른 워커 시작·정지·설정. 워커 폴더로 넣는 선택 부품(6.5) | Manager(워커로) |
 | config-manager(매니저) | 1 | C++ | 소프트웨어 버전 목록(BUILD·sha256·libworker), 설정 스냅숏 남기기·비교·되돌리기(워커 설정·연결 선언, 개발 모드). `managers/config/design.md` | Manager(기본 탑재) |
 | fault-manager(매니저) | 1 | C++ | 규칙으로 이상을 올리고 내리며, 올릴 때 대응을 mission에 요청(운용 모드에서만). 기본 규칙 없음. `managers/fault/design.md` | Manager(기본 탑재) |
 | payload-manager(매니저) | 1 | C++ | 들어간 모듈(매니저가 아닌 워커) 목록·건강, 켜고 끄기(운용 모드에서도 start·stop). `managers/payload/design.md` | Manager(기본 탑재) |
 | mission-manager(매니저) | 1 | C++ | 명령 입구: 게이트웨이가 넘긴 워커 명령을 (대상, 역할)마다 한 번에 하나씩 워커로. `managers/mission/design.md` | Manager(기본 탑재) |
 | status-manager(매니저) | 1 | C++ | 워커 상태·heartbeat·링크 지표로 건강을 정해 시스템 상태 하나(주제 `system`)로 냄. 보기만. `managers/status/design.md` | Manager(기본 탑재) |
-| record-manager(매니저) | 1 | C++ | Manager 상태·지표·명령 이력을 부팅 단위 파일로 기록(예전 workspace-logger를 대신, 0.63). `managers/record/design.md` | Manager(기본 탑재, 끌 때 마지막) |
 | 워커 | N | 성능에 따라 C/C++ 또는 Python(원칙 10) | 각자의 기능. 계약(9장)만 지킴 | Manager |
 
 분리 원칙:
@@ -141,7 +145,7 @@
 | REST·logger | 그 기능만 안 됨. Manager·워커는 계속 | 자동 재시작 없음. `workspace-start.sh` |
 | Manager API를 쓰는 워커 | 그 워커의 기능만 안 됨 | 워커처럼 Manager가 다시 띄움 |
 | Manager | 시작 셸이 전체를 내림(워커는 systemd가 정리) | `workspace-start.sh`. 같은 부팅이면 직전 실행 상태로 복원 |
-| 워커 | 그 워커만. 다른 워커는 계속 | Manager가 다시 띄움(고정 간격, 횟수 제한 없음) |
+| 워커 | 그 워커만. 다른 워커는 계속 | Manager가 다시 띄움(2 s부터 두 배씩 최대 30 s, 1분 정상이면 처음으로, 횟수 제한 없음) |
 
 ### 4.1 계층과 매니저 (0.40)
 
@@ -162,7 +166,7 @@
 
 | 매니저 | 하는 일 | 명령 소유 |
 |---|---|---|
-| `config-manager` | 설정·프로파일, 검증·백업·되돌리기, 사용자·권한·키, 소프트웨어 버전 | 없음(설정 적용은 process-manager에 요청) |
+| `config-manager` | 설정·프로파일, 검증·백업·되돌리기, 소프트웨어 버전(사용자·권한·키는 지금 게이트웨이, `docs/gateway.md` 3장) | 없음(설정 적용은 process-manager에 요청) |
 | `status-manager` | 역할 주제를 시스템 상태 하나로(건강·동작 상태·링크), 시각 기준 공유. 보기만 | 없음 |
 | `fault-manager` | 이상 탐지·격리, 심각도, 비상 대응 요청. 다른 매니저가 죽어도 돎 | 없음(mission에 요청) |
 | `record-manager` | 정의된 주제·이벤트를 정한 주기로 같은 시간축에 기록·검색 | 없음 |
@@ -206,7 +210,7 @@
 
 ### 6.1 Manager 클라이언트와 쓰기 권한
 
-워크스페이스는 워커를 개발·시험하는 작업대다. 워크스페이스 저장소 그대로는 장비(납품·운용 장비)에 싣지 않는다. 장비에는 같은 코드에서 개발 부품을 걷어낸 제품 묶음을 싣는다(11.4: 소스 없음, 설정 잠금, REST 토큰, 기본 화면). 그래서 운용 모드·제어권은 워크스페이스에 두지 않는다(0.25에서 없앰). 명령 주체는 운용 절차나 운용 인터페이스 워커 설계에서 정한다.
+워크스페이스는 워커를 개발·시험하는 작업대다. 워크스페이스 저장소 그대로는 장비(납품·운용 장비)에 싣지 않는다. 장비에는 같은 코드에서 개발 부품을 걷어낸 제품 묶음을 싣는다(11.4: 소스 없음, 설정 잠금, 로그인, 기본 화면). 그래서 운용 모드·제어권은 워크스페이스에 두지 않는다(0.25에서 없앰). 명령 주체는 운용 절차나 운용 인터페이스 워커 설계에서 정한다.
 
 | 클라이언트(소켓) | 쓰기 op | 기동 |
 |---|---|---|
@@ -245,9 +249,9 @@
 | `get_config` / `get_schema` | `id` | | `GET /workers/{id}/config`, `/schema` |
 | `get_io` | `id` | 입출력 정의(6.6.7.1): `common`, `self`, `includes`(조각), `provides`(역할), `uses`(입력별 + 사본 `definition`). 워커 폴더 파일을 읽음, `io.json`이 없으면 `not_found` | `GET /workers/{id}/io` |
 | `subscribe` | `topics`, `period_ms` | | (logger, Manager API를 쓰는 워커) |
-| `set_config` | `id`, `config`, `save`(기본 true) | ✓ | 저장 `PUT /workers/{id}/config`, 임시 `POST /workers/{id}/config/apply` |
+| `set_config` | `id`, `config`, `save`(기본 true), `if_version`? | ✓ | 저장 `PUT /workers/{id}/config`, 임시 `POST /workers/{id}/config/apply` |
 | `use_preset` | `id`, `name` | ✓ | `POST /workers/{id}/presets/{name}/use` |
-| `save_preset` | `id`, `preset` {`name`, `label`, `config`?, `use`?} | ✓ | `POST /workers/{id}/presets` |
+| `save_preset` | `id`, `preset` {`name`, `label`, `config`?, `use`?}, `if_version`? | ✓ | `POST /workers/{id}/presets` |
 | `rename_preset` | `id`, `name`, `preset` {`name`?, `label`?} | ✓ | `PUT /workers/{id}/presets/{name}` |
 | `delete_preset` | `id`, `name` | ✓ | `DELETE /workers/{id}/presets/{name}` |
 | `set_autostart` | `id`, `autostart` | ✓ | `PUT /workers/{id}/autostart` |
@@ -279,7 +283,7 @@
 4. `READY`가 오면 `running`
 5. heartbeat가 type의 `watchdog_sec` 동안 없거나 `READY`가 `start_timeout_sec` 안에 없으면 `last_error=stalled`로 SIGTERM, `stop_timeout_sec` 뒤에도 남으면 프로세스 그룹 SIGKILL. 이후 재실행. `progress` 정체는 종료 사유가 아니다
 6. 워커가 끝나면 그룹에 남은 자식(ffmpeg 등)을 SIGKILL로 정리, `actual_state=exited`, `last_exit_code`·`last_signal` 기록
-7. 재실행 정책: `desired=running`이면 `restart.interval_s`(14.3) 뒤 재시작. 횟수 제한 없음, 간격 고정. 대기 중 `start`는 즉시, `set_config`는 새 설정으로 즉시
+7. 재실행 정책: `desired=running`이면 `restart.interval_s`(14.3, 처음 간격) 뒤 재시작, 연달아 죽으면 두 배씩 최대 30 s(1분 정상이면 처음으로, 6.6.9 ② 재시작 간격). 횟수 제한 없음. 대기 중 `start`는 즉시, `set_config`는 새 설정으로 즉시
 
 | 종료 형태 | 처리 |
 |---|---|
@@ -373,7 +377,7 @@ workers/<워커>/workspace/
 | `/workers/{id}/tasks?pid=N` | 워커 프로세스 그룹의 프로세스·스레드와 스레드별 CPU |
 | `/history/{id}?minutes=60&points=360&keys=a,b&csv=1` | 지난 지표(기록을 칸 평균) |
 
-`PUT /config`는 사용 중 프리셋에 저장, `POST /config/apply`는 저장하지 않고 적용한다(6.3.1). 워커가 running이면 재시작(또는 SIGHUP)으로 반영한다.
+`PUT /config`는 사용 중 프리셋에 저장, `POST /config/apply`는 저장하지 않고 적용한다(6.3.1). 워커가 running이면 재시작(또는 SIGHUP)으로 반영한다. 설정을 쓰는 세 곳(`PUT /config`·`POST /config/apply`·`POST /presets`)은 `If-Match: <config_version>`(읽을 때 받은 판, 따옴표로 싸도 됨)을 받는다 — 그새 다른 화면·도구가 바꿨으면 409 `conflict` 로 거절하고 아무것도 쓰지 않는다(Manager `if_version`, 아키텍처 기준 D2). 숫자가 아니면 400. 없으면 보지 않는다(도구·스크립트). 화면은 늘 보낸다.
 
 
 납품 이미지에 REST를 넣을지는 고객 보안 요구로 정한다(15장).
@@ -862,14 +866,17 @@ workers/<이름>/
 
 | 도구 | 쓰면 얻는 것 | 쓰는 법 |
 |---|---|---|
-| 입력 단계 `host.input<T>(이름, 읽기, 처리)` | 스레드 + 큐 + 대기 상한 + 멈춤 감지 + 밀림·버림·오류 지표를 한 번에. 읽기 예외는 세고 잠깐 쉰 뒤 계속 | `읽기(in)`: 장치에서 한 번 읽고 `in.push(항목)`, 넘겨받은 `wait_ms` 안에 돌아옴. `처리(항목, 시각)`: 호스트 루프에서 상태 갱신 |
+| 입력 단계 `host.input<T>(이름, 읽기, 처리)` | 스레드 + 큐 + 대기 상한 + 멈춤 감지 + 밀림·버림·오류 지표를 한 번에. 읽기 예외는 세고 잠깐 쉰 뒤 계속. 큐는 실시간 경로용(아래) | `읽기(in)`: 장치에서 한 번 읽고 `in.push(항목)`, 넘겨받은 `wait_ms` 안에 돌아옴. `처리(항목, 시각)`: 호스트 루프에서 상태 갱신 |
 | 출력 단계 `host.output<T>(이름, 쓰기)` | 스레드 + 큐(넘치면 거절·버림) + 대기 상한 + 지표. `push`는 막히지 않고 성공 여부를 돌려줌 | `쓰기(항목)`: 장치에 한 번 씀 |
 | 처리 시간 예산 | 입력 단계 처리를 루프 한 번에 `loop_budget_ms`까지만, 남으면 다음 차례 | 설정 `loop_budget_ms`(입력 단계를 쓸 때) |
 | 스레드 우선순위·CPU | 실시간(SCHED_FIFO)·nice·CPU 고정. 권한이 없으면 경고하고 보통으로 계속(죽지 않음), 상태에 적용 결과 | 단계 설정, 또는 `worker::apply_thread_options(스레드, 옵션)`으로 직접 만든 스레드에도 |
 | 우선순위 상속 잠금 `worker::Mutex` | 실시간 스레드와 잠금을 나눌 때 우선순위 뒤집힘 방지 | `std::mutex` 대신 |
 | 워커별 우선순위 | Manager가 워커를 띄울 때 프로세스 그룹에 nice·CPU 적용 | worker type 또는 워커 설정 맨 위 `"process": {"nice": -5, "cpu": [4,5]}` |
+| 실시간 예산 | 실시간 스레드가 막히지 않고 `rt_time_ms`(기본 1000) 넘게 CPU 를 쓰면 SIGXCPU, 200 ms 더면 SIGKILL — 폭주한 실시간 루프가 보드 전체를 잡지 않고 그 워커만 끝나 Manager 가 다시 띄운다(`RLIMIT_RTTIME`, 아키텍처 기준 C7). 보통 스레드에는 상관없음 | worker type `"process": {"rt_time_ms": 300}`, `0` 이면 끔 |
 | ThreadSanitizer | `dev/check.sh`가 워커 시험을 TSan 빌드로도 돌려 데이터 경합을 찾음(기본으로 켬) | 끄려면 워커 `CMakeLists.txt`에서 시험을 TSan 제외로 표시 |
 | 장애 주입 | 시험 빌드에서만 켜지는 호스트 명령 `__fault`(환경 `WORKER_FAULT_INJECTION=1`): 단계·스레드 멈추기, 처리 예외, 입력 폭주, 출력 막기 | 템플릿 워커 시험이 본보기. 필요한 것만 복사 |
+
+단계 큐(`worker::BoundedQueue`)는 실시간 스레드와 호스트 루프가 같이 쓰므로 실시간 경로 규칙을 지킨다(아키텍처 기준 R2): 칸은 만들 때 용량만큼 미리 잡은 고리라 넣고 꺼낼 때 할당이 없고(고정 크기 `T` 를 넣는다 — `T` 가 힙을 쓰면 그건 `T` 의 몫), 잠금은 `worker::Mutex`(우선순위 상속)에 임계 구역은 칸 하나 옮기기뿐, 조건 변수 없이 eventfd 로 깨운다(비었다가 처음 들어올 때와 닫을 때만). 할당 0 은 libworker 단위 시험이 operator new 를 세어 재고(큐 push·pop·넘침, 입력 단계 읽기 스레드 한 바퀴, 호스트 처리), 금지 목록(보통 잠금·조건 변수·할당 컨테이너·로그)은 `dev/test_workers.py` `RealtimePath` 가 본다.
 
 단계 설정(맨 위 호스트 키 `stages`, 모두 선택):
 
@@ -1098,7 +1105,7 @@ workers/<워커>/workspace/panel/       워커 패널(id = panel.json "id")
 
 ```json
 {
-  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.20.0", "sim": false,
+  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.21.0", "sim": false,
   "exec": "/home/user/dev-workspace/workers/example/workspace/bin/example-worker",
   "desired_state": "running", "actual_state": "running",
   "pid": 3884, "last_exit_code": null, "last_signal": null, "last_error": null,
@@ -1180,7 +1187,7 @@ stdout/stderr는 Manager가 `<데이터>/state/logs/{id}.log`로 직접 리다�
 | spawn보다 먼저 온 것 | 빨리 뜨는 워커는 Manager가 spawn을 마치기(pid를 기록하기) 전에 READY를 보낼 수 있다. 짝 없는 heartbeat는 pid별로 10 s 보관했다가 spawn 직후 처리한다(0.38, 전에는 버려져 10 s 뒤 "no READY"로 다시 시작) |
 
 ```text
-READY=1 id=example libworker=0.20.0
+READY=1 id=example libworker=0.21.0
 WATCHDOG=1 id=example progress=1834 config_version=4 source_seq=1834 peer_link=1
 ```
 
@@ -1229,7 +1236,7 @@ REST(게이트웨이 `POST /workers/{id}/command`)의 상태 코드: `bad_reques
 
 ```text
 외부 대상 무응답   → 워커가 link=down 보고, 짧은 timeout으로 재연결 → 복구되면 link=up (Manager 개입 없음)
-복구 불가 오류     → 워커가 정리 후 exit nonzero → Manager가 고정 간격 재실행
+복구 불가 오류     → 워커가 정리 후 exit nonzero → Manager가 늘어나는 간격(2→30 s)으로 재실행
 처리 루프 멈춤     → 자체 워치독 만료(SIGALRM) → Manager 재실행
 워치독도 실패      → heartbeat 끊김 → Manager가 SIGTERM → SIGKILL → 재실행
 ```
@@ -1349,7 +1356,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 | 전체 종료 | `sudo ./workspace-stop.sh`. 45 s 안에 안 끝나면 systemd가 SIGKILL(`KillMode=mixed`) |
 | 디버깅 | `./workspace-start.sh --foreground` |
 | 코드 반영 | `git pull` → 다시 시작(설치 다시 실행 불필요. 시스템 설치가 있는 새 워커만 설치) |
-| 오류로 끝남 | 자동 재시작 없음(`Restart=no`). 워커 재시작은 Manager가 계속 |
+| 오류로 끝남 | Manager 가 죽으면 시작 셸이 전체를 내리고 1 로 끝남 → 서비스가 5 s 뒤 다시(`Restart=on-failure`, 5분에 5번까지). 게이트웨이·nginx·tegrastats 수집기는 시작 셸이 2 s부터 두 배씩 최대 30 s 간격으로 다시 띄움(60 s 넘게 살았으면 처음으로). 워커 재시작은 Manager가 계속 |
 
 | 문제 | 동작 |
 |---|---|
@@ -1390,8 +1397,8 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
    ├ 점검: 깃 깨끗함, 워커마다 확정 실행 파일(workspace/bin/BUILD)의 소스 커밋 뒤로 워커 소스 변경 없음, 고른 프리셋에 sim 없음,
    │       컴파일 도구(Nuitka·gcc·strip), 빈 공간
    ├ 모으기: 시작 셸, install/config·bin, 프로필 파일, 워커 workspace/(확정 실행 파일·고른 프리셋·설치·준비), 시스템 모니터, 기본 화면
-   ├ 컴파일·심볼 제거: Manager·REST·logger·시스템 모니터를 Nuitka로 aarch64 네이티브 실행 파일로 → app/<모듈>/
-   │       (화면 빌드는 그 보드에서, PC 명령은 dev/board.env 보드의 임시 폴더에서)
+   ├ 플랫폼 실행 파일: Manager·게이트웨이·시스템 모니터·매니저는 C++ 확정 실행 파일(*/bin/, dev/release-worker.sh)을 그대로
+   │       (예전 Python 부품을 Nuitka 로 컴파일하던 자리 app/<모듈>/ 은 지금 비어 있다 — 컴파일할 Python 앱 없음)
    └ <이름>-<버전>.tar.gz  (SHA256SUMS + 서명 SHA256SUMS.sig·공개 키 release.pub, MANIFEST.json: 버전·커밋·워커별 소스 커밋·옵션)
        화면 빌드: <데이터>/dist/에 마지막 하나 → [내려받기].  PC 명령: dist/
  장비: tar xzf … && sudo bash <폴더>/install.sh --owner <계정>     (--rollback, --status, --uninstall [--purge])
@@ -1399,17 +1406,17 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 
 | 항목 | 개발 워크스페이스 | 제품 묶음 |
 |---|---|---|
-| Manager·REST·logger·시스템 모니터 | Python 소스 | 네이티브 실행 파일(`app/`, Nuitka). 같은 코드라 작업대에서 검증한 그대로 |
+| Manager·게이트웨이·시스템 모니터·매니저 | C++ 확정 실행 파일(`*/bin/`, 개발 빌드는 `WORKSPACE_*_BIN`) | 같은 확정 실행 파일. 확정 뒤 소스가 바뀌었으면 빌드가 멈춘다(`dev/release-worker.sh` 로 다시 확정) |
 | 워커 | 개발 빌드(`build/`) → 확정(`workspace/bin/`) | 확정 실행 파일만(가짜 장치 `*-sim`·`libfake_*` 뺌), 심볼 제거(함수·파일 이름 없음) |
 | 소스·깃·문서·배포 키·빌드 도구 | 있음 | 없음 |
 | 설정 | 화면에서 바꿈, 프리셋 여럿 | 워커마다 고른 프리셋 하나. 설정 쓰기 잠금(`product.json` `config_write`, 기본 false). REST로 시작·정지·명령은 됨 |
-| REST | 인증 없음 | 필수, 장비별 토큰(`WORKSPACE_REST_TOKEN`, 설치가 만듦. 헤더 `Authorization: Bearer` / 쿠키 / `?token=`) |
+| REST | 인증 없음 | 로그인(빌드에서 고름, 기본 넣음 — `docs/modes.md`, 첫 계정 `docs/gateway.md` 3장). 도구용 토큰 `WORKSPACE_REST_TOKEN`(헤더 `Authorization: Bearer`)은 선택. 로그인을 빼고 토큰도 없으면 게이트웨이가 시작마다 오류 줄 |
 | 보드 화면 | 전부(시스템 모니터, 워커 패널, 진단, 설정, 개발 도구) | 옵션(`product.json` `ui`). 켜면 **기본 화면**: 시스템 모니터 + 워커 패널(장비 조작). 진단(로그·명령 이력)·설정(워크스페이스) 패널은 파일째 뺌, 워커 설정 창·프리셋·시작/정지·자동 시작 버튼은 그리지 않음(`/api/ui` `product` → kit.js). 처음 토큰을 물음. 그 이상(고객용 화면)은 REST로 별도 제어 UI를 만든다 |
 | 가짜 장치(`sim`) | 프리셋으로 켬 | 거부(설정·시작 모두) |
 | 개발 빌드 후보(`exec_candidates`) | 씀 | 쓰지 않음 |
 | 제품 빌드 | 있음 | 없음 |
 | 전원 모드 | 설치가 MAXN_SUPER로 | 제품 빌드에서 고른 모드(`product.json` `power_mode`, 모달에서 바꿈, `keep` = 장비 설정 그대로)를 설치(`install.sh`)가 맞춤. 그 장비에 없는 모드면 설치 전에 멈춤 |
-| 서비스 | `workspace.service`, `Restart=no` | `<이름>.service`, `Restart=always`, 제품 환경(`WORKSPACE_PRODUCT=1`, `WORKSPACE_CONFIG_WRITE`), 워치독 `WatchdogSec=60`(Manager 가 건강할 때만 알림) + 보드 하드웨어 워치독(`RuntimeWatchdogSec=60`) |
+| 서비스 | `workspace.service`, `Restart=on-failure`(5 s, 5분에 5번) | `<이름>.service`, `Restart=always`, 제품 환경(`WORKSPACE_PRODUCT=1`, `WORKSPACE_CONFIG_WRITE`), 워치독 `WatchdogSec=60`(Manager 가 건강할 때만 알림) + 보드 하드웨어 워치독(`RuntimeWatchdogSec=60`) |
 | 놓는 곳 | 깃 저장소 폴더 | `/opt/<이름>/releases/<버전>`(root 소유, 읽기 전용) + `current` 링크, 데이터 `/opt/<이름>/data` |
 | 갱신·되돌리기 | `git pull` | 새 묶음 설치 → `current` 전환, `--rollback`으로 바로 전 버전. 설치는 묶음 서명을 확인(`verify-bundle.sh`) — 처음 설치한 키(`/opt/<이름>/release.pub`)가 서명한 묶음만 |
 
@@ -1454,7 +1461,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 | 설정 지속성 | 재부팅 뒤 설정·부팅 정책 복원, 같은 부팅 재시작은 실행 상태까지 |
 | 데이터면 | CPU 복사 최소화 |
 | 관측 부담 | 지표 1초, 워커 내부(스레드별 CPU)는 화면에서 펼칠 때만 |
-| 보안 | Unix 소켓 `0600`·클라이언트 전용 소켓. 장비 탑재 시 보안은 제품 묶음(11.4: 소스 없음, REST 토큰, 설정 잠금) |
+| 보안 | Unix 소켓 `0600`·클라이언트 전용 소켓. 장비 탑재 시 보안은 제품 묶음(11.4: 소스 없음, 로그인·HTTPS, 설정 잠금, 묶음 서명) |
 
 ## 14. 초기 설정값
 
@@ -1600,6 +1607,7 @@ heartbeat 송신 주기 1 s. 초기화가 `watchdog_sec`보다 오래 걸리면 
 | 0.90 | **로그인은 제품 빌드의 선택**(`docs/modes.md` 로그인): 워크스페이스(개발)는 늘 없음(시작 셸이 `WORKSPACE_AUTH=off`, 설정 탭 칸 없앰), 제품은 빌드할 때 넣을지 고름(`--login`, 빌드 창, product.json `login`, 기본 없음 → `PRODUCT_LOGIN`). 게이트웨이의 "제품이면 늘 켬"을 없앰. **배지 원칙**(ui/README.md): 배지는 info·warn·bad만, ok·idle은 보통 글자이고 패널 머리·위 띠에서는 숨김. 위 띠 "개발"·"인증 꺼짐"·"보드 연결됨", 설정 칸 "바로 적용" 없앰 |
 | 0.91 | **지도 타일**(`docs/map-tiles.md`): nginx `/maps/<종류>/<z>/<x>/<y>` = 오프라인 폴더(`<데이터>/maps`) → 보드가 온라인에서 받아 캐시 → `204`. 기본 종류 `osm`·`satellite`, `WORKSPACE_MAPS`·`WORKSPACE_MAPS_ONLINE`, 로그인 켬이면 `/media/`처럼 로그인한 사람만. 워커 패널에 **"제어" 탭**(선택: 운용 탭이 지도·영상으로 차서 운용 명령을 따로 둘 때, ui/worker-panels.md) |
 | 0.92 | **교차 출처 쓰기 거절**(아키텍처 기준 S4): 게이트웨이가 다른 출처에서 온 쓰기(Origin·`Sec-Fetch-Site`)를 403 `cross_origin`, 폼·글 본문을 415 로 거절 — 신분 확인보다 먼저, 로그인 켬·끔 모두(`gateway/core/access.cpp` `check_write_origin`). 토큰을 실은 요청·브라우저 아닌 도구는 그대로. **제품 로그인 기본 넣음**(`docs/modes.md` 로그인): 빼려면 `--login off`·`"login": false`, 빌드가 경고. **제품 HTTPS 기본 켬**(기준 S12, `docs/https.md`): 평문은 308 로 넘김(보드 안 127.0.0.1 은 그대로), 사용자 인증서면 HSTS(자체 서명에는 안 붙임), 워크스페이스(개발)는 그대로 끔. **명령 보호는 막는 쪽으로**(기준 O7·S5, `docs/command-path.md` 4.2): libworker 0.20 — 허용 목록(`peers.json`)이 없거나 못 읽으면 쓰기 명령 거절(읽기는 통과), `guard` 칸이 없거나 모르는 값이면 `enforce`(Manager `command_guard` 도). 로그인 뺀 제품에 토큰도 없으면 게이트웨이가 매 시작 오류 줄. **묶음 서명**(기준 S16): 빌드가 SHA256SUMS 에 ECDSA P-256 서명(키 `WORKSPACE_RELEASE_KEY`, 기본 `~/.config/workspace/release-signing.pem`, 없으면 만들고 백업하라고 알림), 설치는 `install/product/verify-bundle.sh` 로 확인 — 처음 설치는 묶음 키를 `PREFIX/release.pub` 에 고정(`--trust-key` 로 미리 아는 키), 그 뒤로는 그 키가 서명한 묶음만. **같은 요청 한 번만**(기준 I5, `docs/command-path.md` 4.3): 화면이 명령마다 `request_id`, 답 못 받은 같은 명령은 1분 안 재시도에 같은 id, 게이트웨이가 워커까지 넘기고 libworker 0.20 이 보낸 곳+id 로 기억(끝났으면 기억한 응답 `replayed`, 도는 중이면 `in_progress` 409). **워치독**(기준 F2): 제품 서비스 `WatchdogSec=60`·`NotifyAccess=all`, Manager 가 모든 스레드가 살아 있을 때만 1 s 마다 `WATCHDOG=1`(알림 소켓은 Manager 만 — 워커 환경에서 지움), 설치가 `/etc/systemd/system.conf.d/<이름>-watchdog.conf` 에 `RuntimeWatchdogSec=60` — systemd 가 보드 하드웨어 워치독을 먹이고, systemd 가 멈추면 보드 리셋. **안전 상태까지 시간**(기준 F1): 틀 통합 시험이 마지막 갱신부터 `safe_state` 명령까지를 잰다(≤ `lease_ms`+50 ms+왕복). **위험 명령 확인을 게이트웨이도**(기준 F3, `docs/command-confirm.md`): 계약 `confirm` 명령은 `"confirmed": true` 없으면 428. **계약 인자 검사**(기준 I4): libworker 0.20 호스트가 역할 명령 인자를 io 정의 `args` 스키마로 모듈 앞에서 거절(bad_request). **설정 PUT 직렬화 문서 정정**(기준 B4, `docs/gateway.md` 2장): `settings_mu_` 는 PUT 만 하나씩 — 바로 적용이 3 s 멈춰도 설정 GET·health 는 늦지 않음을 시험으로 고정 |
+| 0.93 | **설계서를 코드에 맞춤**(기준 Q6·B11): 4장 실행 구성에 nginx·tegrastats 수집기·MediaMTX·record-manager, 뜨지 않는 workspace-logger 뺌. 11.4 제품 묶음: 플랫폼은 C++ 확정 실행 파일(Nuitka 컴파일 없음), 인증은 빌드에서 고른 로그인(토큰은 선택). **실시간 예산**(기준 C7): Manager 가 워커에 `RLIMIT_RTTIME`(type `process.rt_time_ms`, 기본 1000, 0 = 끔). 워커별 메모리·CPU 몫(cgroup)은 아직. **다시 붙는 간격·차단기·통로 약속**(기준 B9·B12): libworker `worker/backoff.hpp`(두 배씩 상한까지, 지터 ±20 %)를 스트림 구독·Manager 구독·게이트웨이 허브·Manager 캐시에, 게이트웨이 → Manager 차단기(연달아 응답 초과 3번이면 5 s 바로 거절), 통로마다 보장·순서·상한 표(`docs/managers.md` 3장). **죽은 뒤 다시 뜸**(기준 C1·C4): 시작 셸이 게이트웨이·nginx·수집기를 2 s부터 두 배씩 최대 30 s 간격으로 다시 띄움(전에는 영영 안 뜸), 개발 서비스 `Restart=on-failure`. 재시작 간격 "고정"이라 적던 곳 정정. **남은 시간을 입구까지**(기준 B13): 게이트웨이가 mission.send 에 `deadline_ms`(명령 상한 − 200 ms), mission 은 큐·보낸 뒤 모두 그 안에 timeout(역할 정의 `mission` 1.4). **fault 오르내림 상한**(기준 C12): 규칙 `max_actions`(기본 3)·`window_s`(기본 600) — 넘으면 대응 멈춤·`fault_action_suppressed`, ack 로 다시(역할 정의 `fault` 1.3). **고아 빌드 없음**(기준 B10): 게이트웨이가 내려가면 빌드 그룹을 끄고, 갑자기 죽으면 빌드가 부모가 바뀐 것을 보고 그룹째 끝냄(`WORKSPACE_BUILD_PARENT`). **두 화면이 서로 덮지 않게**(기준 D2): 설정 쓰기가 `If-Match: <config_version>` 을 받아 다르면 409 `conflict`(Manager `if_version`), 화면은 읽은 판을 늘 보낸다. **원자 쓰기 fsync**(기준 A7·D4): libworker `worker/fs.hpp` `write_file_atomic`(임시 → fsync → rename → 폴더 fsync) 하나로 — 게이트웨이도 그것을 부르고, fsync 없던 config 스냅숏·replay 메타를 고침, rename 하는 곳은 fsync 도 하는지 `AtomicWrites` 검사. **실시간 단계 큐**(아키텍처 기준 R2): libworker 0.21 `BoundedQueue` 를 미리 잡은 고리 + `worker::Mutex` + eventfd 깨움으로(할당·보통 잠금·조건 변수 없음), 단계 오류 잠금도 `worker::Mutex`. 할당 0 시험과 금지 목록 검사(`RealtimePath`), 게이트웨이·Manager 부분 사본도 원본과 같은지 검사. **명령 보호 표 다시 읽기**: 바뀐 시각만 보던 것을 시각·inode·크기로 — 시각 틱 안에 두 번 바꾼 표를 놓치던 것 |
 | 0.51 | **nginx 앞단**(`docs/gateway.md` 6.1): 설정 틀·`render.sh`, 시작 셸이 데이터 폴더에 설정을 만들어 워크스페이스 계정으로 띄움(시스템 nginx 안 씀, 점검 실패·없음이면 게이트웨이가 TCP로), 게이트웨이 `WORKSPACE_GATEWAY_TCP=0`, 시험 `rest/test_nginx_front.py`·`check.sh` |
 | 0.50 | **게이트웨이 C++ 판 구현**(`gateway/` CMake: core·src·lib 사본(cpp-httplib v0.18.3)·단위 시험). HTTP 수락 시험 `rest/test_rest_accept.py` 새로(`REST_BIN`으로 판을 고름). 시작 셸 `WORKSPACE_REST_IMPL=cpp`·`config/rest_impl`(기본 Python), `dev/release-worker.sh gateway`, `dev/check.sh`가 빌드·단위·수락·TSan. Python 판과 다른 점은 `docs/gateway.md` 6.1 |
 | 0.49 | **게이트웨이 설계 확정**(`docs/gateway.md`, 그림 `docs/gateway.svg`): Python REST → nginx(웹서버: 화면 파일·HTTPS·제한, 시작 셸이 워크스페이스 계정으로) + C++ 게이트웨이(Unix 소켓만, `gw.http`·`gw.up.<워커>`·`gw.mgr`·`gw.log`). 경로·응답 그대로, 신분 확인·역할·운용/정비 모드·명령 기록·Manager 캐시, 화면 전용 기능 금지 |

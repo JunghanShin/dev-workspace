@@ -1,5 +1,7 @@
 #include "fault/engine.hpp"
 
+#include <algorithm>
+
 #include <fnmatch.h>
 
 #include <stdexcept>
@@ -129,7 +131,7 @@ std::vector<Rule> parse_rules(const Json& rules) {
         rule.id = r["id"].get<std::string>();
         const std::string w = "fault.rules." + rule.id;
         if (!ids.insert(rule.id).second) throw std::invalid_argument(w + ": id used twice");
-        only_keys(r, {"id", "when", "for_s", "hold_s", "severity", "text", "do", "stages"}, w);
+        only_keys(r, {"id", "when", "for_s", "hold_s", "severity", "text", "do", "stages", "max_actions", "window_s"}, w);
         if (!r.contains("when")) throw std::invalid_argument(w + ".when must have exactly one of health, metric, event, system, all, any");
         int leaves = 0;
         rule.when = parse_condition(r["when"], w + ".when", 0, leaves);
@@ -140,6 +142,12 @@ std::vector<Rule> parse_rules(const Json& rules) {
         };
         num("for_s", rule.for_s);
         num("hold_s", rule.hold_s);
+        num("window_s", rule.window_s);
+        if (r.contains("max_actions")) {
+            if (!r["max_actions"].is_number_integer() || r["max_actions"].get<int>() < 0)
+                throw std::invalid_argument(w + ".max_actions must be an integer >= 0 (0 = no limit)");
+            rule.max_actions = r["max_actions"].get<int>();
+        }
         if (r.contains("severity")) {
             if (!r["severity"].is_string() || severity_rank(r["severity"].get<std::string>()) == 0)
                 throw std::invalid_argument(w + ".severity must be warning, error or critical");
@@ -265,6 +273,22 @@ void Engine::raise(const std::string& key, const Rule& r, const std::string& wor
     a.since = now;
     out.events.push_back({{"severity", r.severity}, {"code", "fault_raised"}, {"text", a.text},
                           {"detail", {{"fault", key}, {"rule", r.id}, {"worker", worker.empty() ? Json(nullptr) : Json(worker)}}}});
+    // 오르내림 상한: 대응이 있는 규칙이 운용에서 올라갈 때만 센다(개발 모드는 잡아 둘 뿐 보내지 않는다)
+    if (operation && r.max_actions > 0 && (!r.actions.empty() || !r.stages.empty())) {
+        auto& at = action_at_[key];
+        const int64_t window = static_cast<int64_t>(r.window_s * 1e9);
+        at.erase(std::remove_if(at.begin(), at.end(), [&](int64_t t) { return now - t >= window; }), at.end());
+        if (suppressed_.count(key) || static_cast<int>(at.size()) >= r.max_actions) {
+            suppressed_.insert(key);
+            a.suppressed = true;
+            out.events.push_back({{"severity", "warning"}, {"code", "fault_action_suppressed"},
+                                  {"text", a.text + ": actions stopped (raised too often; acknowledge to resume)"},
+                                  {"detail", {{"fault", key}, {"rule", r.id}, {"max_actions", r.max_actions}, {"window_s", r.window_s},
+                                              {"recent", at.size()}}}});
+        } else {
+            at.push_back(now);
+        }
+    }
     add_actions(a, key, r.actions, 0, operation, now, out);  // 잡아 둔 이벤트는 fault_raised 뒤에
     active_[key] = std::move(a);
 }
@@ -276,7 +300,9 @@ void Engine::add_actions(Active& a, const std::string& key, const std::vector<Ac
     for (const Action& act : acts) {
         Json e = {{"target", act.target}, {"cmd", act.cmd}, {"ok", nullptr}};
         if (stage > 0) e["stage"] = stage;
-        if (operation) {
+        if (operation && a.suppressed) {
+            e["suppressed"] = true;  // 오르내림 상한 — 보내지 않는다(ack 뒤 다음 올림부터 다시)
+        } else if (operation) {
             out.sends.push_back({key, a.actions.size(), act});
         } else {  // 개발 모드: 보내지 않고 잡아 둠(docs/modes.md 3장)
             e["held"] = true;
@@ -461,6 +487,10 @@ bool Engine::ack(const std::string& fault) {
     auto it = active_.find(fault);
     if (it == active_.end()) return false;
     it->second.acked = true;
+    if (suppressed_.erase(fault)) {  // 사람이 봤다: 상한을 풀고 셈을 처음부터(이번 올림의 멈춘 대응은 다시 보내지 않는다)
+        action_at_.erase(fault);
+        it->second.suppressed = false;
+    }
     return true;
 }
 
@@ -481,7 +511,7 @@ Json Engine::snapshot(int64_t now_ns) const {
     for (const auto& [k, a] : active_) {
         act[k] = {{"rule", a.rule}, {"worker", a.worker.empty() ? Json(nullptr) : Json(a.worker)}, {"severity", a.severity},
                   {"text", a.text}, {"since_ns", a.since}, {"age_ms", (now_ns - a.since) / 1000000}, {"acked", a.acked},
-                  {"stage", a.stage}, {"actions", a.actions}};
+                  {"stage", a.stage}, {"actions", a.actions}, {"suppressed", a.suppressed}};
         counts[a.severity] = counts[a.severity].get<int>() + 1;
     }
     return {{"active", act}, {"counts", counts}, {"worst", worst()}, {"held_actions", held(now_ns)}};

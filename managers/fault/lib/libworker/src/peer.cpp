@@ -1,5 +1,7 @@
 #include "worker/peer.hpp"
 
+#include "worker/backoff.hpp"
+
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -63,11 +65,12 @@ void Subscriber::stop() {
 
 void Subscriber::run(WorkerThread& t) {
     bool ever = false;
+    Backoff backoff(opt_.retry_sec, opt_.retry_sec * 5);  // 두 배씩 ×5 까지, 지터(기준 B12)
     while (!t.stopping()) {
         const int fd = connect_unix(path_);
         if (fd < 0) {
             // 상대가 아직 없다(꺼짐·다시 시작 중). 기다렸다 다시
-            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(opt_.retry_sec * 1000));
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<int>(backoff.next() * 1000));
             while (!t.stopping() && std::chrono::steady_clock::now() < until) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(kWaitMs));
                 t.beat();
@@ -76,6 +79,7 @@ void Subscriber::run(WorkerThread& t) {
         }
         if (ever) ++reconnects_;
         ever = true;
+        backoff.reset();
         connected_ = true;
         std::string buf;
         while (!t.stopping()) {

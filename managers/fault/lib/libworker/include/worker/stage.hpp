@@ -28,6 +28,7 @@
 #include <string>
 #include <thread>
 
+#include "worker/mutex.hpp"
 #include "worker/queue.hpp"
 #include "worker/thread.hpp"
 
@@ -98,7 +99,7 @@ protected:
     void note_error(const char* where, const std::exception& e) {
         const uint64_t n = ++errors_;
         {
-            std::lock_guard<std::mutex> lock(err_mu_);
+            std::lock_guard<Mutex> lock(err_mu_);
             last_error_ = std::string(where) + ": " + e.what();
         }
         if (n <= 5 || n % 100 == 0)  // 로그가 넘치지 않게
@@ -131,7 +132,7 @@ protected:
                   {"lag_ms", static_cast<double>(lag_last_us_.load()) / 1000.0},
                   {"errors", errors_.load()}};
         {
-            std::lock_guard<std::mutex> lock(err_mu_);
+            std::lock_guard<Mutex> lock(err_mu_);
             if (!last_error_.empty()) j["last_error"] = last_error_;
         }
         if (thread_) j["thread"] = thread_->info();
@@ -144,7 +145,7 @@ protected:
     std::atomic<uint64_t> errors_{0};
     std::atomic<int64_t> lag_max_us_{0}, lag_last_us_{0};
     std::atomic<int64_t> pause_until_ns_{0};
-    mutable std::mutex err_mu_;
+    mutable Mutex err_mu_;  // 실시간 단계 스레드와 호스트 루프가 같이 쥔다 → 우선순위 상속(R2)
     std::string last_error_;
 };
 

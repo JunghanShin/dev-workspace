@@ -178,7 +178,7 @@ private:
               const Identity& who, Ctx& ctx);
     void sync_mode(const Json& system);  // gw.mgr: Manager가 다른 모드를 들고 있으면 다시 알림
     Reply forward(const RequestView& rq, const std::function<Body()>& body, Ctx& ctx);
-    Reply manager_op(const Route& r, const std::function<Body()>& body);
+    Reply manager_op(const Route& r, const std::function<Body()>& body, const std::string& if_match = "");
     Reply manager_reply(const Json& resp, int ok_status);
     Reply health(const std::string& query);
     Reply command(const std::string& id, const std::function<Body()>& body, Ctx& ctx);

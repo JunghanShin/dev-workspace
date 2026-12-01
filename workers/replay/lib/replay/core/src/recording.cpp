@@ -1,12 +1,14 @@
 #include "replay/recording.hpp"
 
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -138,19 +140,31 @@ bool Writer::write(uint64_t frame_id, int64_t ts_ns, const uint8_t* data, size_t
     return true;
 }
 
+// 메타 원자 쓰기: 임시 파일 → fsync → rename → 폴더 fsync(전원이 끊겨도 옛 메타 또는 새 메타, 빈 파일은 안 남는다).
+// 코어는 libworker 를 쓰지 않으므로 worker::write_file_atomic 과 같은 순서를 여기서 지킨다
 bool Writer::write_meta(std::string* error) {
     const std::string tmp = dir_ + "/meta.json.tmp";
-    {
-        std::ofstream out(tmp);
-        out << to_json(meta_).dump(2) << "\n";
-        if (!out) {
-            if (error) *error = err("write " + tmp);
-            return false;
-        }
+    const std::string text = to_json(meta_).dump(2) + "\n";
+    FILE* out = std::fopen(tmp.c_str(), "w");
+    if (!out) {
+        if (error) *error = err("open " + tmp);
+        return false;
+    }
+    const bool written = std::fwrite(text.data(), 1, text.size(), out) == text.size() && std::fflush(out) == 0 &&
+                         ::fsync(fileno(out)) == 0;
+    if (std::fclose(out) != 0 || !written) {
+        if (error) *error = err("write " + tmp);
+        std::remove(tmp.c_str());
+        return false;
     }
     if (std::rename(tmp.c_str(), (dir_ + "/meta.json").c_str()) != 0) {
         if (error) *error = err("rename meta.json");
+        std::remove(tmp.c_str());
         return false;
+    }
+    if (const int dfd = ::open(dir_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); dfd >= 0) {
+        ::fsync(dfd);
+        ::close(dfd);
     }
     return true;
 }

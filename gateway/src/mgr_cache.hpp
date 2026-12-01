@@ -11,6 +11,8 @@
 // 공유 상태(잠금 하나, I/O 없음): 워커 값·순서·system·갱신 시각. 줄 읽기·해석·list 호출은 잠금 밖.
 #pragma once
 
+#include "worker/backoff.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -54,6 +56,7 @@ private:
     const std::string socket_;
     const double connect_s_, response_s_, fresh_s_, period_ms_;
     ManagerClient direct_;
+    worker::Backoff backoff_{1.0, 5.0};  // run 스레드만 쓴다
     worker::ThreadWatch* watch_ = nullptr;
     int slot_ = -1;
     std::thread t_;

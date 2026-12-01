@@ -264,6 +264,67 @@ static void test_rules_v2() {
                     "stages": [{"after_s": 2, "severity": "error", "do": [{"target": "w", "cmd": "c"}]}, {"after_s": 9, "severity": "critical"}]}])"));
 }
 
+// 오르내림 상한(기준 C12): 같은 이상이 창 안에 max_actions 번 대응을 보냈으면 그다음부터 멈추고 경고, ack 로 다시
+static void test_flapping_limit() {
+    fault::Engine e(fault::parse_rules(Json::parse(R"([
+      {"id": "cam_lost", "when": {"health": {"worker": "cam1", "is": ["fault"]}}, "for_s": 0, "hold_s": 0,
+       "max_actions": 2, "window_s": 60, "do": [{"target": "payload-manager", "cmd": "payload.power", "args": {"on": true}}]}])")));
+    int64_t t = 0;
+    auto flap = [&](size_t* sends, bool* suppressed_event) {
+        e.set_system(sys("degraded", "fault"), t);
+        auto o = e.tick(t, true);
+        *sends = o.sends.size();
+        *suppressed_event = false;
+        for (const auto& ev : o.events) *suppressed_event = *suppressed_event || ev["code"] == "fault_action_suppressed";
+        t += S;
+        e.set_system(sys("ok", "ok"), t);
+        e.tick(t, true);
+        t += S;
+    };
+    size_t n = 0;
+    bool sup = false;
+    flap(&n, &sup);
+    CHECK(n == 1 && !sup);
+    flap(&n, &sup);
+    CHECK(n == 1 && !sup);
+    flap(&n, &sup);  // 셋째: 창 안 2번을 넘음 → 멈춤
+    CHECK(n == 0 && sup);
+    t += 120 * S;    // 창이 지나도 사람이 볼 때까지 멈춰 있다
+    flap(&n, &sup);
+    CHECK(n == 0 && sup);
+    e.set_system(sys("degraded", "fault"), t);
+    e.tick(t, true);
+    auto snap = e.snapshot(t);
+    CHECK(snap["active"]["cam_lost:cam1"]["suppressed"] == true && snap["active"]["cam_lost:cam1"]["actions"][0]["suppressed"] == true);
+    CHECK(e.ack("cam_lost:cam1"));
+    CHECK(e.snapshot(t)["active"]["cam_lost:cam1"]["suppressed"] == false);
+    t += S;
+    e.set_system(sys("ok", "ok"), t);
+    e.tick(t, true);
+    t += S;
+    flap(&n, &sup);  // ack 뒤: 다시 보낸다
+    CHECK(n == 1 && !sup);
+    // 개발 모드는 세지 않는다(잡아 둘 뿐), max_actions 0 = 상한 없음
+    fault::Engine d(fault::parse_rules(Json::parse(R"([
+      {"id": "r", "when": {"health": {"worker": "cam1", "is": ["fault"]}}, "hold_s": 0, "max_actions": 0,
+       "do": [{"target": "m", "cmd": "x"}]}])")));
+    size_t total = 0;
+    for (int i = 0; i < 10; ++i) {
+        d.set_system(sys("degraded", "fault"), i * 2 * S);
+        total += d.tick(i * 2 * S, true).sends.size();
+        d.set_system(sys("ok", "ok"), (i * 2 + 1) * S);
+        d.tick((i * 2 + 1) * S, true);
+    }
+    CHECK(total == 10);
+    bool threw = false;
+    try {
+        fault::parse_rules(Json::parse(R"([{"id": "r", "when": {"system": {"is": ["fault"]}}, "max_actions": -1}])"));
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
 int main() {
     test_combined();
     test_stages();
@@ -274,6 +335,7 @@ int main() {
     test_metric_event_system();
     test_status_lost();
     test_rules();
+    test_flapping_limit();
     if (failures) {
         std::cerr << failures << " failure(s)\n";
         return 1;

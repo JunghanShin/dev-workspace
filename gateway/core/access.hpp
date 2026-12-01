@@ -85,6 +85,11 @@ struct WriteVerdict {
 };
 WriteVerdict check_write_origin(const WriteRequest& w);
 
+// 설정 쓰기의 기대 판(아키텍처 기준 D2): If-Match 머리에 화면이 읽은 config_version.
+// 없으면 None(보지 않음), 숫자(따옴표로 싸도 됨)면 Version, 그 밖(빈 따옴표·*·여러 개·음수)은 Bad(400)
+enum class IfMatch { None, Version, Bad };
+IfMatch parse_if_match(const std::string& header, long long& version);
+
 // ---- 운용/개발 모드(docs/command-path.md 3장) ----
 bool is_worker_command(const std::string& path);  // POST /workers/<id>/command 경로
 // 워커 명령의 종류: 계약(get_io 답)으로. 읽기(get_status, "read": true) · 역할 명령(provides)과 "operate": true인 명령 ·

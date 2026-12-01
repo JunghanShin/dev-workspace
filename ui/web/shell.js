@@ -160,7 +160,8 @@ function requestIdFor(path, body) {
   return { key, id };
 }
 
-async function api(method, path, body) {
+// opts.ifVersion: 설정 쓰기에 화면이 읽은 config_version — 그새 다른 곳이 바꿨으면 409 conflict(err.status)
+async function api(method, path, body, opts = {}) {
   const m = method === "POST" && /^\/workers\/([^/]+)\/command$/.exec(path);
   if (m && body && typeof body.cmd === "string") {
     const text = await confirmText(decodeURIComponent(m[1]), body.cmd);
@@ -179,7 +180,8 @@ async function api(method, path, body) {
   let r;
   try {
     r = await fetch("/api/board" + path, {
-      method, headers: { "Content-Type": "application/json" },
+      method,
+      headers: { "Content-Type": "application/json", ...(opts.ifVersion != null ? { "If-Match": String(opts.ifVersion) } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (e) {
@@ -209,6 +211,7 @@ async function api(method, path, body) {
       throw err;
     }
     const err = new Error((data && data.error && (data.error.message || data.error.code)) || r.status);
+    err.status = r.status;
     err.detail = data && data.error;  // 설정 검사 오류는 detail.fields {경로: 메시지}
     throw err;
   }
@@ -245,7 +248,7 @@ function mergeChanges(config, changes) {
 
 async function mergeConfig(id, changes) {
   const cur = await api("GET", `/workers/${id}/config`);
-  return api("PUT", `/workers/${id}/config`, mergeChanges(cur.config, changes));
+  return api("PUT", `/workers/${id}/config`, mergeChanges(cur.config, changes), { ifVersion: cur.config_version });
 }
 
 function toast(msg, kind = "") {

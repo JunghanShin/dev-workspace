@@ -11,7 +11,7 @@ namespace gw {
 
 namespace {
 constexpr double kSilentS = 5.0;   // 이만큼 아무 줄이 없으면 끊고 다시(Manager는 주기마다 보냄)
-constexpr double kRetryS = 1.0;
+constexpr double kRetryS = 1.0;  // 다시 붙는 처음 간격(두 배씩 5 s 까지, 지터 — 기준 B12)
 constexpr size_t kMaxLine = 1 << 20;
 }  // namespace
 
@@ -94,12 +94,15 @@ void ManagerCache::run() {
     while (!stop_.load()) {
         if (watch_) watch_->beat(slot_);
         session();
+        bool was_connected;
         {
             std::lock_guard<std::mutex> lock(mu_);
+            was_connected = connected_;
             connected_ = false;
         }
+        if (was_connected) backoff_.reset();  // 붙었다 끊김: 처음 간격부터
         if (watch_) watch_->beat(slot_);
-        sleep_s(kRetryS);
+        sleep_s(backoff_.next());
     }
 }
 

@@ -474,4 +474,20 @@ std::string redact_query(const std::string& query) {
     return out;
 }
 
+IfMatch parse_if_match(const std::string& header, long long& version) {
+    size_t a = 0, b = header.size();
+    while (a < b && (header[a] == ' ' || header[a] == '\t')) ++a;
+    while (b > a && (header[b - 1] == ' ' || header[b - 1] == '\t')) --b;
+    if (a == b) return IfMatch::None;
+    if (b - a >= 2 && header[a] == '"' && header[b - 1] == '"') ++a, --b;  // ETag 모양 "4"
+    if (a == b || b - a > 18) return IfMatch::Bad;
+    long long v = 0;
+    for (size_t i = a; i < b; ++i) {
+        if (header[i] < '0' || header[i] > '9') return IfMatch::Bad;
+        v = v * 10 + (header[i] - '0');
+    }
+    version = v;
+    return IfMatch::Version;
+}
+
 }  // namespace gw

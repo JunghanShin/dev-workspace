@@ -1,5 +1,7 @@
 #include "worker/manager_link.hpp"
 
+#include "worker/backoff.hpp"
+
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -119,14 +121,16 @@ void ManagerSubscription::stop() {
 
 void ManagerSubscription::run(WorkerThread& t) {
     const double read_timeout = opt_.read_timeout_sec > 0 ? opt_.read_timeout_sec : std::max(5.0, opt_.period_ms * 5 / 1000.0);
+    Backoff backoff(opt_.retry_sec, opt_.retry_sec * 5);  // 두 배씩 ×5 까지, 지터(기준 B12)
     while (!t.stopping()) {
         std::string why;
         const int fd = opt_.socket.empty() ? -1 : connect_unix(opt_.socket, &why);
         if (fd < 0) {
             queue_.push(Event{Event::Down, nlohmann::ordered_json(), opt_.socket.empty() ? "no manager socket" : why});
-            nap(t, opt_.retry_sec);
+            nap(t, backoff.next());
             continue;
         }
+        backoff.reset();
         nlohmann::ordered_json sub = nlohmann::ordered_json::object();
         sub["op"] = "subscribe";
         sub["topics"] = opt_.topics;
@@ -184,7 +188,7 @@ void ManagerSubscription::run(WorkerThread& t) {
         connected_ = false;
         if (t.stopping()) break;
         queue_.push(Event{Event::Down, nlohmann::ordered_json(), reason});
-        nap(t, opt_.retry_sec);
+        nap(t, backoff.next());
     }
 }
 

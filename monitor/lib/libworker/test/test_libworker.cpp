@@ -1,12 +1,16 @@
 // libworker 단위 시험: BoundedQueue, ThreadWatch, WorkerThread(스레드 이름·우선순위), Publisher, 스트림 한 줄, Host·Module,
 // 입력·출력 단계, Mutex, 기본 안전망(설정·상태), 명령 소켓(나중에 답하는 명령, 연결 시간 제한)
+#include <dirent.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cstdlib>
 #include <cstring>
+#include <new>
 
 #include <atomic>
 #include <chrono>
@@ -21,6 +25,8 @@
 #include "worker/schema.hpp"
 #include "worker/input_check.hpp"
 #include "worker/command_server.hpp"
+#include "worker/backoff.hpp"
+#include "worker/fs.hpp"
 #include "worker/guard.hpp"
 #include "worker/inputs.hpp"
 #include "worker/manager_link.hpp"
@@ -35,6 +41,19 @@
 #include "worker/thread.hpp"
 
 using namespace std::chrono_literals;
+
+// 이 스레드가 한 힙 할당 수(실시간 경로 할당 0 시험 — 아키텍처 기준 R2). 모든 operator new 가 여기를 지난다
+static thread_local uint64_t t_allocs = 0;
+void* operator new(std::size_t n) {
+    ++t_allocs;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t n) { return operator new(n); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 using worker::BoundedQueue;
 using worker::Overflow;
 using worker::ThreadWatch;
@@ -820,6 +839,57 @@ static void write_text(const std::string& path, const std::string& text) {
     std::rename(tmp.c_str(), path.c_str());  // 새 파일: 바뀐 시각이 달라져 다시 읽힘
 }
 
+static std::string read_all(const std::string& path) {
+    std::string out;
+    if (FILE* f = std::fopen(path.c_str(), "r")) {
+        char buf[256];
+        size_t n;
+        while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
+        std::fclose(f);
+    }
+    return out;
+}
+
+// 원자 쓰기(A7·D4): 내용·권한, 임시 파일이 남지 않음, 덮어쓰기, 없는 폴더는 이유와 함께 실패
+static void atomic_write_file() {
+    char dir[] = "/tmp/lw-fs-XXXXXX";
+    CHECK(mkdtemp(dir) != nullptr);
+    const std::string path = std::string(dir) + "/a.json";
+    std::string err;
+    CHECK(worker::write_file_atomic(path, "{\"v\": 1}", 0640, &err));
+    CHECK(read_all(path) == "{\"v\": 1}");
+    struct stat st {};
+    CHECK(::stat(path.c_str(), &st) == 0 && (st.st_mode & 0777) == 0640);
+    CHECK(worker::write_file_atomic(path, "second", 0600, &err) && read_all(path) == "second");
+    int entries = 0;
+    if (DIR* d = opendir(dir)) {
+        while (dirent* e = readdir(d))
+            if (std::strcmp(e->d_name, ".") != 0 && std::strcmp(e->d_name, "..") != 0) ++entries;
+        closedir(d);
+    }
+    CHECK(entries == 1);  // a.json 하나(.a.json.tmp.<pid> 없음)
+    CHECK(!worker::write_file_atomic(std::string(dir) + "/no/such/b.json", "x", 0600, &err) && !err.empty());
+    std::remove(path.c_str());
+    rmdir(dir);
+}
+
+// 다시 붙는 간격(B12): 두 배씩 상한까지, 지터 ±20 %, reset 이면 처음으로
+static void backoff_grows_with_jitter() {
+    worker::Backoff b(1.0, 5.0);
+    const double want[] = {1, 2, 4, 5, 5};
+    for (double w : want) {
+        const double d = b.next();
+        CHECK(d >= w * 0.8 - 1e-9 && d <= w * 1.2 + 1e-9);
+    }
+    b.reset();
+    CHECK(b.current() == 1.0);
+    bool differs = false;  // 지터: 같은 간격이라도 값이 다르다
+    worker::Backoff c(1.0, 1.0);
+    const double first = c.next();
+    for (int i = 0; i < 20; ++i) differs |= c.next() != first;
+    CHECK(differs);
+}
+
 static void guard_table() {
     char dir[] = "/tmp/lw-guard-XXXXXX";
     CHECK(mkdtemp(dir) != nullptr);
@@ -874,6 +944,18 @@ static void guard_table() {
     CHECK(!g.check(me, "alpha.echo", "").run && g.mode() == "enforce");
     write_text(path, R"({"guard": "off", "peers": {}, "workers": {}})");
     CHECK(g.check(me, "alpha.echo", "").run);
+    // 같은 시각·같은 크기로 바꿔도(시각 틱 안 두 번 쓰기) 새 파일이면 다시 읽는다
+    {
+        const timespec fixed[2] = {{1700000000, 0}, {1700000000, 0}};
+        write_text(path, R"({"guard": "off",     "peers": {}, "workers": {}})");
+        utimensat(AT_FDCWD, path.c_str(), fixed, 0);
+        CHECK(g.check(me, "alpha.echo", "").run);
+        write_text(path, R"({"guard": "enforce", "peers": {}, "workers": {}})");
+        utimensat(AT_FDCWD, path.c_str(), fixed, 0);
+        CHECK(!g.check(me, "alpha.echo", "").run && g.mode() == "enforce");
+        write_text(path, R"({"guard": "off", "peers": {}, "workers": {}})");
+        CHECK(g.check(me, "alpha.echo", "").run);
+    }
     // 깨진 파일: 직전 표(off) 그대로
     write_text(path, "{broken");
     CHECK(g.mode() == "off" || g.check(me, "alpha.echo", "").run);
@@ -1271,6 +1353,66 @@ static void stream_line_events() {
     CHECK(j["events"].size() == 1 && j["events"][0]["code"] == "own");
 }
 
+// 실시간 경로 할당 0(R2): 큐 push·pop·넘침·통계와 입력 단계의 읽기 스레드 한 바퀴·호스트 처리가 힙을 쓰지 않는다
+static void realtime_path_allocates_nothing() {
+    using Item = std::pair<int, std::chrono::steady_clock::time_point>;
+    for (Overflow policy : {Overflow::DropOldest, Overflow::Reject, Overflow::DropNewest}) {
+        BoundedQueue<Item> q(64, policy);
+        std::vector<Item> out;
+        out.reserve(64);
+        const uint64_t before = t_allocs;
+        for (int i = 0; i < 10000; ++i) {
+            q.push({i, std::chrono::steady_clock::now()});
+            if (i % 3 == 0) (void)q.try_pop();
+            if (i % 500 == 0) {
+                out.clear();
+                q.drain(out, 64);
+            }
+            (void)q.stats();
+        }
+        (void)q.pop_for(0ms);
+        CHECK(t_allocs - before == 0);
+    }
+
+    ThreadWatch watch(1000ms);
+    worker::StageOptions o;
+    o.queue = 16;
+    o.wait_ms = 1;
+    std::atomic<int> calls{0};
+    std::atomic<uint64_t> at_warm{0}, at_end{0};
+    std::atomic<bool> reached{false};
+    worker::Input<int> in("m.rt", o, watch,
+        [&](worker::Input<int>::Context& ctx) {
+            const int n = ++calls;
+            if (n == 20) at_warm.store(t_allocs);  // 스레드 시작·첫 바퀴의 할당은 뺀다
+            if (n == 2000) {
+                at_end.store(t_allocs);
+                reached.store(true);
+            }
+            ctx.push(n);
+            ctx.push(n);  // 넘침(DropOldest)도 지나게 한 번 더
+        },
+        [](int&) {});
+    CHECK(wait_until([&] {
+        in.process(worker::Stage::Clock::now() + 1ms);
+        return calls.load() > 2000;
+    }, 5000));
+    in.stop();
+    CHECK(reached.load() && at_end.load() - at_warm.load() == 0);  // 읽기 스레드 1980 바퀴에 할당 0
+    // 호스트 쪽은 wait_until(std::function)이 할당하므로 아래에서 따로 잰다
+
+    worker::Input<int> h("m.rh", o, watch, [](worker::Input<int>::Context& ctx) { ctx.push(1); std::this_thread::sleep_for(1ms); },
+                         [](int&) {});
+    std::this_thread::sleep_for(50ms);
+    const uint64_t b = t_allocs;
+    for (int i = 0; i < 200; ++i) {
+        h.process(worker::Stage::Clock::now() + 1ms);
+        std::this_thread::sleep_for(1ms);
+    }
+    CHECK(t_allocs - b == 0);  // 호스트 루프의 process(꺼내기·handle 부르기)도 할당 0
+    h.stop();
+}
+
 int main() {
     stream_line_events();
     input_check_runtime();
@@ -1279,6 +1421,8 @@ int main() {
     manager_link_tools();
     inputs_resolve_and_host();
     guard_table();
+    atomic_write_file();
+    backoff_grows_with_jitter();
     host_request_once();
     command_args_checked();
     host_guard_and_last_command();
@@ -1287,6 +1431,7 @@ int main() {
     queue_wake_fd();
     queue_partial_drain();
     queue_close();
+    realtime_path_allocates_nothing();
     queue_threads();
     watch_and_threads();
     publisher_fanout_and_slow();

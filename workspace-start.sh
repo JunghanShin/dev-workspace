@@ -14,7 +14,8 @@
 #      (process-manager가 기본 탑재로 띄움, managers/record)
 #   4. 종료 요청(SIGTERM, workspace-stop.sh) 시 게이트웨이 → Manager(워커 → 매니저 → record-manager 순서로 정리) 순서로 종료
 #
-# 자동 재실행은 없다. Manager가 죽으면 전체를 내리고 끝난다. 게이트웨이가 죽으면 기록만 하고 계속.
+# 게이트웨이·nginx·tegrastats 수집기가 죽으면 늘어나는 간격(2→30 s)으로 다시 띄운다. Manager가 죽으면 전체를 내리고
+# 끝난다(서비스가 다시 시작: 개발 Restart=on-failure, 제품 Restart=always).
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -155,10 +156,13 @@ grep -qE '^[[:space:]]*WORKSPACE_AUTH=on' "$DATA/config/workspace.env" 2>/dev/nu
 # 워커가 뜨기 전에 첫 줄이 생기도록 먼저 띄운다. 없거나 죽으면 sysmon이 직접 실행(일부 항목 없음)
 COLLECT=""
 rm -f "$DATA/run/tegrastats.line"
-if command -v tegrastats >/dev/null; then
+start_collect() {
   bash "$ROOT/install/bin/workspace-tegrastats-collect" "$DATA/run/tegrastats.line" 1000 &
   COLLECT=$!
   log "tegrastats collector started as root (pid $COLLECT)"
+}
+if command -v tegrastats >/dev/null; then
+  start_collect
 fi
 
 if ! bash "$ROOT/install/bin/workspace-network-apply" "$DATA/config/network.conf"; then
@@ -270,6 +274,26 @@ NG_DIR="$DATA/run/nginx"
 GW_SOCK="$DATA/run/gateway.sock"
 use_nginx=0
 REST=""
+start_rest() {
+  if (( use_nginx )); then
+    rm -f "$GW_SOCK"
+    env HOME="$OWNER_HOME" USER="$OWNER" LOGNAME="$OWNER" WORKSPACE_GATEWAY_SOCKET="$GW_SOCK" WORKSPACE_GATEWAY_TCP=0 \
+      setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups "$GW_BIN" &
+  else
+    env HOME="$OWNER_HOME" USER="$OWNER" LOGNAME="$OWNER" \
+      setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups "$GW_BIN" &
+  fi
+  REST=$!
+  log "gateway started (pid $REST)"
+}
+start_nginx() {
+  local i
+  for (( i = 0; i < 50; i++ )); do [[ -S "$GW_SOCK" ]] && break; alive "$REST" || break; sleep 0.1; done
+  setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups \
+    "$NGINX_BIN" -p "$NG_DIR" -c "$NG_DIR/nginx.conf" -g 'daemon off;' &
+  NGINX=$!
+  log "nginx started (pid $NGINX; settings tab changes to HTTPS/login re-render and reload it: gateway/nginx/apply.sh)"
+}
 if [[ ! -x "$GW_BIN" ]]; then
   log "gateway: $GW_BIN not found; no REST/UI (manager keeps running). Release it: dev/release-worker.sh gateway"
 else
@@ -288,47 +312,67 @@ else
   fi
   if (( use_nginx )); then
     log "gateway: behind nginx ($GW_BIN, $GW_SOCK)"
-    rm -f "$GW_SOCK"
-    env HOME="$OWNER_HOME" USER="$OWNER" LOGNAME="$OWNER" WORKSPACE_GATEWAY_SOCKET="$GW_SOCK" WORKSPACE_GATEWAY_TCP=0 \
-      setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups "$GW_BIN" &
   else
     log "gateway: $GW_BIN (TCP ${WORKSPACE_REST_BIND:-0.0.0.0}:${WORKSPACE_REST_PORT:-8080})"
-    env HOME="$OWNER_HOME" USER="$OWNER" LOGNAME="$OWNER" \
-      setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups "$GW_BIN" &
   fi
-  REST=$!
+  start_rest
 fi
-[[ -n "$REST" ]] && log "gateway started (pid $REST)"
-if (( use_nginx )); then
-  for (( i = 0; i < 50; i++ )); do [[ -S "$GW_SOCK" ]] && break; alive "$REST" || break; sleep 0.1; done
-  setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups \
-    "$NGINX_BIN" -p "$NG_DIR" -c "$NG_DIR/nginx.conf" -g 'daemon off;' &
-  NGINX=$!
-  log "nginx started (pid $NGINX; settings tab changes to HTTPS/login re-render and reload it: gateway/nginx/apply.sh)"
-fi
+(( use_nginx )) && start_nginx
 
+# 다시 띄우기(아키텍처 기준 C1·C4): 게이트웨이·nginx·tegrastats 수집기가 죽으면 늘어나는 간격(2 → 4 → … → 30 s)으로 다시.
+# 한 번 뜬 뒤 60 s 넘게 살았으면 간격을 처음부터. Manager 가 죽으면 전체를 내린다(워커 상태를 아는 곳이 없어진다 —
+# 서비스가 다시 시작한다: 개발 Restart=on-failure, 제품 Restart=always)
+declare -A RESTART_DELAY=() RESTART_DUE=() STARTED_AT=()
+STARTED_AT[rest]=$SECONDS; STARTED_AT[nginx]=$SECONDS; STARTED_AT[collect]=$SECONDS
+restart_later() {  # restart_later <이름> <무엇을 잃는지>
+  local name="$1" d="${RESTART_DELAY[$1]:-0}"
+  (( SECONDS - ${STARTED_AT[$1]:-0} >= 60 )) && d=0
+  d=$(( d == 0 ? 2 : (d * 2 > 30 ? 30 : d * 2) ))
+  RESTART_DELAY[$name]=$d
+  RESTART_DUE[$name]=$(( SECONDS + d ))
+  log "$name exited ($2); starting again in ${d}s"
+}
+TIMER=""
 code=0
 while (( ! STOPPING )); do
+  # 다시 띄울 것이 있으면 그 시각에 깨어날 타이머(wait -n 이 자식 하나가 끝날 때 돌아온다)
+  if (( ${#RESTART_DUE[@]} )) && ! alive "$TIMER"; then
+    next=""
+    for n in "${!RESTART_DUE[@]}"; do [[ -z "$next" || ${RESTART_DUE[$n]} -lt $next ]] && next=${RESTART_DUE[$n]}; done
+    sleep $(( next > SECONDS ? next - SECONDS : 0 )) &
+    TIMER=$!
+  fi
   wait -n 2>/dev/null
   (( STOPPING )) && break
   if ! alive "$MGR"; then
-    log "manager exited; stopping all (no automatic restart)"
+    log "manager exited; stopping all (the service starts again)"
     code=1
     break
   fi
   if [[ -n "$REST" ]] && ! alive "$REST"; then
-    log "rest exited; manager keeps running (start again with workspace-stop.sh / workspace-start.sh)"
     REST=""
+    restart_later rest "no REST/UI meanwhile; manager keeps running"
   fi
   if [[ -n "$NGINX" ]] && ! alive "$NGINX"; then
-    log "nginx exited; gateway keeps running on its socket only (start again with workspace-stop.sh / workspace-start.sh)"
     NGINX=""
+    restart_later nginx "gateway keeps running on its socket only meanwhile"
   fi
   if [[ -n "$COLLECT" ]] && ! alive "$COLLECT"; then
-    log "tegrastats collector exited; sysmon falls back to its own tegrastats (no EMC/HW engine values)"
     COLLECT=""
+    restart_later collect "sysmon falls back to its own tegrastats meanwhile"
   fi
+  for n in "${!RESTART_DUE[@]}"; do
+    (( SECONDS >= RESTART_DUE[$n] )) || continue
+    unset "RESTART_DUE[$n]"
+    STARTED_AT[$n]=$SECONDS
+    case "$n" in
+      rest) start_rest ;;
+      nginx) start_nginx ;;
+      collect) start_collect ;;
+    esac
+  done
 done
+alive "$TIMER" && kill "$TIMER" 2>/dev/null
 
 shutdown
 rm -f "$DATA/run/workspace-start.pid"

@@ -27,7 +27,7 @@ class Subscriber {
 public:
     struct Options {
         std::string thread_name = "sub";  // 모듈 안에서는 "<모듈>.sub"(15자 이하)
-        double retry_sec = 1.0;           // 끊긴 뒤 다시 붙는 간격
+        double retry_sec = 1.0;           // 끊긴 뒤 다시 붙는 처음 간격(두 배씩 ×5 까지, 지터 ±20 %, 붙으면 처음으로)
         size_t queue = 256;               // 받은 줄 큐(넘치면 오래된 것부터 버림: 최신이 중요)
         std::string socket;               // 비우면 상대 워커 id의 기본 스트림 소켓(default_stream_socket)
     };

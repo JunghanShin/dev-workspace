@@ -262,6 +262,36 @@ static void test_mission() {
     const Json q = Json::parse(read_line(fd, 5000), nullptr, false);
     close(fd);
     CHECK(q.value("ok", false) && q["data"]["sent"].get<int>() >= 8 && q["data"]["busy"] == 2);
+    // 3) 보낸 곳의 남은 시간(deadline_ms, 기준 B13): 보낸 뒤(slow 400 ms)든 큐에서든 그 안에 timeout 으로 답한다
+    auto send_by = [&](const std::string& cmd, const Json& deadline) {
+        const int c = connect_unix(sock);
+        Json a = {{"target", "w1"}, {"cmd", cmd}, {"args", Json::object()}};
+        if (!deadline.is_null()) a["deadline_ms"] = deadline;
+        send_line(c, Json{{"cmd", "mission.send"}, {"args", a}, {"from", "screen"}}.dump());
+        const Json r = Json::parse(read_line(c, 8000), nullptr, false);
+        close(c);
+        return r;
+    };
+    Json inflight, queued;
+    double t_inflight = 0, t_queued = 0;
+    const auto t1 = std::chrono::steady_clock::now();
+    std::thread a([&] {
+        inflight = send_by("slow.d", 120);
+        t_inflight = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+    });
+    std::this_thread::sleep_for(30ms);
+    std::thread b([&] {
+        queued = send_by("slow.e", 60);  // slow.d 가 끝날 때까지 큐에서 기다려야 한다
+        t_queued = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+    });
+    a.join();
+    b.join();
+    CHECK(inflight.contains("error") && inflight["error"].value("code", "") == "timeout" && t_inflight < 0.35);
+    CHECK(queued.contains("error") && queued["error"].value("code", "") == "timeout" && t_queued < 0.35);
+    std::this_thread::sleep_for(450ms);  // 대상의 늦은 답은 버려지고 줄이 풀린다
+    CHECK(send_by("slow.f", 2000).value("ok", false));
+    CHECK(send_by("slow.f", 0)["error"].value("code", "") == "bad_request");
+    CHECK(send_by("slow.f", "1")["error"].value("code", "") == "bad_request");
     kill(pid, SIGTERM);
     CHECK(wait_exit(pid, 15000) == 0);
     w.finish();

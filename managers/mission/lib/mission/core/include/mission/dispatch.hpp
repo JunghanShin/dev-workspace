@@ -34,6 +34,7 @@ struct Request {
     std::string target, role, cmd, origin;
     Json args = Json::object();
     int64_t enq_ns = 0;
+    int64_t deadline_ns = 0;  // 보낸 곳이 답을 기다리는 끝(단조 시각, 0 = 없음). 큐 상한은 min(enq + total, 이것)(기준 B13)
     int priority = 0;  // 클수록 먼저(priority.md). 규칙이 없으면 모두 같음
     std::string key() const { return target + "." + role; }
 };
@@ -101,7 +102,7 @@ public:
     std::optional<Request> done(const std::string& key, int64_t now_ns = -1);
     // 밀려나거나(preempted) 잡아 둔 동안 큐에서 빠진(held) 명령: (요청, 이유). 가져가면 비움
     std::vector<std::pair<Request, std::string>> refused();
-    // 큐에서 total_timeout을 넘긴 것(보내지 않고 timeout으로 답할 것)
+    // 큐에서 total_timeout(또는 보낸 곳의 deadline_ns 가 더 이르면 그것)을 넘긴 것(보내지 않고 timeout으로 답할 것)
     std::vector<Request> expire(int64_t now_ns);
     // 쓰지 않는 키(보낸 것도 기다리는 것도 없음)
     bool idle(const std::string& key) const;

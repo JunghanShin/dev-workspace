@@ -94,6 +94,7 @@ private:
     Access access_;
     std::map<std::string, worker::TimePoint> denied_at_;  // (보낸 곳, 명령) → 마지막 이벤트(10 s에 한 번)
     std::map<uint64_t, worker::Reply> replies_;       // Request id → 보낸 곳에 답할 것
+    std::map<uint64_t, int64_t> deadlines_;          // Request id → 보낸 곳이 기다리는 끝(보낸 뒤에도: 넘으면 먼저 timeout 으로 답함)
     std::vector<Json> pending_events_;
     uint64_t next_id_ = 0, seq_ = 0, ev_seq_ = 0;
     uint64_t sent_ = 0, busy_ = 0, timeouts_ = 0, unavailable_ = 0, forbidden_ = 0, fast_sent_ = 0;

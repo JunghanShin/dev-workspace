@@ -4,6 +4,9 @@
 #include <fstream>
 #include "mission/module.hpp"
 
+#include <algorithm>
+#include <cstdint>
+
 #include <poll.h>
 
 #include <chrono>
@@ -244,6 +247,7 @@ void Module::finish(uint64_t request_id, const Json& response) {
     if (it == replies_.end()) return;
     it->second(response);
     replies_.erase(it);
+    deadlines_.erase(request_id);
 }
 
 void Module::event(const std::string& severity, const std::string& code, const std::string& text, const Json& detail) {
@@ -265,6 +269,16 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
         !args["cmd"].is_string()) {
         reply(worker::error_reply("bad_request", "args must be {\"target\": \"<worker>\", \"cmd\": \"...\", \"args\": {...}}"));
         return true;
+    }
+    // deadline_ms: 보낸 곳(게이트웨이)이 답을 기다리는 남은 시간. 그보다 늦은 답은 받을 곳이 없다(기준 B13)
+    int64_t deadline_ms = 0;
+    if (args.contains("deadline_ms")) {
+        if (!args["deadline_ms"].is_number_integer() || args["deadline_ms"].get<int64_t>() < 1 ||
+            args["deadline_ms"].get<int64_t>() > 600000) {
+            reply(worker::error_reply("bad_request", "deadline_ms must be an integer 1..600000"));
+            return true;
+        }
+        deadline_ms = args["deadline_ms"].get<int64_t>();
     }
     Request r;
     r.target = args["target"].get<std::string>();
@@ -300,9 +314,11 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
     r.role = role_of(contract, r.cmd);
     r.id = ++next_id_;
     r.enq_ns = mono_ns();
+    if (deadline_ms > 0) r.deadline_ns = r.enq_ns + deadline_ms * 1000000;
     r.priority = s_.priority.priority_of(r.origin);
     if (fast_command(contract, r.cmd)) {  // 큐를 기다리지 않음(external-link.md 5장)
         replies_[r.id] = std::move(reply);
+        if (r.deadline_ns) deadlines_[r.id] = r.deadline_ns;
         send_fast(r);
         return true;
     }
@@ -342,11 +358,13 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
         return true;
     case Dispatcher::Admit::Queued:
         replies_[r.id] = std::move(reply);
+        if (r.deadline_ns) deadlines_[r.id] = r.deadline_ns;
         dirty_ = true;
         flush_refused();  // 밀려난 것이 있으면
         return true;
     case Dispatcher::Admit::Send:
         replies_[r.id] = std::move(reply);
+        if (r.deadline_ns) deadlines_[r.id] = r.deadline_ns;
         send_now(r);
         return true;
     }
@@ -355,12 +373,26 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
 
 void Module::on_timer(worker::TimePoint now) {
     drain();
+    const int64_t now_ns = mono_ns();  // 큐 꺼내기와 아래 끝 넘김이 같은 시각을 본다(큐에 남은 채 답하지 않게)
     if (disp_)
-        for (const auto& r : disp_->expire(mono_ns())) {
+        for (const auto& r : disp_->expire(now_ns)) {
             ++timeouts_;
             event("warning", "command_timeout", r.key() + ": " + r.cmd + " waited too long", {{"lane", r.key()}, {"cmd", r.cmd}});
             finish(r.id, worker::error_reply("timeout", r.key() + ": waited too long in queue"));
         }
+    // 보낸 뒤 보낸 곳의 끝을 넘긴 것: 먼저 timeout 으로 답한다(대상의 답은 오면 버림 — 그 줄은 답이 올 때까지 바쁨)
+    for (auto it = deadlines_.begin(); it != deadlines_.end();) {
+        const uint64_t rid = it->first;
+        if (now_ns <= it->second) {  // Dispatcher::expire 와 같은 비교(넘었으면 큐에서는 이미 빠졌다)
+            ++it;
+            continue;
+        }
+        it = deadlines_.erase(it);
+        if (!replies_.count(rid)) continue;
+        ++timeouts_;
+        event("warning", "command_timeout", "no answer within the sender's time", {{"request", rid}});
+        finish(rid, worker::error_reply("timeout", "no answer within the sender's time (deadline_ms)"));
+    }
     // 쓰지 않는 명령 스레드 닫기
     for (auto it = lanes_.begin(); it != lanes_.end();) {
         if (it->second.client_id == 0 && disp_->idle(it->first) &&
@@ -391,7 +423,16 @@ void Module::on_timer(worker::TimePoint now) {
     publish(now, false);
 }
 
-worker::TimePoint Module::next_wakeup(worker::TimePoint now) const { return now + std::chrono::milliseconds(100); }
+worker::TimePoint Module::next_wakeup(worker::TimePoint now) const {
+    auto wake = now + std::chrono::milliseconds(100);
+    if (!deadlines_.empty()) {  // 보낸 곳의 끝에 맞춰 깨어 timeout 을 늦지 않게(가장 이른 것)
+        int64_t first = INT64_MAX;
+        for (const auto& [rid, at] : deadlines_) first = std::min(first, at);
+        const auto left = std::chrono::nanoseconds(std::max<int64_t>(0, first - mono_ns()) + 1000000);
+        wake = std::min(wake, now + std::chrono::duration_cast<worker::Clock::duration>(left));
+    }
+    return wake;
+}
 
 void Module::publish(worker::TimePoint now, bool force) {
     if (!pub_ || !disp_) return;

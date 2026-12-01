@@ -64,7 +64,7 @@ void Subscriber::close() {
 // ---- Upstream ----
 
 Upstream::Upstream(std::string worker_id, Hub& hub, SourceOpener open, StreamTiming timing)
-    : id_(std::move(worker_id)), hub_(hub), open_(std::move(open)), timing_(timing) {
+    : id_(std::move(worker_id)), hub_(hub), open_(std::move(open)), timing_(timing), backoff_(timing.retry_s, timing.retry_s * 5) {
     beat_.store(mono_now());
 }
 
@@ -147,7 +147,7 @@ void Upstream::set_up(bool up) {
 
 void Upstream::sleep_retry() {
     std::unique_lock<std::mutex> lock(wait_mu_);
-    wait_cv_.wait_for(lock, std::chrono::duration<double>(timing_.retry_s), [&] { return stop_.load(); });
+    wait_cv_.wait_for(lock, std::chrono::duration<double>(backoff_.next()), [&] { return stop_.load(); });
 }
 
 void Upstream::pump(int fd) {
@@ -218,6 +218,7 @@ void Upstream::run() {
             continue;
         }
         GW_INFO("stream %s: connected %s", id_.c_str(), why.c_str());
+        backoff_.reset();
         pump(fd);
         ::close(fd);
         set_up(false);

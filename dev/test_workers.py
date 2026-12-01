@@ -81,6 +81,65 @@ class LibCopies(unittest.TestCase):
                     _, diff, err = filecmp.cmpfiles(orig, copy, sorted(a), shallow=False)
                     self.assertEqual(diff + err, [], "내용이 다른 파일")
 
+    def test_partial_copies_match_template(self):
+        # 게이트웨이·Manager 는 libworker 중 스레드·큐·잠금만 가져다 쓴다(부분 사본) — 가져온 파일은 원본과 같아야 한다
+        orig = os.path.join(TEMPLATE, "lib", "libworker")
+        for top in ("gateway", "manager"):
+            copy = os.path.join(ROOT, top, "lib", "libworker")
+            got = sorted(files(copy))
+            with self.subTest(copy=top):
+                self.assertTrue(got, "부분 사본이 비었다")
+                self.assertEqual([f for f in got if not os.path.exists(os.path.join(orig, f))], [], "원본에 없는 파일")
+                _, diff, err = filecmp.cmpfiles(orig, copy, got, shallow=False)
+                self.assertEqual(diff + err, [], "내용이 다른 파일")
+
+
+class RealtimePath(unittest.TestCase):
+    """실시간 경로 금지 목록(아키텍처 기준 R2) — 단계 큐는 실시간 스레드와 보통 스레드가 같이 쓴다.
+    할당·보통 잠금·조건 변수·로그가 들어오면 실패. 할당 0 은 libworker 단위 시험(realtime_path_allocates_nothing)이 잰다"""
+    FORBIDDEN = {
+        "std::mutex": "보통 잠금(우선순위 뒤집힘) — worker::Mutex",
+        "condition_variable": "조건 변수(std::mutex 를 쥐거나 안쪽에 보통 잠금) — eventfd 로 깨운다",
+        "std::deque": "push 마다 할당 — 미리 잡은 고리",
+        "std::list": "push 마다 할당",
+        "make_shared": "할당", "make_unique": "할당", "malloc(": "할당", " new ": "할당",
+        "printf": "로그", "std::cout": "로그", "std::cerr": "로그",
+    }
+
+    def test_stage_queue_has_no_forbidden_calls(self):
+        path = os.path.join(TEMPLATE, "lib", "libworker", "include", "worker", "queue.hpp")
+        code = "\n".join(line.split("//", 1)[0] for line in read(path).splitlines())  # 주석은 뺀다
+        found = [f"{k}: {why}" for k, why in self.FORBIDDEN.items() if k in code]
+        self.assertEqual(found, [], "queue.hpp 실시간 경로 금지 호출")
+
+    def test_shared_locks_are_priority_inheriting(self):
+        # 실시간 단계 스레드와 호스트 루프가 같이 쥐는 잠금 목록: 큐 잠금, 단계 오류 잠금
+        lw = os.path.join(TEMPLATE, "lib", "libworker", "include", "worker")
+        self.assertTrue("mutable Mutex mu_;" in read(os.path.join(lw, "queue.hpp")), "queue.hpp 잠금이 worker::Mutex 가 아니다")
+        stage = read(os.path.join(lw, "stage.hpp"))
+        self.assertTrue("mutable Mutex err_mu_;" in stage, "stage.hpp 오류 잠금이 worker::Mutex 가 아니다")
+        self.assertNotIn("std::mutex", "\n".join(l.split("//", 1)[0] for l in stage.splitlines()))
+
+
+class AtomicWrites(unittest.TestCase):
+    """파일을 바꿔 끼우는(rename) 곳은 fsync 도 한다(아키텍처 기준 A7·D4 — 전원이 끊기면 빈 파일이 남는다).
+    libworker·게이트웨이·Manager 는 worker::write_file_atomic 을 쓰고, 모듈 코어(① 유닛)는 같은 순서를 손으로 지킨다"""
+
+    def test_rename_sites_also_fsync(self):
+        bad = []
+        tops = [os.path.join(ROOT, t) for t in ("gateway", "manager", "monitor")] + workers(with_template=True) + list(PLATFORM_WORKERS)
+        seen = set()
+        for top in tops:
+            for path in sources(top):
+                rel = os.path.relpath(path, ROOT)
+                if rel in seen or "/third_party/" in rel or "/test/" in rel or "/lib/libworker/" in rel:
+                    continue
+                seen.add(rel)
+                code = "\n".join(line.split("//", 1)[0] for line in read(path).splitlines())  # 주석은 뺀다
+                if re.search(r"\brename\(", code) and not re.search(r"\b(f|fdata)sync\(", code) and "write_file_atomic" not in code:
+                    bad.append(rel)
+        self.assertEqual(bad, [], "rename 하는데 fsync 가 없는 파일")
+
 
 class Layout(unittest.TestCase):
     def test_worker_folders_follow_template(self):
@@ -497,6 +556,194 @@ class ProductDefaults(unittest.TestCase):
         self.assertEqual(bp.login_of({"login": True}), "on")
         self.assertEqual(bp.login_of({"login": None}), "on")
         self.assertEqual(bp.login_of({"login": False}), "off")
+
+
+class BuildOrphans(unittest.TestCase):
+    """게이트웨이가 갑자기 죽으면(SIGKILL) 그것이 띄운 제품 빌드와 그 자식(Nuitka·gcc 자리)이 스스로 끝난다(기준 B10)"""
+
+    CHILD = """
+import os, signal, subprocess, sys, time
+sys.path.insert(0, %r)
+import build_product as b
+signal.signal(signal.SIGTERM, b.on_term)
+b.watch_parent(os.environ["WORKSPACE_BUILD_PARENT"])
+g = subprocess.Popen(["sleep", "60"])
+print(os.getpid(), g.pid, flush=True)
+time.sleep(60)
+"""
+    PARENT = """
+import os, subprocess, sys, time
+env = dict(os.environ, WORKSPACE_BUILD_PARENT=str(os.getpid()))
+subprocess.Popen([sys.executable, "-c", sys.argv[1]], env=env, start_new_session=True)
+time.sleep(60)
+"""
+
+    @staticmethod
+    def alive(pid):
+        import subprocess
+        st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        return bool(st) and not st.startswith("Z")
+
+    def test_build_stops_when_the_gateway_dies(self):
+        import signal
+        import subprocess
+        import time
+        parent = subprocess.Popen([sys.executable, "-c", self.PARENT, self.CHILD % os.path.dirname(os.path.abspath(__file__))],
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: parent.poll() is None and parent.kill())
+        build, grandchild = map(int, parent.stdout.readline().split())
+        self.assertTrue(self.alive(build) and self.alive(grandchild))
+        time.sleep(1.2)  # 살아 있는 동안은 그대로
+        self.assertTrue(self.alive(build) and self.alive(grandchild))
+        parent.kill()  # 게이트웨이 SIGKILL
+        parent.wait()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and (self.alive(build) or self.alive(grandchild)):
+            time.sleep(0.1)
+        left = {pid: self.alive(pid) for pid in (build, grandchild)}
+        for pid, up in left.items():
+            if up:
+                os.kill(pid, signal.SIGKILL)  # 시험이 고아를 남기지 않게(판정은 위에서 잰 값으로)
+        self.assertFalse(left[build], "빌드가 고아로 남았다")
+        self.assertFalse(left[grandchild], "빌드의 자식(컴파일러 자리)이 고아로 남았다")
+
+
+def _root_runner():
+    """시작 셸은 root 가 돌린다: root 면 그대로, 아니면 암호 없는 sudo(CI 러너), 둘 다 아니면 None(건너뜀)"""
+    import shutil
+    import subprocess
+    if not sys.platform.startswith("linux") or not shutil.which("setpriv"):
+        return None
+    if os.geteuid() == 0:
+        return []
+    if shutil.which("sudo") and subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0:
+        return ["sudo", "-n", "-E"]
+    return None
+
+
+@unittest.skipIf(_root_runner() is None, "needs Linux, setpriv and root (or passwordless sudo)")
+class StartShellRestarts(unittest.TestCase):
+    """시작 셸(workspace-start.sh)이 죽은 게이트웨이를 늘어나는 간격(2 → 4 s …)으로 다시 띄운다(기준 C1·C4).
+    가짜 Manager·게이트웨이(WORKSPACE_MANAGER_BIN·WORKSPACE_GATEWAY_BIN)로, 워커 폴더 없는 임시 워크스페이스에서"""
+
+    FAKE_MANAGER = """#!/usr/bin/env python3
+import os, signal, socket, sys, time
+data = sys.argv[sys.argv.index("--data") + 1]
+s = socket.socket(socket.AF_UNIX)
+s.bind(os.path.join(data, "run", "manager.sock"))
+s.listen(4)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+while True:
+    time.sleep(1)
+"""
+    FAKE_GATEWAY = """#!/usr/bin/env python3
+import http.server, os, signal, sys
+data = os.environ["WORKSPACE_DATA"]
+with open(os.path.join(data, "run", "gw.starts"), "a") as f:
+    f.write("%d\\n" % os.getpid())
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"ok": true}')
+    def log_message(self, *a):
+        pass
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+http.server.HTTPServer(("127.0.0.1", int(os.environ["WORKSPACE_REST_PORT"])), H).serve_forever()
+"""
+
+    def setUp(self):
+        import pwd
+        import shutil
+        import socket
+        import tempfile
+        self.top = tempfile.mkdtemp(prefix="wsstart")
+        os.chmod(self.top, 0o755)
+        self.addCleanup(shutil.rmtree, self.top, True)
+        self.root = os.path.join(self.top, "ws")
+        os.makedirs(os.path.join(self.root, "install"))
+        shutil.copy(os.path.join(ROOT, "workspace-start.sh"), self.root)
+        for d in ("bin", "config"):
+            shutil.copytree(os.path.join(ROOT, "install", d), os.path.join(self.root, "install", d))
+        self.data = os.path.join(self.top, "data")
+        os.makedirs(os.path.join(self.data, "config"))
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        with open(os.path.join(self.data, "config", "workspace.env"), "w") as f:
+            f.write("WORKSPACE_REST_PORT=%d\n" % self.port)
+        self.bins = {}
+        for name, text in (("manager", self.FAKE_MANAGER), ("gateway", self.FAKE_GATEWAY)):
+            path = os.path.join(self.top, name)
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+            self.bins[name] = path
+        owner = os.environ.get("SUDO_USER") or pwd.getpwuid(os.getuid()).pw_name
+        if owner == "root":
+            owner = "nobody"
+        self.owner = owner
+
+    def starts(self):
+        try:
+            with open(os.path.join(self.data, "run", "gw.starts")) as f:
+                return [int(x) for x in f.read().split()]
+        except OSError:
+            return []
+
+    def health(self):
+        import urllib.request
+        try:
+            return urllib.request.urlopen("http://127.0.0.1:%d/health" % self.port, timeout=0.5).status == 200
+        except OSError:
+            return False
+
+    def wait(self, cond, timeout):
+        import time
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if cond():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def test_gateway_comes_back_with_growing_delay(self):
+        import signal
+        import subprocess
+        import time
+        env = dict(os.environ, WORKSPACE_DATA=self.data, WORKSPACE_OWNER=self.owner, WORKSPACE_NGINX="off",
+                   WORKSPACE_MANAGER_BIN=self.bins["manager"], WORKSPACE_GATEWAY_BIN=self.bins["gateway"], PATH=os.environ["PATH"])
+        sh = subprocess.Popen(_root_runner() + ["bash", os.path.join(self.root, "workspace-start.sh"), "--foreground"],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        def stop():
+            if sh.poll() is None:
+                subprocess.run(_root_runner() + ["kill", "-TERM", str(sh.pid)])
+                try:
+                    sh.wait(30)
+                except subprocess.TimeoutExpired:
+                    subprocess.run(_root_runner() + ["kill", "-KILL", str(sh.pid)])
+            for pid in self.starts():
+                subprocess.run(_root_runner() + ["kill", "-KILL", str(pid)], capture_output=True)
+        self.addCleanup(stop)
+        self.assertTrue(self.wait(lambda: self.health() and len(self.starts()) == 1, 20), "gateway did not start")
+        # 첫 죽음: 2 s 뒤 다시
+        t0 = time.monotonic()
+        subprocess.run(_root_runner() + ["kill", "-KILL", str(self.starts()[-1])])
+        self.assertTrue(self.wait(lambda: len(self.starts()) == 2 and self.health(), 6), "gateway not restarted")
+        first = time.monotonic() - t0
+        self.assertGreater(first, 1.5)
+        # 곧바로 또 죽음(60 s 안): 간격이 4 s 로
+        t1 = time.monotonic()
+        subprocess.run(_root_runner() + ["kill", "-KILL", str(self.starts()[-1])])
+        self.assertTrue(self.wait(lambda: len(self.starts()) == 3 and self.health(), 9), "gateway not restarted twice")
+        self.assertGreater(time.monotonic() - t1, 3.5, "delay did not grow")
+        stop()
+        out = sh.stdout.read()
+        sh.stdout.close()
+        self.assertIn("starting again in 2s", out)
+        self.assertIn("starting again in 4s", out)
+        self.assertEqual(sh.returncode, 0, out[-2000:])
+        alive = [p for p in self.starts() if subprocess.run(["kill", "-0", str(p)], capture_output=True).returncode == 0
+                 and subprocess.run(["ps", "-o", "stat=", "-p", str(p)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")]
+        self.assertEqual(alive, [], "a gateway outlived the start shell")
 
 
 @unittest.skipUnless(__import__("shutil").which("openssl"), "openssl")

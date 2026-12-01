@@ -44,10 +44,19 @@ std::set<std::string> changed_paths(const Json& old, const Json& now) {
     return out;
 }
 
-// type "process": {"nice": -20..19, "cpu": [번호...]}. 잘못된 값은 무시
-void process_options(const Json& t, std::optional<int>& nice, std::vector<int>& cpus) {
+// type "process": {"nice": -20..19, "cpu": [번호...], "rt_time_ms": 0..60000}. 잘못된 값은 무시.
+// rt_time_ms 기본 1000(실시간 스레드가 1 s 넘게 막히지 않고 돌면 그 워커만 끝난다 — 보드 전체를 잡지 않게), 0 = 끔
+constexpr long long kDefaultRtTimeMs = 1000;
+void process_options(const Json& t, std::optional<int>& nice, std::vector<int>& cpus, long long& rt_time_us, bool& rt_set) {
+    rt_time_us = kDefaultRtTimeMs * 1000;
+    rt_set = false;
     const Json p = jget(t, "process");
     if (!p.is_object()) return;
+    const Json rt = jget(p, "rt_time_ms");
+    if (rt.is_number_integer() && rt.get<long long>() >= 0 && rt.get<long long>() <= 60000) {
+        rt_time_us = rt.get<long long>() * 1000;
+        rt_set = true;
+    }
     const Json n = jget(p, "nice"), c = jget(p, "cpu");
     if (n.is_number_integer() && n.get<long long>() >= -20 && n.get<long long>() <= 19) nice = static_cast<int>(n.get<long long>());
     if (c.is_array() && !c.empty()) {
@@ -598,8 +607,20 @@ void Supervisor::change_config(Worker& w, const Json& config, const Json* saved,
     emit(w);
 }
 
-OpPlan Supervisor::set_config(const Json& id, const Json& config, bool save) {
+namespace {
+// 기대 판이 다르면 conflict(쓰기는 Manager 가 하나씩 처리하므로 여기서 본 판이 바꾸기 직전 판이다)
+void check_if_version(const Worker& w, const Json& if_version) {
+    if (if_version.is_null()) return;
+    if (!if_version.is_number_integer()) throw api_error("bad_request", "if_version must be an integer");
+    if (if_version.get<long long>() != w.config_version)
+        throw api_error("conflict", "config changed elsewhere (now version " + std::to_string(w.config_version) +
+                                        ", you read " + std::to_string(if_version.get<long long>()) + "); reload and try again");
+}
+}  // namespace
+
+OpPlan Supervisor::set_config(const Json& id, const Json& config, bool save, const Json& if_version) {
     Worker& w = valid(id);
+    check_if_version(w, if_version);
     if (!config.is_object()) throw api_error("bad_request", "config must be an object");
     check_schema(w.type, config);
     check_unique(w.id, config);
@@ -649,8 +670,9 @@ OpPlan Supervisor::use_preset(const Json& id, const Json& name) {
     return plan;
 }
 
-OpPlan Supervisor::save_preset(const Json& id, const Json& spec) {
+OpPlan Supervisor::save_preset(const Json& id, const Json& spec, const Json& if_version) {
     Worker& w = valid(id);
+    check_if_version(w, if_version);
     if (!spec.is_object()) throw api_error("bad_request", "body must be {\"name\": ..., \"label\": ...}");
     const Json name = jget(spec, "name");
     files_call([&] { check_name(name); return 0; });
@@ -1114,10 +1136,12 @@ void Supervisor::do_spawn(Worker& w, const Json& t) {
     if (cfg_.manager_api_workers.count(w.id) || cfg_.manager_clients.count(w.id))
         spec.env.push_back(mgr_sock + cfg_.paths.run_dir + "/manager-" + w.id + ".sock");
     spec.log_path = cfg_.paths.log_path(w.id);  // 파이프를 쓰지 않는다: 파이프가 차면 워커가 막힌다(9.4)
-    process_options(t, spec.nice, spec.cpus);
+    bool rt_set = false;
+    process_options(t, spec.nice, spec.cpus, spec.rt_time_us, rt_set);
     Json proc = Json::object();
     if (spec.nice) proc["nice"] = *spec.nice;
     if (!spec.cpus.empty()) proc["cpu"] = spec.cpus;
+    if (rt_set) proc["rt_time_ms"] = spec.rt_time_us / 1000;
     w.process = proc.empty() ? Json(nullptr) : proc;
     std::string err;
     const int pid = spawner_.spawn(spec, err);

@@ -5,6 +5,9 @@ After=network-online.target NetworkManager.service
 # 워크스페이스가 없거나 옮겨져 시작 셸을 못 찾으면 실패가 아니라 "건너뜀"으로 끝난다.
 # 부팅은 그대로 진행되고, 경로를 고친 뒤 install_workspace.sh를 다시 실행하면 된다
 ConditionPathExists=@WORKSPACE_ROOT@/workspace-start.sh
+# 다시 시작 상한(아래 Restart=on-failure): 5분에 5번
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 # 워커 스레드 실시간 우선순위·워커 nice 낮추기 허용(제공 도구, design.md 6.6.9). 일반 계정으로 낮춰도 이어짐
@@ -17,8 +20,11 @@ ExecStart=/bin/bash @WORKSPACE_ROOT@/workspace-start.sh --service
 # TimeoutStopSec 안에 끝나지 않으면 남은 프로세스 전체를 SIGKILL
 KillMode=mixed
 TimeoutStopSec=45
-# 자동 재실행 없음. 멈추면 @WORKSPACE_ROOT@/workspace-start.sh로 다시 시작
-Restart=no
+# 오류로 끝나면(Manager 가 죽어 시작 셸이 1 로 끝남) 5 s 뒤 다시. 5분에 5번 넘게 죽으면 멈춘다(개발 보드에서 끝없이 돌지 않게).
+# 게이트웨이·nginx·수집기는 시작 셸이 늘어나는 간격으로 다시 띄운다. workspace-stop.sh 로 멈추면 다시 띄우지 않는다
+Restart=on-failure
+RestartSec=5
+
 
 [Install]
 WantedBy=multi-user.target

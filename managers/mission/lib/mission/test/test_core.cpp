@@ -70,6 +70,25 @@ static void test_queue() {
     CHECK(ex.size() == 1 && ex[0].id == 2);
     ex = t.expire(200 * MS);
     CHECK(ex.size() == 1 && ex[0].id == 3);
+    // 보낸 곳의 끝(deadline_ns)이 total 보다 이르면 그것으로. 맨 앞이 아니어도 꺼낸다
+    mission::Dispatcher dl(4, 1000 * MS);
+    dl.submit(req(1, "a", "r", 0));          // 보냄
+    auto late = req(2, "a", "r", 0);
+    dl.submit(late);                          // 끝 없음 → 1000 ms
+    auto soon = req(3, "a", "r", 0);
+    soon.deadline_ns = 50 * MS;
+    dl.submit(soon);
+    ex = dl.expire(40 * MS);
+    CHECK(ex.empty());
+    ex = dl.expire(60 * MS);
+    CHECK(ex.size() == 1 && ex[0].id == 3);
+    auto far = req(4, "a", "r", 100 * MS);
+    far.deadline_ns = 5000 * MS;              // total 이 더 이르면 total
+    dl.submit(far);
+    ex = dl.expire(1001 * MS);
+    CHECK(ex.size() == 1 && ex[0].id == 2);
+    ex = dl.expire(1101 * MS);
+    CHECK(ex.size() == 1 && ex[0].id == 4);
     // 대기 0: 보낸 것이 있으면 바로 busy
     mission::Dispatcher z(0, 100 * MS);
     CHECK(z.submit(req(1, "a", "r", 0)) == A::Send);

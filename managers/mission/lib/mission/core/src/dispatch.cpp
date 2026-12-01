@@ -286,9 +286,15 @@ std::vector<Request> Dispatcher::expire(int64_t now_ns) {
     last_now_ = now_ns;
     std::vector<Request> out;
     for (auto& [k, l] : lanes_)
-        while (!l.queue.empty() && now_ns - l.queue.front().enq_ns > total_) {
-            out.push_back(l.queue.front());
-            l.queue.pop_front();
+        for (auto it = l.queue.begin(); it != l.queue.end();) {  // 기다릴 끝이 요청마다 달라 맨 앞만 보지 않는다
+            int64_t limit = it->enq_ns + total_;
+            if (it->deadline_ns > 0 && it->deadline_ns < limit) limit = it->deadline_ns;
+            if (now_ns > limit) {
+                out.push_back(*it);
+                it = l.queue.erase(it);
+            } else {
+                ++it;
+            }
         }
     return out;
 }

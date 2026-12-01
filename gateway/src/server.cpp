@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 
@@ -822,7 +823,7 @@ Reply Gateway::forward(const RequestView& rq, const std::function<Body()>& body,
             ctx.cmd = rt.op;
             // 쓰기(시작·정지·설정·프리셋·자동 시작·연결 선언)는 개발 모드에서만(docs/command-path.md 3장)
             if (m != "GET" && mode().mode != "development") return development_required();
-            return manager_op(rt, body);
+            return manager_op(rt, body, rq.header("If-Match"));
         case RouteKind::MethodNotAllowed:
             return json_error(405, "method_not_allowed", m + " not allowed on " + path);
         case RouteKind::None:
@@ -838,7 +839,7 @@ Reply Gateway::manager_reply(const Json& resp, int ok_status) {
     return json_reply(error_status(get_or(err, "code", null_json)), Json{{"error", err}});
 }
 
-Reply Gateway::manager_op(const Route& r, const std::function<Body()>& body) {
+Reply Gateway::manager_op(const Route& r, const std::function<Body()>& body, const std::string& if_match) {
     Json req = Json::object();
     if (r.save_false) req["save"] = false;
     req["op"] = r.op;
@@ -848,6 +849,15 @@ Reply Gateway::manager_op(const Route& r, const std::function<Body()>& body) {
         Body b = body();
         if (!b.ok) return json_error(400, "bad_request", "invalid JSON body: " + b.error);
         req[r.body_key] = b.value;
+    }
+    // 설정을 쓰는 곳은 화면이 읽은 판을 If-Match 로 실어 올 수 있다 — 그새 다른 곳이 바꿨으면 Manager 가 409(기준 D2)
+    if (r.op == "set_config" || r.op == "save_preset") {
+        long long want = 0;
+        switch (parse_if_match(if_match, want)) {
+            case IfMatch::None: break;
+            case IfMatch::Version: req["if_version"] = want; break;
+            case IfMatch::Bad: return json_error(400, "bad_request", "If-Match must be the config_version number");
+        }
     }
     // 화면이 1초마다 묻는 상태는 캐시가 새로우면 거기서(같은 답 모양). 아니면 지금처럼 Manager에 직접
     if (cfg_.cache) {
@@ -1137,7 +1147,10 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
             }
             Json mreq = Json::object();
             mreq["cmd"] = "mission.send";
-            mreq["args"] = Json{{"target", id}, {"cmd", b.value["cmd"]}, {"args", py_truthy(args) ? args : Json::object()}};
+            // 남은 시간을 실어 보낸다: mission 은 이보다 늦게 답하지 않는다(설정에서 상한을 낮춰도, 기준 B13). 답이 돌아올 몫 200 ms 를 남김
+            const long long deadline_ms = std::max(100LL, static_cast<long long>(command_timeout_.load() * 1000) - 200);
+            mreq["args"] = Json{{"target", id}, {"cmd", b.value["cmd"]}, {"args", py_truthy(args) ? args : Json::object()},
+                                {"deadline_ms", deadline_ms}};
             mreq["from"] = ctx.from;
             if (rid.is_string()) mreq["request_id"] = rid;  // 입구가 한 번만 넘기게(입구 libworker 가 기억)
             const std::string mpath = socket_path(mresp, "command_socket", cfg_.data_dir, "cmd", entry);

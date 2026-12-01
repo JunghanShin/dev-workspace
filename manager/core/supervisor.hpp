@@ -132,9 +132,10 @@ public:
     Json get_io(const Json& id);
 
     // ---- 쓰기(ApiError, 둘로 나눔) ----
-    OpPlan set_config(const Json& id, const Json& config, bool save);
+    // if_version: 요청한 쪽이 읽은 config_version(null 이면 보지 않음). 다르면 conflict — 두 화면이 서로 덮지 않게(기준 D2)
+    OpPlan set_config(const Json& id, const Json& config, bool save, const Json& if_version = nullptr);
     OpPlan use_preset(const Json& id, const Json& name);
-    OpPlan save_preset(const Json& id, const Json& spec);
+    OpPlan save_preset(const Json& id, const Json& spec, const Json& if_version = nullptr);
     OpPlan rename_preset(const Json& id, const Json& name, const Json& spec);
     OpPlan delete_preset(const Json& id, const Json& name);
     OpPlan set_autostart(const Json& id, const Json& value);

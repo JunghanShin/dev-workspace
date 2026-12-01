@@ -1,6 +1,6 @@
 {
   "name": "mission",
-  "version": "1.3",
+  "version": "1.4",
   "description": "명령 입구(managers/mission/design.md 2·4장). 이 역할을 내보내는 워커가 있으면 게이트웨이가 읽기가 아닌 워커 명령을 이리로 보낸다",
   "topics": {
     "mission": {
@@ -27,7 +27,8 @@
     "mission.send": {"description": "대상 워커에 명령을 넘김. 답은 대상 워커의 응답 그대로(mission 자신의 오류: busy·timeout·unavailable·forbidden). 개발 모드에서 명령 조건이 안 맞으면 보내고 응답 겉에 advisory {code, message, condition}(docs/modes.md). 읽기·lease.renew는 큐를 기다리지 않음(external-link.md)",
                      "operate": true,
                      "args": {"type": "object", "required": ["target", "cmd"],
-                              "properties": {"target": {"type": "string"}, "cmd": {"type": "string"}, "args": {"type": "object"}}},
+                              "properties": {"target": {"type": "string"}, "cmd": {"type": "string"}, "args": {"type": "object"},
+                                             "deadline_ms": {"type": "integer", "minimum": 1, "maximum": 600000, "unit": "ms", "description": "보낸 곳이 답을 기다리는 남은 시간(게이트웨이가 붙임). 큐 대기·보낸 뒤 대기 모두 이 안에 답하고 넘으면 timeout(1.4)"}}},
                      "reply": {"type": "object", "additionalProperties": true},
                      "errors": ["bad_request", "busy", "timeout", "unavailable", "forbidden"]},
     "mission.get_queues": {"description": "지금 대기 큐", "read": true, "args": {"type": "object"},

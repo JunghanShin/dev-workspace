@@ -1,6 +1,10 @@
 // 시계·파일·Unix 소켓 도우미(바깥과 닿는 곳). 모든 기다림에 시간 상한.
 #pragma once
 
+#include <mutex>
+
+#include "breaker.hpp"
+
 #include <functional>
 #include <optional>
 #include <stdexcept>
@@ -49,13 +53,18 @@ class ManagerClient {
 public:
     ManagerClient(std::string path, double connect_s, double response_s, size_t max_bytes = 65536)
         : path_(std::move(path)), connect_s_(connect_s), response_s_(response_s), max_(max_bytes) {}
-    Json call(const Json& request) const;  // 실패하면 ManagerUnavailable
+    // 실패하면 ManagerUnavailable. 연달아 응답 시간 초과면 잠깐 바로 거절한다(차단기, core/breaker.hpp)
+    Json call(const Json& request) const;
     const std::string& path() const { return path_; }
+    bool breaker_open() const;
 
 private:
+    Json call_once(const Json& request, bool& timed_out) const;
     std::string path_;
     double connect_s_, response_s_;
     size_t max_;
+    mutable std::mutex breaker_mu_;
+    mutable Breaker breaker_;
 };
 
 // 워커 명령 소켓(design.md 9.6): JSON 한 줄 보내고 한 줄 받기

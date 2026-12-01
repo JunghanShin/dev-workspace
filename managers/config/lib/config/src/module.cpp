@@ -16,6 +16,7 @@
 
 #include "worker/client.hpp"
 #include "worker/config.hpp"
+#include "worker/fs.hpp"
 
 namespace config {
 
@@ -211,17 +212,9 @@ Module::Done Module::work(const Job& j) {
         snap["id"] = id;
         snap["label"] = label;
         snap["t"] = unix_s();
-        const std::string tmp = dir + "/." + id + ".tmp";
-        {
-            std::ofstream f(tmp);
-            f << snap.dump(1);
-            if (!f) {
-                d.result = worker::error_reply("internal", "cannot write snapshot (disk full?)");
-                return d;
-            }
-        }
-        if (std::rename(tmp.c_str(), (dir + "/" + id + ".json").c_str()) != 0) {
-            d.result = worker::error_reply("internal", "cannot write snapshot");
+        std::string werr;  // 전원이 끊겨도 빈 스냅숏이 남지 않게(fsync 까지)
+        if (!worker::write_file_atomic(dir + "/" + id + ".json", snap.dump(1), 0600, &werr)) {
+            d.result = worker::error_reply("internal", "cannot write snapshot: " + werr);
             return d;
         }
         std::vector<SnapshotInfo> infos;

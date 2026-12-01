@@ -16,6 +16,8 @@
 // 이 순서로만 겹쳐 잡는다.
 #pragma once
 
+#include "worker/backoff.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -69,7 +71,7 @@ private:
 using SourceOpener = std::function<int(const std::string& worker_id, std::string& why)>;
 
 struct StreamTiming {
-    double retry_s = 1.0;        // 다시 붙는 간격
+    double retry_s = 1.0;        // 다시 붙는 처음 간격(두 배씩 ×5 까지, 지터 ±20 %, 붙으면 처음으로 — 기준 B12)
     double idle_close_s = 5.0;   // 화면이 모두 떠난 뒤 위쪽 연결을 닫기까지
     size_t max_line = 4u << 20;  // 워커 메시지 한 줄 상한
 };
@@ -123,6 +125,7 @@ private:
     std::atomic<double> beat_{0};
     std::mutex wait_mu_;
     std::condition_variable wait_cv_;  // 다시 붙기 전 대기(stop이 깨움)
+    worker::Backoff backoff_;          // run 스레드만 쓴다
     std::thread thread_;
 };
 

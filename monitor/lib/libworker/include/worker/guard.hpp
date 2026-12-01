@@ -44,7 +44,10 @@ private:
     void reload();
 
     std::string id_, path_;
+    // 표가 바뀌었는지: 바뀐 시각만 보면 시각 틱(수 ms) 안에 두 번 바꾼 것을 놓친다 — 새 파일(rename)이면 inode 가 다르다
     long long mtime_ns_ = -1;
+    unsigned long long ino_ = 0;
+    long long size_ = -1;
     bool loaded_ = false;
     std::string guard_ = "enforce";
     std::map<std::string, Peer> peers_;

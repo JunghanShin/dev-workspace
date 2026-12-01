@@ -43,6 +43,7 @@
 | `when` | 조건 하나: `health`(워커 건강, status 주제), `metric`(heartbeat 지표 `above`·`below`), `event`(이벤트 code·워커 글롭), `system`(시스템 건강 `is`) |
 | `for_s` | 조건이 이만큼 이어져야 올림(기본 0). 건강·지표·시스템 조건만 |
 | `hold_s` | 이벤트 조건: 이벤트를 받으면 올리고 이만큼 지나면 내림(기본 10) |
+| `max_actions`·`window_s` | 오르내림 상한(아키텍처 기준 C12): 같은 이상이 `window_s`(기본 600) 안에 `max_actions`(기본 3)번 대응을 보냈으면 그다음 올림부터 대응을 보내지 않고 이벤트 `fault_action_suppressed`(warning), 이상 칸 `suppressed: true`. 창이 지나도 그대로 — 사람이 `fault.ack` 해야 셈을 처음부터 다시. `max_actions: 0` 이면 상한 없음. 개발 모드(잡아 둠)는 세지 않는다 |
 | `severity` | `warning` · `error` · `critical` |
 | `text` | 사람이 읽는 말(없으면 규칙 id) |
 | `do` | 올릴 때 한 번 할 대응 목록. 각각 `{"target", "cmd", "args"}` → mission-manager에 `mission.send`(워커에 직접 보내지 않음) |
@@ -80,8 +81,8 @@
 
 | 무엇 | 내용 |
 |---|---|
-| 주제 `fault` | `{"active": {"<이상>": {"rule", "worker", "severity", "text", "since_ns", "acked", "stage", "actions": [...]}}, "counts": {"warning", "error", "critical"}, "worst": "none\|warning\|error\|critical", "held_actions": [...]}`, 바뀌면 바로, 그대로면 1 s. 역할 정의 `fault` 1.2 |
-| 이벤트 | `fault_raised`, `fault_escalated`, `fault_cleared`, `fault_action_failed`, `fault_action_held`(개발 모드) |
+| 주제 `fault` | `{"active": {"<이상>": {"rule", "worker", "severity", "text", "since_ns", "acked", "stage", "actions": [...], "suppressed"}}, "counts": {"warning", "error", "critical"}, "worst": "none\|warning\|error\|critical", "held_actions": [...]}`, 바뀌면 바로, 그대로면 1 s. 역할 정의 `fault` 1.3 |
+| 이벤트 | `fault_raised`, `fault_escalated`, `fault_cleared`, `fault_action_failed`, `fault_action_held`(개발 모드), `fault_action_suppressed`(오르내림 상한) |
 | 명령 | `fault.list`(읽기), `fault.ack {"id"}`(운용 조작), `fault.run_action {"id", "stage"?}`(개발 모드만, 3.1) |
 | 지표 | `fault_active`, `fault_worst`(0 none … 3 critical), `fault_raised`, `fault_escalated`, `fault_actions`, `fault_action_failed`, `fault_held_actions` |
 | 입력 | `system`(status, 하나), `streams`(`many`, 이벤트), `mission`(명령 보낼 곳, 하나), process-manager 구독 |
@@ -105,7 +106,7 @@
 
 | 무엇 | 어떻게 |
 |---|---|
-| 코어 | 단위 시험: 조건 종류별 올림·내림, `for_s`·`hold_s`(가짜 시계), 워커 글롭으로 여럿, 대응 한 번만, 개발 모드에서 대응 잡아 둠·`run_held`로 꺼냄·내리면 지움, 규칙 검사 |
+| 코어 | 단위 시험: 조건 종류별 올림·내림, `for_s`·`hold_s`(가짜 시계), 워커 글롭으로 여럿, 대응 한 번만, 오르내림 상한(넘으면 멈춤·ack 로 다시·개발 모드는 안 셈), 개발 모드에서 대응 잡아 둠·`run_held`로 꺼냄·내리면 지움, 규칙 검사 |
 | 통합 | 가짜 status 주제·가짜 mission 명령 소켓 → 건강 fault 3 s → 이상 올림·`mission.send` 한 번, 풀리면 내림, 운용에서 `fault.run_action` → `forbidden`. 개발(가짜 process-manager `access_mode: development`): 이상·단계 그대로, 보냄 없음, `held_actions` 둘·이벤트 `fault_action_held` 둘 → `run_action`으로 하나 보냄·목록에서 빠짐, 없는 것 `bad_request`, 풀리면 남은 것 지움 |
 | process-manager | 역할 `mission`을 쓰는 매니저가 mission의 `peers.json`에 `mission.send`로 들어감 |
 | 동시성 | TSan |
