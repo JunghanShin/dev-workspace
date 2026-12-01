@@ -149,9 +149,9 @@ class SizeRatchet(unittest.TestCase):
     줄면 장부를 낮춘다(50줄 넘게 줄었는데 장부가 그대로면 실패 — 줄기만)"""
     LIMIT = 800
     OVER = {
-        "gateway/src/server.cpp": 1375,
+        "gateway/src/server.cpp": 1348,
         "manager/core/supervisor.cpp": 1286,
-        "ui/web/kit.js": 1015,
+        "ui/web/kit.js": 947,
         "manager/src/app.cpp": 960,
         "workers/_template/lib/libworker/src/host.cpp": 955,
     }
@@ -355,11 +355,12 @@ class Traceability(unittest.TestCase):
     def test_listed_tests_exist(self):
         import subprocess
         code = ""
-        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.py", "*.cpp"], capture_output=True, text=True).stdout.split():
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.py", "*.cpp", "*.json"],
+                                  capture_output=True, text=True).stdout.split():  # 규칙 id 는 프리셋 JSON 에
             if "third_party/" not in rel and os.path.exists(os.path.join(ROOT, rel)):
                 code += read(os.path.join(ROOT, rel)) + "\n"
         missing = []
-        for doc in ("requirements-tests.md", "security-checklist.md"):
+        for doc in ("requirements-tests.md", "security-checklist.md", "device-safety.md"):
             text = read(os.path.join(ROOT, "docs", doc))
             for name in sorted(set(re.findall(r"`((?:test_|[a-z]+_)[A-Za-z0-9_]+|[A-Z][A-Za-z]+(?:Signing|Watchdog))`", text))):
                 if name in ("redact_query",):
@@ -382,7 +383,7 @@ class I18n(unittest.TestCase):
     def screens(self):
         """(코드 파일, 그 파일이 쓰는 팩들)"""
         shell = os.path.join(ROOT, "ui", "web", "lang", "ko.json")
-        out = [(os.path.join(ROOT, "ui", "web", f), [shell]) for f in ("kit.js", "shell.js", "system.js", "streams.js")]
+        out = [(os.path.join(ROOT, "ui", "web", f), [shell]) for f in ("kit.js", "shell.js", "system.js", "streams.js", "config_check.js", "i18n.js")]
         for d in sorted(glob.glob(os.path.join(ROOT, "ui", "web", "panels", "*"))) + sorted(glob.glob(os.path.join(ROOT, "workers", "*", "workspace", "panel"))):
             pack = os.path.join(d, "lang", "ko.json")
             for f in sorted(glob.glob(os.path.join(d, "*.js")) + glob.glob(os.path.join(d, "tabs", "*.js"))):
@@ -502,12 +503,17 @@ class I18n(unittest.TestCase):
                 ids += self.def_ids(decl.get("config_schema", {}))
             for m in glob.glob(os.path.join(w, "lib", "*", "schema.json")) + glob.glob(os.path.join(w, "lib", "*", "stream-schema.json")):
                 ids += self.def_ids(load_json(m))
+            for d in glob.glob(os.path.join(w, "io", "*.json")):  # 계약의 위험 명령 확인 글(confirm.*)도 워커 팩
+                ids += [c["confirm"] for c in load_json(d).get("commands", {}).values() if isinstance(c.get("confirm"), str)]
+            for pr in glob.glob(os.path.join(w, "workspace", "presets", "*.json")):  # 프리셋 이름(preset.*)도 워커 팩
+                lab = load_json(pr).get("label", "")
+                ids += [lab] if isinstance(lab, str) and lab else []
             pack_path = os.path.join(w, "workspace", "lang", "ko.json")
             pack = load_json(pack_path) if os.path.exists(pack_path) else {}
             with self.subTest(worker=os.path.basename(w)):
                 self.assertEqual([i for i in ids if self.HANGUL.search(i)], [], "정의에 한글 글 — 아이디로")
                 # 아이디 모양(cfg.…)만 팩에서 찾는다. 언어와 상관없는 이름(HTTPS·RTSP TCP·fps)은 글자 그대로 둔다
-                self.assertEqual(sorted({i for i in ids if i.startswith("cfg.")} - set(pack)), [], "정의의 아이디가 워커 팩에 없다")
+                self.assertEqual(sorted({i for i in ids if i.startswith(("cfg.", "preset.", "confirm."))} - set(pack)), [], "정의의 아이디가 워커 팩에 없다")
                 self.assertEqual(sorted(set(pack) - set(ids)), [], "워커 팩에 쓰지 않는 키")
         sets = self.def_ids(load_json(os.path.join(ROOT, "install", "config", "workspace-settings.json")))
         self.assertEqual([i for i in sets if self.HANGUL.search(i)], [], "설정 탭 정의에 한글 글")
