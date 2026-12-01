@@ -274,8 +274,11 @@ static void publisher_fanout_and_slow() {
 
     // b는 읽지 않는다 → 소켓 버퍼 + backlog를 넘기면 끊긴다. a는 계속 받는다
     const std::string big(1000, 'x');
+    auto worst = std::chrono::steady_clock::duration::zero();  // 생산자 지연(기준 B7): 느린 구독자가 publish 를 묶지 않는다
     for (int i = 0; i < 2000; ++i) {
+        const auto t0 = std::chrono::steady_clock::now();
         pub.publish("{\"pad\":\"" + big + "\"}");
+        worst = std::max(worst, std::chrono::steady_clock::now() - t0);
         if (i % 50 == 0) {
             // a는 따라 읽는다
             while (readable(a, 0)) {
@@ -285,6 +288,7 @@ static void publisher_fanout_and_slow() {
             std::this_thread::sleep_for(1ms);
         }
     }
+    CHECK(worst < 20ms);  // 값 표(docs/state-locks.md): publish 한 번 20 ms 안(보통 수 µs, TSan 여유)
     CHECK(wait_until([&] { return pub.dropped_subscribers() == 1; }, 2000));
     CHECK(wait_until([&] { return pub.subscribers() == 1; }, 1000));
 

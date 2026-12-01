@@ -46,6 +46,12 @@ if(NOT TARGET worker)
     target_link_libraries(worker PUBLIC Threads::Threads)
 endif()
 
+# JSON 헤더만(libworker 를 모르는 ① 코어용, 기준 A3): 코어는 이 대상을 링크한다 — libworker 폴더 경로를 직접 열지 않는다
+if(NOT TARGET worker_json)
+    add_library(worker_json INTERFACE)
+    target_include_directories(worker_json SYSTEM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+endif()
+
 # worker_io(<실행 파일 대상> <워커 폴더>): 워커 폴더의 입출력 정의를 실행 파일에 넣는다(`<워커> --io`, include/worker/io.hpp).
 # 담는 파일: io.json, io/*.json, io/uses/*.json, lib/*/io/*.json(include 조각, libworker의 공통 정의 io/common.json).
 # 파일이 바뀌면 cmake가 다시 돌아 생성 파일을 새로 쓴다

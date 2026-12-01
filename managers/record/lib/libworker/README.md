@@ -5,7 +5,7 @@
 | 헤더 | 내용 |
 |---|---|
 | `worker/workspace.hpp` | **워크스페이스 연동(③층)이 닿는 유일한 곳**: Manager heartbeat(`Notifier`), 소켓 기본 경로(`default_command_socket`/`default_stream_socket`), `workspace_data_dir`, `WORKSPACE_WORKER_ID`. 빌드 옵션 `WORKER_WORKSPACE`(기본 ON: `src/workspace/workspace.cpp`, OFF: `src/standalone.cpp` — heartbeat 없음, 소켓은 `$XDG_RUNTIME_DIR`·`/tmp`) |
-| `worker/host.hpp` | **호스트와 모듈**(모듈은 `host()`로 붙은 호스트를 앎, `thread_stall_default`)(design.md 6.6.3): `Host`가 실행 인자·설정(모듈 칸 나눠 주기)·워치독·스레드 감시·heartbeat·명령 소켓(배달, `get_status` 모으기)·종료를 맡고, `Module`(이름, `configure`, `reconfigure`(바로 적용, SIGHUP → `reload_file`), `start`, `add_pollfds`/`on_poll`/`on_timer`/`next_wakeup`, `handle`, `status`, `metrics`, `failed`, `stop`)을 붙인다. `Metrics`(지표 접두어), `alias`(예전 명령 이름), `legacy_keys`(예전 설정), `call_module`(모듈 시험), `libworker_version()`(READY의 `libworker=`, 버전은 CMakeLists `project(... VERSION)`. 지금 0.9.1). **기본 안전망**(항상 켜짐, design.md 6.6.9 ②): 모든 진입점 예외 잡기(명령은 오류 응답, `on_timer`·`on_poll` 연달아 3번이면 exit 4, `worker::Fatal`은 바로), 루프 시간 지표 `host_loop_ms`, 멈춘 스레드가 이어지면 워치독보다 먼저 `safe_state()` 뒤 exit 4, `get_status`의 `runtime`. 호스트 키 `stages`, `loop_budget_ms` |
+| `worker/host.hpp` | **호스트와 모듈**(모듈은 `host()`로 붙은 호스트를 앎, `thread_stall_default`)(design.md 6.6.3): `Host`가 실행 인자·설정(모듈 칸 나눠 주기)·워치독·스레드 감시·heartbeat·명령 소켓(배달, `get_status` 모으기)·종료를 맡고, `Module`(이름, `configure`, `reconfigure`(바로 적용, SIGHUP → `reload_file`), `start`, `add_pollfds`/`on_poll`/`on_timer`/`next_wakeup`, `handle`, `status`, `metrics`, `failed`, `stop`)을 붙인다. `Metrics`(지표 접두어), `alias`(예전 명령 이름), `legacy_keys`(예전 설정), `call_module`(모듈 시험), `libworker_version()`(READY의 `libworker=`, 버전은 CMakeLists `project(... VERSION)`). **기본 안전망**(항상 켜짐, design.md 6.6.9 ②): 모든 진입점 예외 잡기(명령은 오류 응답, `on_timer`·`on_poll` 연달아 3번이면 exit 4, `worker::Fatal`은 바로), 루프 시간 지표 `host_loop_ms`, 멈춘 스레드가 이어지면 워치독보다 먼저 `safe_state()` 뒤 exit 4, `get_status`의 `runtime`. 호스트 키 `stages`, `loop_budget_ms` |
 | `worker/config.hpp` | 설정 파일 읽기(`{"id", "config_version", "config"}`, id 없으면 `WORKSPACE_WORKER_ID` → 파일 이름), 키·타입 검사, 명령 소켓 기본 경로 |
 | `worker/command_server.hpp` | 명령 소켓 서버(9.6). 논블로킹, 단일 스레드 이벤트 루프용 |
 | `worker/client.hpp` | 소켓 클라이언트: `send_command`(명령 소켓, CLI·시험용), `send_request`(JSON 한 줄 요청·응답), `manager_call`(워커 선언 `"manager_api": true`인 워커만: Manager API, 환경 변수 `WORKSPACE_MANAGER_SOCKET`. 아니면 `no_manager_api`, design.md 6.5) |
@@ -60,12 +60,12 @@ cmd_->start();
 // on_poll:     while (auto u = sub_->next()) { if (!u->down) last_ = u->topics; }
 //              while (auto r = cmd_->next()) { /* r->id로 대기 중 요청을 찾아 reply(r->response) */ }
 // 보내기:      uint64_t id = cmd_->send("source.set_rate", {{"hz", 20}});   // 0이면 큐가 참
-//              cmd_->send(cmd, args, {{"origin", "screen"}});   // 봉투에 칸 더하기(0.14, 명령 입구 매니저)
+//              cmd_->send(cmd, args, {{"origin", "screen"}});   // 봉투에 칸 더하기(명령 입구 매니저)
 ```
 
 상대가 없거나 다시 시작해도 살아서 다시 붙는다(`connected()`, `reachable()` → 지표 `<모듈>_link`). 본보기: 틀의 `lib/peer`.
 
-## 매니저 도구 (`worker/manager_link.hpp`, 0.13, 워크스페이스 docs/managers.md)
+## 매니저 도구 (`worker/manager_link.hpp`, 워크스페이스 docs/managers.md)
 
 ```cpp
 // 여러 워커 입력(io.json uses "many": true): 입력 파일의 "many" 칸. 1 s쯤마다 refresh()
@@ -82,23 +82,23 @@ pm_->start();
 
 본보기: `managers/record`, `managers/status`.
 
-## 명령 임대 (0.15, 워크스페이스 docs/command-lease.md)
+## 명령 임대 (워크스페이스 docs/command-lease.md)
 
-역할 정의에 표시만 하면 호스트가 한다(모듈은 모름): 명령 `"lease_ms": 300`, 역할 `"safe_state": {"cmd": "<역할>.stop", "args": {}}`. 임대 명령이 ok로 끝나면 기한, 같은 명령·`lease.renew {"role"}`로 갱신, 기한이 지나면 호스트가 `safe_state` 명령을 모듈에 넣고 이벤트 `lease_expired`. 이벤트는 스트림 줄(`worker::stream_line`, 0.19)에 실려 나간다. 본보기: 틀 `io/example.json`의 `source.boost`·`source.normal`.
+역할 정의에 표시만 하면 호스트가 한다(모듈은 모름): 명령 `"lease_ms": 300`, 역할 `"safe_state": {"cmd": "<역할>.stop", "args": {}}`. 임대 명령이 ok로 끝나면 기한, 같은 명령·`lease.renew {"role"}`로 갱신, 기한이 지나면 호스트가 `safe_state` 명령을 모듈에 넣고 이벤트 `lease_expired`. 이벤트는 스트림 줄(`worker::stream_line`)에 실려 나간다. 본보기: 틀 `io/example.json`의 `source.boost`·`source.normal`.
 
-## 명령 입구로 감싸기 (0.16, 워크스페이스 managers/mission/external-link.md)
+## 명령 입구로 감싸기 (워크스페이스 managers/mission/external-link.md)
 
 `CommandClient`는 허용 목록(`WORKSPACE_PEERS_FILE`)에 `entry`가 있고 상대가 입구가 아니면 명령을 `mission.send {"target", "cmd", "args"}`로 감싸 입구에 보낸다(`get_status`는 그대로). 응답은 대상 워커의 것이 그대로 온다. 모듈 코드는 바꾸지 않는다. 끄기: `Options::via_entry = false`(입구 자신), `Options::socket`을 직접 준 경우. 기다리는 동안 200 ms마다 맥박(`send_request(..., tick)`).
 
-## 모듈 이벤트 (0.18)
+## 모듈 이벤트
 
-모듈이 공통 이벤트를 내려면 `host()->event(name(), "warning", "<code>", "<글>", {detail})`(워커 루프 스레드에서만). source는 `<워커 id>.<모듈>`. 호스트 이벤트(임대 만료, 받은 칸 검사 등)와 같은 큐에 쌓이고, 스트림을 내는 모듈의 다음 줄(`worker::stream_line`, 아래 0.19)에 실려 나간다. 스트림을 내는 모듈이 없는 워커는 이벤트가 기록에 남지 않는다(큐 64개, 넘으면 오래된 것부터 버림). 쓰는 곳: libvideo 0.4 `stream_down`·`stream_up`·`tap_down`·`tap_up`
+모듈이 공통 이벤트를 내려면 `host()->event(name(), "warning", "<code>", "<글>", {detail})`(워커 루프 스레드에서만). source는 `<워커 id>.<모듈>`. 호스트 이벤트(임대 만료, 받은 칸 검사 등)와 같은 큐에 쌓이고, 스트림을 내는 모듈의 다음 줄(`worker::stream_line`, 아래)에 실려 나간다. 스트림을 내는 모듈이 없는 워커는 이벤트가 기록에 남지 않는다(큐 64개, 넘으면 오래된 것부터 버림). 쓰는 곳: libvideo `stream_down`·`stream_up`·`tap_down`·`tap_up`
 
-## 스트림 한 줄 (0.19, `worker/stream.hpp`)
+## 스트림 한 줄 (`worker/stream.hpp`)
 
-스트림을 내는 모듈은 줄을 손으로 만들지 않고 `worker::stream_line(host(), ++seq, kf, {{"<주제>", {...}}}, 자기_이벤트)`를 `Publisher::publish`에 넘긴다. 칸 `seq`·`kf`·`t`(unix 초)·`topics`·`events`·`events_next`(0), 모양은 `io/common.json` `stream` 그대로. `events` = 모듈 자기 이벤트 먼저, 그 뒤 호스트 이벤트 큐(`host()->take_events()`: 임대 만료, 받은 칸 검사, `host()->event`)를 비워 붙인다. 그래서 장치 워커가 이벤트를 빠뜨릴 수 없다(0.18까지는 모듈이 직접 `take_events`를 붙여야 했다). `host`가 `nullptr`이면 모듈 것만. 워커 루프 스레드에서만(모듈 `on_timer`·`on_poll`·`handle`). 본보기: 틀 `source` 모듈 `publish_stream`.
+스트림을 내는 모듈은 줄을 손으로 만들지 않고 `worker::stream_line(host(), ++seq, kf, {{"<주제>", {...}}}, 자기_이벤트)`를 `Publisher::publish`에 넘긴다. 칸 `seq`·`kf`·`t`(unix 초)·`topics`·`events`·`events_next`(0), 모양은 `io/common.json` `stream` 그대로. `events` = 모듈 자기 이벤트 먼저, 그 뒤 호스트 이벤트 큐(`host()->take_events()`: 임대 만료, 받은 칸 검사, `host()->event`)를 비워 붙인다. 그래서 장치 워커가 이벤트를 빠뜨릴 수 없다. `host`가 `nullptr`이면 모듈 것만. 워커 루프 스레드에서만(모듈 `on_timer`·`on_poll`·`handle`). 본보기: 틀 `source` 모듈 `publish_stream`.
 
-## 받은 칸 실행 중 검사 (0.17, 워크스페이스 docs/input-check.md)
+## 받은 칸 실행 중 검사 (워크스페이스 docs/input-check.md)
 
 호스트가 시작할 때 계약 `uses` 사본의 주제 스키마로 표를 만들고, `Subscriber`가 받은 주제를 주제마다 1 s에 한 번 검사한다(막지 않음). `get_status` `input_check`, 지표 `inputs_<입력>_bad`, 이벤트 `input_mismatch`(60 s에 한 번, 스트림 줄로). 호스트 키 `input_check` `warn`(기본)·`off`, `input_check_period_s`. 스키마 검사 함수는 `worker/schema.hpp` `validate_schema`.
 
