@@ -925,6 +925,19 @@ class Accept(unittest.TestCase):
         self.assertEqual((val("c", "cgroup.procs"), val("d", "cgroup.procs")), ("0", "0"))  # 워커가 제 칸에 들어감("0" = 자기 자신)
         self.assertEqual(e.status("c")["process"], {"memory_mb": 64, "cpu_pct": 50, "pids": 128})
 
+    def test_manager_sigkill_stops_workers_fast(self):
+        """Manager 가 SIGKILL 로 죽어도 워커는 곧 SIGTERM 을 받아(PDEATHSIG) 안전 상태 정리로 들어간다(기준 F1).
+        정리 시간 = 신호부터 워커가 정리를 시작하기까지(가짜 워커 루프 0.2 s 포함) 1 s 안"""
+        e = self.env({"k": {"autostart": True}}).start()
+        e.wait_state("k", "running")
+        t0 = time.monotonic()
+        e.mgr.kill()
+        e.mgr.wait()
+        got = wait_for(lambda: [x for x in e.events("k") if x["ev"] == "stop"], 5)
+        took = time.monotonic() - t0
+        self.assertTrue(got, "worker did not get SIGTERM after the manager died")
+        self.assertLess(took, 1.0, "worker took %.2f s to start its safe-state shutdown" % took)
+
     def test_heartbeat_fields(self):
         e = self.env({"h": {"config": {"behavior": {"sim": True, "metrics": {"x_fps": 30, "x_ratio": 0.5,
                                                                                "x_name": "abc", "x_neg": -2}}},

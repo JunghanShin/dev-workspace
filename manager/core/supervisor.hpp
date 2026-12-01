@@ -149,6 +149,9 @@ public:
     void apply_resources(const std::map<int, Json>& by_pgid);
     std::vector<int> running_pids() const;
     std::map<std::string, int> pids_by_id() const;  // 떠 있는 워커 id → pid(= 프로세스 그룹)
+    // 불변식(기준 C13): 깨졌으면 무엇이 깨졌는지, 멀쩡하면 "". App 이 루프마다 보고 깨졌으면 끝낸다(systemd 가 다시 띄움).
+    // pid 는 워커마다 다르고 1 이 아니다(그 그룹을 죽이면 보드 전체), 떠 있다는(starting·running) 워커는 프로세스가 있다
+    std::string broken_invariant() const;
     std::vector<std::string> ids() const;           // 등록된 워커 id(순서대로)
     // 입력 주소가 띄울 때와 달라진 떠 있는 워커를 다시 시작한다(설정 바뀜과 같음). 다시 시작한 워커 id
     std::vector<std::string> restart_changed_inputs();

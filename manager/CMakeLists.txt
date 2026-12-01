@@ -31,6 +31,7 @@ add_library(pm_core STATIC
     core/process_opts.cpp
     core/worker_files.cpp
     core/supervisor.cpp
+    core/supervisor_invariants.cpp
     core/peers.cpp
     core/connections.cpp
 )

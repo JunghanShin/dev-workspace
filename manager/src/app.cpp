@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include "log.hpp"
+#include "worker/invariant.hpp"
 #include "posix_fs.hpp"
 
 namespace pm {
@@ -922,6 +923,8 @@ int App::run() {
         if (t - last_tick >= cfg_.tick_s * 0.5) {
             sup_.tick();
             last_tick = t;
+            const std::string broken = sup_.broken_invariant();  // 기준 C13: 틀린 표로 신호를 보내지 않게 끝낸다
+            if (!broken.empty()) worker::invariant_broken("workspace.manager", broken);
         }
         housekeeping(t);
         send_snapshots(t);

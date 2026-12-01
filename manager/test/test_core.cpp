@@ -951,6 +951,24 @@ TEST(spawner_clock_contract_fake) {
     });
 }
 
+// ---- 불변식(기준 C13): 틀린 pid 표는 잡는다 -------------------------------------------------------------
+
+TEST(invariant_catches_a_wrong_pid_table) {
+    Rig r(J(R"({"a": {"config": {}, "autostart": false}, "b": {"config": {}, "autostart": false}})"));
+    CHECK_EQ(r.sup->broken_invariant(), std::string(""));
+    r.sp.next_pid = 50;
+    r.start("a");
+    r.ready(50);
+    CHECK_EQ(r.sup->broken_invariant(), std::string(""));  // 멀쩡한 표
+    r.sp.next_pid = 50;  // 스포너가 같은 pid 를 또 준다(있어서는 안 될 일)
+    r.start("b");
+    CHECK(r.sup->broken_invariant().find("share pid 50") != std::string::npos);
+    Rig q(J(R"({"c": {"config": {}, "autostart": false}})"));
+    q.sp.next_pid = 1;  // init 의 그룹
+    q.start("c");
+    CHECK(q.sup->broken_invariant().find("has pid 1") != std::string::npos);
+}
+
 int main() {
     for (auto& [name, fn] : tests()) {
         g_test = name;
