@@ -14,7 +14,6 @@ namespace pm::schema {
 
 // [(section 또는 null, 칸 목록)]. 같은 section의 묶음은 하나로
 std::vector<std::pair<Json, std::vector<Json>>> sections_of(const Json& schema);
-std::vector<Json> fields_of(const Json& schema);
 
 // 스키마 자체의 형식 오류(워커 개발자용). 비어 있으면 정상
 std::vector<std::string> check_schema(const Json& schema);

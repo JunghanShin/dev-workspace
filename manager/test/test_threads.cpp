@@ -57,7 +57,6 @@ void test_store() {
         pm::FileOp op;
         op.path = dir + "/sub/f" + std::to_string(i % 10) + ".json";
         op.text = "{\"i\": " + std::to_string(i) + "}\n";
-        op.sync_dir = i % 2 == 0;
         store.submit({op}, [&order, &fails, i](bool ok, const std::string&) {
             if (ok) order.push_back(i);
             else ++fails;

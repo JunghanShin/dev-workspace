@@ -41,14 +41,13 @@ struct Spawner {
     virtual bool executable(const std::string& path) = 0;
 };
 
-// 파일 쓰기 한 건. 쓰기는 임시 파일 → fsync → rename
+// 파일 쓰기 한 건. 쓰기는 임시 파일 → fsync → rename → 폴더 fsync(worker/fs.hpp)
 struct FileOp {
     enum class Kind { Write, Rename, Remove, RotateLogs };
     Kind kind = Kind::Write;
     std::string path;
     std::string to;            // Rename 대상
     std::string text;          // Write 내용
-    bool sync_dir = false;     // 폴더까지 fsync(실행 기록 파일)
     bool missing_ok = false;   // Remove: 없어도 성공
     bool ignore_error = false; // 실패해도 다음 op 계속(정리용, 기록만)
     long long max_bytes = 0;   // RotateLogs

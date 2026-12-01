@@ -322,7 +322,6 @@ std::optional<Json> App::plan_set_connections(int fd, const Json& req) {
     FileOp op;
     op.path = cfg_.connections_path;
     op.text = dump_file(c);
-    op.sync_dir = true;
     store_.submit({op}, [this, fd, c](bool good, const std::string& err) {
         if (!good) {
             finish_write(fd, error("internal", "connections write failed: " + err));

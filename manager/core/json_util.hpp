@@ -16,7 +16,6 @@ using Json = nlohmann::ordered_json;
 
 bool py_eq(const Json& a, const Json& b);
 bool py_truthy(const Json& v);
-bool is_num(const Json& v);  // int·float(bool 아님)
 std::string py_str(const Json& v);
 std::string py_repr(const Json& v);
 std::string py_quote(const std::string& s);  // repr(str)

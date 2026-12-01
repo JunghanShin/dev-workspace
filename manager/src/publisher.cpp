@@ -1,4 +1,5 @@
 #include "publisher.hpp"
+#include "worker/clock.hpp"
 
 #include <poll.h>
 #include <sys/socket.h>
@@ -12,9 +13,7 @@
 namespace pm {
 
 namespace {
-double mono_now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double mono_now() { return worker::mono_s(); }  // worker/clock.hpp
 constexpr size_t kMaxOut = 4u << 20;  // 한 구독자에게 쌓일 수 있는 바이트. 넘으면 끊는다(안전 상한)
 }  // namespace
 

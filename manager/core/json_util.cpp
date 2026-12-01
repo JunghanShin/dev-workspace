@@ -9,7 +9,6 @@
 
 namespace pm {
 
-bool is_num(const Json& v) { return v.is_number(); }  // nlohmann: bool은 number가 아니다
 
 namespace {
 bool numlike(const Json& v) { return v.is_number() || v.is_boolean(); }

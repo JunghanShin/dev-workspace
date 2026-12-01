@@ -259,13 +259,6 @@ std::vector<std::pair<Json, std::vector<Json>>> sections_of(const Json& schema) 
     return out;
 }
 
-std::vector<Json> fields_of(const Json& schema) {
-    std::vector<Json> out;
-    for (const auto& g : list_of(get(schema, "groups")))
-        for (const auto& f : list_of(get(g, "fields"))) out.push_back(f);
-    return out;
-}
-
 std::vector<std::string> check_schema(const Json& schema) {
     std::vector<std::string> errs;
     if (!schema.is_object() || !get(schema, "groups").is_array()) return {"config_schema must be {\"groups\": [...]}"};

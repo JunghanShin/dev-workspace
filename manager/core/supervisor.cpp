@@ -170,7 +170,6 @@ void Supervisor::save_versions() {
     FileOp op;
     op.path = cfg_.paths.versions_path();
     op.text = dump_file(versions);
-    op.sync_dir = true;
     submit_quiet({op}, "versions.json");
 }
 
@@ -189,10 +188,8 @@ void Supervisor::save_runtime() {
     FileOp oa, ob;
     oa.path = cfg_.paths.runtime_path();
     oa.text = dump_file(a);
-    oa.sync_dir = true;
     ob.path = cfg_.paths.temp_path();
     ob.text = dump_file(b);
-    ob.sync_dir = true;
     submit_quiet({oa, ob}, "run state");
 }
 
@@ -802,7 +799,6 @@ FileOp Supervisor::worker_config_op(const Worker& w) const {
     FileOp op;
     op.path = cfg_.paths.worker_config(w.id);
     op.text = dump_file(payload(w));
-    op.sync_dir = true;
     return op;
 }
 

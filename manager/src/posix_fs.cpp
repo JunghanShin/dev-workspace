@@ -1,5 +1,7 @@
 #include "posix_fs.hpp"
 
+#include "worker/fs.hpp"
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -115,33 +117,10 @@ bool write_all(int fd, const std::string& text) {
     return true;
 }
 
-// 임시 파일 → fsync → rename(→ 폴더 fsync). 전원이 끊겨도 반쯤 쓴 파일이 남지 않게
+// 원자 쓰기는 libworker 하나(worker/fs.hpp — 임시 파일 → fsync → rename → 폴더 fsync, 기준 A7·A14)
 bool atomic_write(const FileOp& op, std::string& err) {
     if (!mkdir_p(parent(op.path), &err)) return false;
-    const std::string tmp = op.path + ".tmp";
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-    if (fd < 0) {
-        err = errno_msg(errno, tmp);
-        return false;
-    }
-    if (!write_all(fd, op.text) || ::fsync(fd) != 0) {
-        err = errno_msg(errno, tmp);
-        ::close(fd);
-        return false;
-    }
-    ::close(fd);
-    if (::rename(tmp.c_str(), op.path.c_str()) != 0) {
-        err = errno_msg(errno, tmp);
-        return false;
-    }
-    if (op.sync_dir) {
-        const int dfd = ::open(parent(op.path).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (dfd >= 0) {
-            ::fsync(dfd);
-            ::close(dfd);
-        }
-    }
-    return true;
+    return worker::write_file_atomic(op.path, op.text, 0644, &err);
 }
 
 bool copy_file(const std::string& from, const std::string& to) {

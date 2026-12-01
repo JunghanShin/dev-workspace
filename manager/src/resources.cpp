@@ -1,4 +1,5 @@
 #include "resources.hpp"
+#include "worker/clock.hpp"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -20,9 +21,7 @@ namespace pm {
 
 namespace {
 
-double mono_now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double mono_now() { return worker::mono_s(); }  // worker/clock.hpp
 
 bool read_small(const char* path, std::string& out) {
     const int fd = ::open(path, O_RDONLY | O_CLOEXEC);

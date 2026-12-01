@@ -1,4 +1,5 @@
 #include "store.hpp"
+#include "worker/clock.hpp"
 
 #include <chrono>
 
@@ -8,9 +9,7 @@
 namespace pm {
 
 namespace {
-double mono_now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double mono_now() { return worker::mono_s(); }  // worker/clock.hpp
 }  // namespace
 
 StoreThread::StoreThread(double timeout_s, size_t capacity)
