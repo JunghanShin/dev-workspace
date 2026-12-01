@@ -1,6 +1,7 @@
 # 모듈 config: ① 코어 config_core(BUILD·sha256·스냅숏 비교·남기기. libworker 모름) ② 모듈 config_module(호스트에 붙임)
 add_library(config_core STATIC core/src/core.cpp)
-target_include_directories(config_core PUBLIC core/include ${CMAKE_CURRENT_SOURCE_DIR}/../libworker/third_party)
+target_include_directories(config_core PUBLIC core/include)
+target_link_libraries(config_core PUBLIC worker_json)  # JSON 헤더만(libworker 를 모름)
 target_compile_features(config_core PUBLIC cxx_std_17)
 target_compile_options(config_core PRIVATE -Wall -Wextra -Wpedantic)
 
