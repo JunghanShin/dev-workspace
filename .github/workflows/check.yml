@@ -1,6 +1,6 @@
 # 커밋 검사(dev/check.sh)를 GitHub 러너에서.
 #   push(모든 브랜치)  → dev/check.sh --quick       Python 시험만(구조·계약·문서 버전)
-#   PR                 → dev/check.sh --no-tsan     전체 빌드·ctest(워커 WORKER_WORKSPACE ON/OFF), TSan 뺌 + 실기동 e2e(root)
+#   PR                 → dev/check.sh              전체 빌드·ctest(워커 WORKER_WORKSPACE ON/OFF) + ThreadSanitizer(기준 B3) + 실기동 e2e(root)
 #   태그 v*            → dev/check.sh               전체 + ThreadSanitizer
 #   손으로(Actions 탭) → 전체, tsan 고르면 TSan까지
 #   PR·태그          → nginx-board: 보드와 같은 nginx 갈래(Ubuntu 22.04 = JetPack 6, nginx-light 1.18)로 앞단 시험(기준 O13)
@@ -48,9 +48,9 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends cmake g++ nginx
           sudo systemctl stop nginx || true
           cmake --version | head -1; g++ --version | head -1; python3 --version
-      - name: "dev/check.sh (PR은 --no-tsan, 태그는 TSan 포함)"
+      - name: "dev/check.sh (PR·태그 모두 TSan 포함 — 공유 상태 경합을 PR 에서 잡는다, 기준 B3)"
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/* || "${{ inputs.tsan }}" == true ]]; then bash dev/check.sh; else bash dev/check.sh --no-tsan; fi
+          if [[ "${{ github.event_name }}" == workflow_dispatch && "${{ inputs.tsan }}" != true ]]; then bash dev/check.sh --no-tsan; else bash dev/check.sh; fi
       - name: "실기동 e2e(dev/e2e-product.sh: 묶음 → install.sh → 시작 → HTTPS·로그인·워커, 기준 Q2)"
         run: sudo bash dev/e2e-product.sh
       - name: 실패 로그 올리기
