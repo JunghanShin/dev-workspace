@@ -574,6 +574,7 @@ Reply Gateway::handle(const RequestView& rq, const std::function<Body()>& body, 
     Ctx ctx;
     Reply r;
     ctx.auth = auth_slot();  // 이 요청 내내 같은 것(설정 탭에서 바뀌어도)
+    ctx.rid = request_id_of(rq.header("X-Request-Id"), to_hex(random_bytes(8)));
     Auth& auth = *ctx.auth->auth;
     try {
         // 교차 출처 쓰기는 신분 확인보다 먼저 막는다(로그인 켬·끔 모두 — 쿠키·익명 권한을 다른 웹페이지가 빌려 쓰지 못하게)
@@ -616,13 +617,15 @@ Reply Gateway::handle(const RequestView& rq, const std::function<Body()>& body, 
         f.ms = (mono_now() - t0) * 1000;
         for (const auto& [k, v] : r.headers)
             if (k == "X-Workspace-Advisory") f.advisory = v;
+        f.rid = ctx.rid;
         recorder_->record(std::move(f));
     }
-    if (log_enabled(Level::Info)) {
+    if (log_enabled(Level::Info)) {  // 사용자까지: 이 줄은 시스템 저널(root 소유)로 가 명령 기록 파일의 지울 수 없는 사본(S6)
         const std::string q = redact_query(rq.query);
-        GW_INFO("%s \"%s %s%s%s\" %d", remote.c_str(), rq.method.c_str(), rq.path.c_str(), q.empty() ? "" : "?",
-                q.c_str(), r.status);
+        GW_INFO("%s \"%s %s%s%s\" %d rid=%s user=%s", remote.c_str(), rq.method.c_str(), rq.path.c_str(), q.empty() ? "" : "?",
+                q.c_str(), r.status, ctx.rid.c_str(), (ctx.user_set ? ctx.user : who.user).c_str());
     }
+    r.headers.emplace_back("X-Request-Id", ctx.rid);
     return r;
 }
 
@@ -853,15 +856,7 @@ Reply Gateway::manager_op(const Route& r, const std::function<Body()>& body, con
         if (!b.ok) return json_error(400, "bad_request", "invalid JSON body: " + b.error);
         req[r.body_key] = b.value;
     }
-    // 설정을 쓰는 곳은 화면이 읽은 판을 If-Match 로 실어 올 수 있다 — 그새 다른 곳이 바꿨으면 Manager 가 409(기준 D2)
-    if (r.op == "set_config" || r.op == "save_preset") {
-        long long want = 0;
-        switch (parse_if_match(if_match, want)) {
-            case IfMatch::None: break;
-            case IfMatch::Version: req["if_version"] = want; break;
-            case IfMatch::Bad: return json_error(400, "bad_request", "If-Match must be the config_version number");
-        }
-    }
+    if (!put_if_version(r.op, if_match, req)) return json_error(400, "bad_request", "If-Match must be the config_version number");
     // 화면이 1초마다 묻는 상태는 캐시가 새로우면 거기서(같은 답 모양). 아니면 지금처럼 Manager에 직접
     if (cfg_.cache) {
         Json cached;
@@ -1156,6 +1151,7 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
                                 {"deadline_ms", deadline_ms}};
             mreq["from"] = ctx.from;
             if (rid.is_string()) mreq["request_id"] = rid;  // 입구가 한 번만 넘기게(입구 libworker 가 기억)
+            mreq["trace_id"] = ctx.rid;  // 추적용 요청 ID(로그 맞대기, O2). 한 번만 실행하는 request_id 와는 다르다
             const std::string mpath = socket_path(mresp, "command_socket", cfg_.data_dir, "cmd", entry);
             const CommandResult mr = worker_command(mpath, mreq, 1.0, command_timeout_.load());
             if (mr.kind == CommandResult::NoSocket)
@@ -1177,6 +1173,7 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
     request["args"] = py_truthy(args) ? args : Json::object();
     request["from"] = ctx.from;  // 워커는 게이트웨이(믿는 곳)가 붙인 것만 쓴다(docs/command-path.md 5장)
     if (rid.is_string()) request["request_id"] = rid;
+    request["trace_id"] = ctx.rid;  // 추적용 요청 ID(O2)
     const CommandResult r = worker_command(path, request, 1.0, command_timeout_.load());
     return finish_command(id, r);
 }

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "json_util.hpp"
+#include "store_contract.hpp"
 #include "connections.hpp"
 #include "peers.hpp"
 #include "posix_fs.hpp"
@@ -925,6 +926,15 @@ TEST(peers_build_operation_and_development) {
 }
 
 }  // namespace
+
+// 포트 계약(A18): 실제 pm.store 와 같은 계약 시험(test_threads 도 같은 것을 돈다)
+TEST(store_port_contract_fake) {
+    FakeStore store;
+    store_contract(store, [&] { store.flush(); }, tmpdir(), [](bool ok, const char* what) {
+        if (!ok) std::cerr << "store contract: " << what << "\n";
+        CHECK(ok);
+    });
+}
 
 int main() {
     for (auto& [name, fn] : tests()) {

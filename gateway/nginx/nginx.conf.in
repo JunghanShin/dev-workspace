@@ -41,6 +41,12 @@ http {
     gzip on;
     gzip_types text/css text/javascript application/javascript application/json image/svg+xml;
 
+    # 요청 ID(기준 O2·I3): 호출자가 준 X-Request-Id 를 그대로, 없으면 nginx 가 만든다 → 게이트웨이 로그·명령 기록·응답 머리
+    map $http_x_request_id $rid {
+        default $http_x_request_id;
+        ""      $request_id;
+    }
+
     upstream gateway {
         server unix:@SOCK@;
     }
@@ -54,7 +60,20 @@ http {
         proxy_set_header Host $http_host;               # 게이트웨이가 영상 주소에 이 보드 주소를 씀
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;     # 게이트웨이가 HTTPS로 온 로그인에 쿠키 Secure를 붙임
+        proxy_set_header X-Request-Id $rid;
         proxy_read_timeout 60s;
+
+        # nginx 가 직접 내는 오류도 게이트웨이와 같은 JSON 모양(기준 I3 — 예전에는 HTML). 게이트웨이가 낸 오류는 그대로 지나간다
+        error_page 413 = @e413;
+        error_page 502 503 504 = @e5xx;
+        location @e413 {
+            default_type application/json;
+            return 413 '{"error": {"code": "bad_request", "message": "request body too large"}, "request_id": "$rid"}';
+        }
+        location @e5xx {
+            default_type application/json;
+            return 503 '{"error": {"code": "unavailable", "message": "gateway not answering"}, "request_id": "$rid"}';
+        }
 
         # 화면 파일은 nginx가 바로 준다. 없는 경로(API, 워커 패널 파일)는 게이트웨이로
 @UI_LOCATION@

@@ -149,7 +149,7 @@ class SizeRatchet(unittest.TestCase):
     줄면 장부를 낮춘다(50줄 넘게 줄었는데 장부가 그대로면 실패 — 줄기만)"""
     LIMIT = 800
     OVER = {
-        "gateway/src/server.cpp": 1380,
+        "gateway/src/server.cpp": 1375,
         "manager/core/supervisor.cpp": 1320,
         "ui/web/kit.js": 1015,
         "manager/src/app.cpp": 960,
@@ -211,6 +211,18 @@ class WaitsAndThreads(unittest.TestCase):
             if n:
                 got[rel] = n
         return got
+
+    # 벽시계 장부(기준 B15): 벽시계는 찍어 두는 시각(로그·기록·화면 표시)에만. 기간·마감은 단조 시계 — 새로 쓰면 실패
+    WALL_CLOCK = {
+        "gateway/src/log.cpp": 1, "gateway/src/productbuild.cpp": 2, "gateway/src/reads.cpp": 1, "gateway/src/recorder.cpp": 2,
+        "gateway/src/sys.cpp": 2, "gateway/src/sys.hpp": 1, "gateway/src/ui.cpp": 1, "manager/core/log.cpp": 1,
+        "manager/src/app.cpp": 1, "manager/src/main.cpp": 1, "workers/_template/lib/libworker/src/host.cpp": 1,
+        "workers/_template/lib/libworker/src/stream.cpp": 1,
+    }
+
+    def test_wall_clock_only_for_timestamps(self):
+        got = self.scan(r"system_clock::now\(\)|\bwall_now\(\)|\btime\((?:nullptr|NULL)\)|gettimeofday\(|CLOCK_REALTIME")
+        self.assertEqual(got, self.WALL_CLOCK, "벽시계를 새로 쓴다 — 기간·마감이면 단조 시계, 찍는 시각이면 장부에")
 
     def test_raw_waits_are_ledgered(self):
         got = self.scan(r"\.wait\(\s*(?:lock|lk|l)\s*[,)]|waitpid\([^;]*,\s*0\s*\)|\bpoll\([^;]*,\s*-1\s*\)")
@@ -332,6 +344,27 @@ class RunUnits(unittest.TestCase):
               if re.search(r"[^&]&\s*(#.*)?$", l) and not l.lstrip().startswith("#")]
         unknown = [l for l in bg if self.TIMER not in l and not any(m in l for m in self.LAUNCHES.values())]
         self.assertEqual(unknown, [], "시작 셸이 표에 없는 것을 뒤로 띄운다")
+
+
+class Traceability(unittest.TestCase):
+    """요구 ↔ 시험 표(docs/requirements-tests.md, 기준 Q8)와 보안 점검표(docs/security-checklist.md, S19)에 적은 시험 이름은
+    코드에 있어야 한다 — 시험을 지우거나 이름을 바꾸면 표가 거짓이 된다"""
+
+    def test_listed_tests_exist(self):
+        import subprocess
+        code = ""
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "*.py", "*.cpp"], capture_output=True, text=True).stdout.split():
+            if "third_party/" not in rel and os.path.exists(os.path.join(ROOT, rel)):
+                code += read(os.path.join(ROOT, rel)) + "\n"
+        missing = []
+        for doc in ("requirements-tests.md", "security-checklist.md"):
+            text = read(os.path.join(ROOT, "docs", doc))
+            for name in sorted(set(re.findall(r"`((?:test_|[a-z]+_)[A-Za-z0-9_]+|[A-Z][A-Za-z]+(?:Signing|Watchdog))`", text))):
+                if name in ("redact_query",):
+                    continue
+                if not re.search(r"\b%s\b" % re.escape(name), code):
+                    missing.append("%s: %s" % (doc, name))
+        self.assertEqual(missing, [], "표에 적은 시험이 코드에 없다")
 
 
 class RealtimePath(unittest.TestCase):
@@ -541,10 +574,15 @@ def role_files(w):
                   if os.path.splitext(os.path.basename(p))[0] not in ic.NOT_ROLES)
 
 
+def io_dirs():
+    """입출력 정의를 가진 폴더: 워커(틀 포함)와 플랫폼 블록(매니저·시스템 모니터) — 매니저 정의도 같은 규칙(기준 I1·I2)"""
+    return workers(with_template=True) + list(PLATFORM_WORKERS)
+
+
 def io_originals():
-    """정의 이름 → 원본 파일들(workers/*/io/<역할>.json, 사본 io/uses/는 빼고)"""
+    """정의 이름 → 원본 파일들(workers/*/io/<역할>.json, managers/*/io/<역할>.json, 사본 io/uses/는 빼고)"""
     out = {}
-    for w in workers(with_template=True):
+    for w in io_dirs():
         for p in role_files(w):
             out.setdefault(os.path.splitext(os.path.basename(p))[0], []).append(p)
     return out
@@ -613,6 +651,9 @@ class IoDefinitions(unittest.TestCase):
                 self.assertIsInstance(ss["args"], dict, rel + ": safe_state.args는 객체")
         for name, t in d.get("topics", {}).items():
             where = "%s: topics.%s" % (rel, name)
+            if "type" in t:  # 매니저 정의 모양: 주제 = 스키마 그대로(주기는 설명에). 실행 중 읽는 곳이 있어 모양은 그대로 둔다
+                self.check_schema(t, where, defs)
+                continue
             self.assertEqual(sorted(set(t) - {"description", "every_ms", "schema"}), [], where + ": 모르는 항목")
             self.assertTrue(isinstance(t.get("every_ms"), (int, float)) and t["every_ms"] > 0, where + ".every_ms > 0")
             self.check_schema(t.get("schema"), where + ".schema", defs)
@@ -623,7 +664,7 @@ class IoDefinitions(unittest.TestCase):
         return d
 
     def test_io_files(self):
-        for w in workers(with_template=True):
+        for w in io_dirs():
             index = os.path.join(w, "io.json")
             if not os.path.exists(index):
                 continue
@@ -639,9 +680,12 @@ class IoDefinitions(unittest.TestCase):
                                     "provides %s: io/%s.json(원본) 또는 io/uses/%s.json(사본)이 없음" % (d, d, d))
                 for inp, u in io.get("uses", {}).items():
                     where = "uses.%s" % inp
-                    self.assertEqual(sorted(set(u) - {"description", "from", "version", "topics", "commands", "data", "required"}), [],
+                    self.assertEqual(sorted(set(u) - {"description", "from", "version", "topics", "commands", "data", "required", "many"}), [],
                                      where + ": 모르는 항목")
                     self.assertIsInstance(u.get("required"), bool, where + ".required(true/false)")
+                    if u.get("from") == "*":  # 모든 워커·매니저의 스트림(record·status·fault): 정의 하나가 아니라 사본 없음
+                        self.assertTrue(u.get("many"), where + ': from "*" 는 many: true')
+                        continue
                     copy = os.path.join(w, "io", "uses", "%s.json" % u.get("from"))
                     self.assertTrue(os.path.exists(copy), "%s: 사본 io/uses/%s.json이 없음" % (where, u.get("from")))
                     if not os.path.exists(copy):
@@ -753,7 +797,7 @@ class IoDefinitions(unittest.TestCase):
     def test_copies_match_original(self):
         """사본이 원본과 다르면: 큰 버전이 같고 원본이 더 새것이면 알림(notices), 그 밖에는 실패"""
         originals = io_originals()
-        for w in workers(with_template=True):
+        for w in io_dirs():
             for copy in sorted(glob.glob(os.path.join(w, "io", "uses", "*.json"))):
                 d = os.path.splitext(os.path.basename(copy))[0]
                 if len(originals.get(d, [])) != 1:
@@ -768,10 +812,76 @@ class IoDefinitions(unittest.TestCase):
                                     (os.path.relpath(orig, ROOT), load_json(orig).get("version")))
 
     @staticmethod
+    def breaking(old, new):
+        """깨지는 변경(받는 쪽이 고쳐야 함): 명령·주제를 빼거나, 필수 인자·필수 칸을 더하거나, 칸을 빼거나 형식을 바꿈"""
+        why = []
+
+        def schema(t):
+            return t if "type" in t else t.get("schema") or {}
+
+        def walk(a, b, path):
+            if not isinstance(a, dict) or not isinstance(b, dict):
+                return
+            if a.get("type") != b.get("type"):
+                why.append("%s 형식 %s → %s" % (path, a.get("type"), b.get("type")))
+                return
+            for k in sorted(set(a.get("properties", {})) - set(b.get("properties", {}))):
+                why.append("%s.%s 칸을 뺌" % (path, k))
+            for k in sorted(set(b.get("required", [])) - set(a.get("required", []))):
+                why.append("%s.%s 를 필수로" % (path, k))
+            for k in sorted(set(a.get("properties", {})) & set(b.get("properties", {}))):
+                walk(a["properties"][k], b["properties"][k], "%s.%s" % (path, k))
+
+        for kind in ("commands", "topics"):
+            for name in sorted(set(old.get(kind, {})) - set(new.get(kind, {}))):
+                why.append("%s %s 를 뺌" % (kind, name))
+        for name in sorted(set(old.get("commands", {})) & set(new.get("commands", {}))):
+            walk(old["commands"][name].get("args", {}), new["commands"][name].get("args", {}), "commands.%s.args" % name)
+        for name in sorted(set(old.get("topics", {})) & set(new.get("topics", {}))):
+            walk(schema(old["topics"][name]), schema(new["topics"][name]), "topics.%s" % name)
+        return why
+
+    def test_changed_definitions_bump_version(self):
+        """직전 판과 비교(기준 I2): 역할 정의가 바뀌었으면 판을 올리고, 깨지는 변경이면 큰 판을 올린다.
+        비교 대상: 커밋하지 않은 변경(HEAD 대비)과 마지막 커밋(HEAD~1 대비, 얕은 체크아웃이면 건너뜀)"""
+        import subprocess
+        bases = ["HEAD"]
+        if subprocess.run(["git", "-C", ROOT, "rev-parse", "--verify", "-q", "HEAD~1"], capture_output=True).returncode == 0:
+            bases.append("HEAD~1")
+        for name, paths in sorted(io_originals().items()):
+            if len(paths) != 1:
+                continue
+            path = paths[0]
+            rel = os.path.relpath(path, ROOT)
+            for base in bases:
+                newer = load_json(path) if base == "HEAD" else self.git_json("HEAD", rel)
+                old = self.git_json(base, rel)
+                if old is None or newer is None or old == newer:
+                    continue
+                vo, vn = version_tuple(old.get("version")), version_tuple(newer.get("version"))
+                with self.subTest(definition=rel, base=base):
+                    self.assertTrue(vo and vn and vn > vo, "%s 가 %s 와 다른데 판이 그대로(%s)" % (rel, base, newer.get("version")))
+                    why = self.breaking(old, newer)
+                    if why:
+                        self.assertGreater(vn[0], vo[0], "깨지는 변경인데 큰 판이 그대로(%s → %s): %s" %
+                                           (old.get("version"), newer.get("version"), "; ".join(why)))
+
+    @staticmethod
+    def git_json(rev, rel):
+        import subprocess
+        r = subprocess.run(["git", "-C", ROOT, "show", "%s:%s" % (rev, rel)], capture_output=True, text=True)
+        if r.returncode != 0:
+            return None
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            return None
+
+    @staticmethod
     def notices():
         out = []
         originals = io_originals()
-        for w in workers(with_template=True):
+        for w in io_dirs():
             for copy in sorted(glob.glob(os.path.join(w, "io", "uses", "*.json"))):
                 d = os.path.splitext(os.path.basename(copy))[0]
                 if len(originals.get(d, [])) == 1 and not filecmp.cmp(originals[d][0], copy, shallow=False):
@@ -1060,6 +1170,42 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["WORKSPACE_REST_PORT"])), H)
         alive = [p for p in self.starts() if subprocess.run(["kill", "-0", str(p)], capture_output=True).returncode == 0
                  and subprocess.run(["ps", "-o", "stat=", "-p", str(p)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")]
         self.assertEqual(alive, [], "a gateway outlived the start shell")
+
+
+class PlatformBins(unittest.TestCase):
+    """제품 빌드가 아는 플랫폼 확정본: managers/* 를 손 목록 없이 전부(A17), 확정 뒤 소스 변경은 막음(A10)"""
+
+    def test_every_manager_is_listed(self):
+        import build_product as bp  # noqa: PLC0415
+        want = {"managers/%s/bin" % os.path.basename(os.path.dirname(m))
+                for m in glob.glob(os.path.join(ROOT, "managers", "*", "CMakeLists.txt"))}
+        self.assertTrue(want <= set(bp.platform_bins()))
+        self.assertTrue({"manager/bin", "gateway/bin", "monitor/bin"} <= set(bp.platform_bins()))
+
+    def test_source_change_after_release_is_seen(self):
+        import shutil
+        import subprocess
+        import tempfile
+        import build_product as bp  # noqa: PLC0415
+        tmp = tempfile.mkdtemp(prefix="relcheck")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        git = lambda *a: subprocess.run(["git", "-C", tmp, "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                        check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q")
+        os.makedirs(os.path.join(tmp, "managers", "x", "bin"))
+        for rel, text in (("managers/x/a.cpp", "1"), ("managers/x/bin/BUILD", "b"), ("managers/x/README.md", "r")):
+            with open(os.path.join(tmp, rel), "w") as f:
+                f.write(text)
+        git("add", "-A")
+        git("commit", "-qm", "release")
+        rel = git("rev-parse", "--short", "HEAD")
+        self.assertFalse(bp.source_changed(tmp, rel, "managers/x"))
+        for path, changed in (("managers/x/bin/BUILD", False), ("managers/x/README.md", False), ("managers/x/a.cpp", True)):
+            with open(os.path.join(tmp, path), "a") as f:
+                f.write("+")
+            git("commit", "-qam", "edit " + path)
+            self.assertEqual(bp.source_changed(tmp, rel, "managers/x"), changed, path)
+        self.assertTrue(bp.source_changed(tmp, "", "managers/x"))  # 커밋을 모르면 바뀐 것으로
 
 
 @unittest.skipUnless(__import__("shutil").which("openssl"), "openssl")

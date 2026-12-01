@@ -10,6 +10,7 @@
 # 빌드: process-manager·게이트웨이·시스템 모니터(monitor), workers/_template + workers/*/ 마다 cmake → ctest, 결과는 /tmp/workspace-check/<저장소 폴더>/<워커>-<ON|OFF>
 # ThreadSanitizer(제공 도구, design.md 6.6.9 ③): libworker·libframebus 단위·스트레스 시험, 템플릿과 모든 워커의 시험을 TSan 빌드로.
 #   워커가 빼려면 그 시험에 CTest 라벨 no_tsan(set_tests_properties(<시험> PROPERTIES LABELS no_tsan))
+# 재현 빌드: 플랫폼 C++ 를 두 폴더에서 따로 빌드해 바이트 대조(dev/repro-check.sh, 기준 Q1)
 # Jetson(크로스 빌드 + QEMU) 시험은 확정할 때 워커마다 jetson-build --test (design.md 11.3)
 set -uo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
@@ -187,6 +188,9 @@ if (( ! QUICK )); then
     fail+=("libframebus-tsan build")
   fi
   fi  # TSAN
+  step "reproducible build (dev/repro-check.sh)"
+  if out="$(bash "$ROOT/dev/repro-check.sh" 2>&1)"; then echo "$out" | tail -1; echo "repro: OK"
+  else echo "$out"; fail+=("repro"); fi
 fi
 
 echo

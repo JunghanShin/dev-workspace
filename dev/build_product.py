@@ -40,11 +40,28 @@ APPS = {  # app/<모듈>/<모듈>: 컴파일한 Python 앱 자리(지금 없음 
     # Manager·게이트웨이·시스템 모니터·매니저는 C++ 확정 실행 파일을 그대로 넣는다(PLATFORM_BINS).
     # 예전 workspace_logger는 record-manager가 대신한다(managers/record). 지금 컴파일할 Python 앱은 없다
 }
-PLATFORM_BINS = {"manager/bin": ["process-manager", "BUILD"], "gateway/bin": ["gateway", "BUILD"],
-                 "monitor/bin": ["sysmon", "BUILD"], "managers/record/bin": ["record-manager", "BUILD"],
-                 "managers/status/bin": ["status-manager", "BUILD"], "managers/mission/bin": ["mission-manager", "BUILD"],
-                 "managers/payload/bin": ["payload-manager", "BUILD"], "managers/fault/bin": ["fault-manager", "BUILD"],
-                 "managers/config/bin": ["config-manager", "BUILD"]}  # C++ 확정 실행 파일(release-worker.sh)
+def platform_bins():
+    """C++ 확정 실행 파일(release-worker.sh): Manager·게이트웨이·시스템 모니터 + managers/* 전부(손 목록 없음, 기준 A17)"""
+    bins = {"manager/bin": ["process-manager", "BUILD"], "gateway/bin": ["gateway", "BUILD"], "monitor/bin": ["sysmon", "BUILD"]}
+    for m in sorted(glob.glob(os.path.join(ROOT, "managers", "*", "CMakeLists.txt"))):
+        name = os.path.basename(os.path.dirname(m))
+        bins["managers/%s/bin" % name] = ["%s-manager" % name, "BUILD"]
+    return bins
+
+
+PLATFORM_BINS = platform_bins()
+
+
+def source_changed(root, src_commit, folder):
+    """확정(BUILD source_commit) 뒤 그 폴더의 소스가 바뀌었나. 확정본(bin/)·문서(.md)는 빼고 본다"""
+    if not src_commit:
+        return True
+    r = subprocess.run(["git", "-C", root, "diff", "--quiet", src_commit, "HEAD", "--", folder,
+                        ":(exclude)%s/bin" % folder, ":(exclude)%s/workspace" % folder, ":(exclude,glob)%s/**/*.md" % folder,
+                        ":(exclude,glob)%s/*.md" % folder], capture_output=True)
+    return r.returncode != 0
+
+
 DEV_ONLY = ("-sim", "libfake_")  # 가짜 장치 부품(제품에서 뺌)
 DEPS = "$HOME/.cache/workspace-product/nuitka-deps"  # 컴파일 도구(Nuitka) 받아 두는 곳(컴파일하는 계정의 홈)
 MIN_FREE_GB = 1.5
@@ -145,6 +162,17 @@ def check(product, local, allow_dirty=False, out=None):
     add("git", "깃 정리됨(커밋한 그대로 빌드)", not dirty or allow_dirty,
         "" if not dirty else "안 올린 파일 %d개: %s%s%s" % (len(dirty), ", ".join(dirty[:4]), " …" if len(dirty) > 4 else "",
                                                        " (--allow-dirty)" if allow_dirty else ". 커밋한 뒤 빌드"))
+    # 플랫폼 확정본도 확정 뒤 소스가 바뀌었으면 막는다(기준 A10 — 전에는 있는지만 봤다)
+    for d, names in sorted(PLATFORM_BINS.items()):
+        build = os.path.join(ROOT, d, "BUILD")
+        folder = d[:-len("/bin")]
+        if not os.path.exists(build):
+            add("platform:" + folder, "%s 확정본" % folder, False, "확정 실행 파일 없음: dev/release-worker.sh %s" % folder.split("/")[-1])
+            continue
+        src = next((l.split(":", 1)[1].strip() for l in open(build, encoding="utf-8") if l.startswith("source_commit:")), "")
+        stale = source_changed(ROOT, src, folder)
+        add("platform:" + folder, "%s 확정본" % folder, not stale or allow_dirty,
+            ("확정(%s) 뒤 소스가 바뀜: dev/release-worker.sh %s" % (src, folder.split("/")[-1])) if stale else "소스 %s" % src)
     for w, opt in sorted(product.get("workers", {}).items()):
         wdir = os.path.join(ROOT, "workers", w)
         build = os.path.join(wdir, "workspace", "bin", "BUILD")

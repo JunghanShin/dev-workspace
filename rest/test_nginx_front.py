@@ -202,9 +202,19 @@ class NginxFront(unittest.TestCase):
         self.assertTrue(json.loads(self.req("GET", "/api/ui")[2])["media"]["url"].endswith("/media/{path}/"))  # 비우면 자동
 
     def test_body_limit(self):
-        st, _, _ = self.req("POST", "/workers/w1/command", raw=b"x" * (70 * 1024),
-                            headers={"Content-Type": "application/json"})
+        st, h, data = self.req("POST", "/workers/w1/command", raw=b"x" * (70 * 1024),
+                               headers={"Content-Type": "application/json"})
         self.assertEqual(st, 413)
+        body = json.loads(data)  # nginx 가 낸 오류도 게이트웨이와 같은 JSON 모양(I3)
+        self.assertEqual(body["error"]["code"], "bad_request")
+        self.assertTrue(body["request_id"])
+
+    def test_request_id(self):
+        """요청 ID(O2·I3): 준 것은 그대로, 없으면 nginx 가 만들어 게이트웨이가 응답 머리에 돌려준다"""
+        st, h, _ = self.req("GET", "/api/board/workers", headers={"X-Request-Id": "trace-12345678"})
+        self.assertEqual((st, h.get("x-request-id")), (200, "trace-12345678"))
+        st, h, _ = self.req("GET", "/api/board/workers")
+        self.assertRegex(h.get("x-request-id", ""), r"^[0-9a-f]{32}$")
 
     def test_stream_not_buffered(self):
         sse = t.SSE(self.port, "/workers/s1/stream?hz=20")
@@ -245,11 +255,13 @@ class NginxFront(unittest.TestCase):
             sse.close()
 
     def test_z_static_survives_gateway_down(self):
-        """화면 파일은 nginx가 직접 준다: 게이트웨이가 없어도 화면은 열리고 API만 502"""
+        """화면 파일은 nginx가 직접 준다: 게이트웨이가 없어도 화면은 열리고 API만 503(JSON)"""
         self.gw.stop()
         try:
             self.assertEqual(self.req("GET", "/kit.js")[0], 200)
-            self.assertEqual(self.req("GET", "/api/board/workers")[0], 502)
+            st, _, data = self.req("GET", "/api/board/workers")
+            self.assertEqual(st, 503)  # nginx 가 못 닿으면 JSON 503(예전 HTML 502)
+            self.assertEqual(json.loads(data)["error"]["code"], "unavailable")
         finally:
             type(self).gw = t.Server({"WORKSPACE_GATEWAY_SOCKET": self.sock, "WORKSPACE_GATEWAY_TCP": "0"},
                                      name="gw-front2", unix_only=self.sock)

@@ -89,6 +89,8 @@ WriteVerdict check_write_origin(const WriteRequest& w);
 // 없으면 None(보지 않음), 숫자(따옴표로 싸도 됨)면 Version, 그 밖(빈 따옴표·*·여러 개·음수)은 Bad(400)
 enum class IfMatch { None, Version, Bad };
 IfMatch parse_if_match(const std::string& header, long long& version);
+// 설정 쓰기(set_config·save_preset)면 If-Match 를 Manager 요청 if_version 으로. 머리가 이상하면 false(400). 다른 op 는 보지 않음
+bool put_if_version(const std::string& op, const std::string& if_match, Json& req);
 
 // ---- 운용/개발 모드(docs/command-path.md 3장) ----
 bool is_worker_command(const std::string& path);  // POST /workers/<id>/command 경로
@@ -164,10 +166,14 @@ private:
 struct RecordFields {
     std::string t, user, role, mode, remote, method, path, cmd, from;
     std::string advisory;  // mission의 "운용이었으면 막힘"(JSON 글, docs/modes.md). 있을 때만 칸이 생김
+    std::string rid;       // 요청 ID(X-Request-Id, 기준 O2·I3). 있을 때만 칸이 생김
     int code = 0;
     double ms = 0;
 };
 std::string record_line(const RecordFields& f);  // JSON 한 줄 + "\n"
+
+// 요청 ID(기준 O2·I3): 앞단(nginx $request_id)·호출자가 준 X-Request-Id 가 [A-Za-z0-9._-] 8~64자면 그것, 아니면 fallback
+std::string request_id_of(const std::string& header, const std::string& fallback);
 
 // Cookie 헤더에서 이름의 값(같은 이름이 여럿이면 마지막, 없으면 "")
 std::string cookie_value(const std::string& header, const std::string& name);

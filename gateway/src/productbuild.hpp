@@ -46,6 +46,7 @@ private:
     std::mutex mu_;  // st_, pid_, 프로필 캐시
     BuildState st_;
     pid_t pid_ = -1;
+    double started_mono_ = 0, finished_mono_ = 0;  // 걸린 시간은 단조 시계로(벽시계가 바뀌어도 맞게, 기준 B15)
     double profiles_t_ = -1e18;
     Json profiles_ = Json::array();
     std::thread reader_;

@@ -58,7 +58,7 @@ std::vector<std::string> ProductBuild::env_extra() const {
 }
 
 Json ProductBuild::profiles() {
-    const double now = wall_now();
+    const double now = mono_now();  // 캐시 나이(단조)
     {
         std::lock_guard<std::mutex> lock(mu_);
         if (now - profiles_t_ <= kProfilesCacheS) return profiles_;
@@ -138,10 +138,14 @@ Json ProductBuild::status() {
         for (size_t i = from; i < st_.log.size(); ++i) log.push_back(st_.log[i]);
         s["log"] = log;
     }
-    if (s.contains("started") && py_truthy(s["started"])) {
-        const double end = (s.contains("finished") && py_truthy(s["finished"])) ? s["finished"].get<double>() : wall_now();
-        s["elapsed"] = py_round(end - s["started"].get<double>(), 1);
+    double t0, t1;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        t0 = started_mono_;
+        t1 = finished_mono_;
     }
+    if (s.contains("started") && py_truthy(s["started"]) && t0 > 0)
+        s["elapsed"] = py_round((t1 > 0 ? t1 : mono_now()) - t0, 1);
     s["last"] = last();
     s["profiles"] = profiles();
     return s;
@@ -179,7 +183,9 @@ Json ProductBuild::start(const std::string& profile, const std::string& power_mo
         st["login"] = login.empty() ? Json(nullptr) : Json(login);
         st["pct"] = 0;
         st["step"] = "시작";
-        st["started"] = wall_now();
+        st["started"] = wall_now();  // 보여 주는 시각(벽시계). 걸린 시간은 started_mono_
+        started_mono_ = mono_now();
+        finished_mono_ = 0;
         st["finished"] = nullptr;
         st["error"] = nullptr;
         st["result"] = nullptr;
@@ -237,6 +243,7 @@ void ProductBuild::read_output(pid_t pid, int fd) {
     {
         std::lock_guard<std::mutex> lock(mu_);
         st_.finish(code, wall_now());
+        finished_mono_ = mono_now();
         pid_ = -1;
         state = st_.st.value("state", "");
         error = py_truthy(st_.st.value("error", Json(nullptr))) ? py_str(st_.st["error"]) : "";

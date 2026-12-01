@@ -1,6 +1,7 @@
 #include "access.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 #include "crypto.hpp"
@@ -435,11 +436,30 @@ std::string record_line(const RecordFields& f) {
     o["from"] = f.from.empty() ? Json(nullptr) : Json(cut(f.from, 80));  // 워커 명령의 보낸 곳(docs/command-path.md)
     o["code"] = f.code;
     o["ms"] = std::round(f.ms * 10) / 10;
+    if (!f.rid.empty()) o["rid"] = cut(f.rid, 64);
     if (!f.advisory.empty()) {
         Json a = Json::parse(f.advisory, nullptr, false);
         o["advisory"] = a.is_discarded() ? Json(cut(f.advisory, 512)) : a;
     }
     return compact(o) + "\n";
+}
+
+bool put_if_version(const std::string& op, const std::string& if_match, Json& req) {
+    if (op != "set_config" && op != "save_preset") return true;
+    long long want = 0;
+    switch (parse_if_match(if_match, want)) {
+        case IfMatch::None: return true;
+        case IfMatch::Version: req["if_version"] = want; return true;
+        case IfMatch::Bad: return false;
+    }
+    return true;
+}
+
+std::string request_id_of(const std::string& header, const std::string& fallback) {
+    if (header.size() < 8 || header.size() > 64) return fallback;
+    for (char c : header)
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.')) return fallback;
+    return header;
 }
 
 std::string cookie_value(const std::string& header, const std::string& name) {

@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "posix_fs.hpp"
+#include "store_contract.hpp"
 #include "publisher.hpp"
 #include "resources.hpp"
 #include "store.hpp"
@@ -215,8 +216,28 @@ void test_sampler_cache() {
 
 }  // namespace
 
+// 포트 계약(A18): 가짜 FakeStore(test_core)와 같은 계약 시험을 실제 pm.store 스레드에
+void test_store_contract() {
+    pm::StoreThread store(2.0, 64);
+    store.start();
+    store_contract(store, [&] {
+        const double end = now() + 10;
+        while (store.in_flight() > 0 && now() < end) {
+            pollfd p{store.wake_fd(), POLLIN, 0};
+            ::poll(&p, 1, 50);
+            store.poll(now());
+        }
+        store.poll(now());
+    }, tmpdir(), [](bool ok, const char* what) {
+        if (!ok) std::cerr << "store contract: " << what << "\n";
+        CHECK(ok);
+    });
+    store.stop(2.0);
+}
+
 int main() {
     test_store();
+    test_store_contract();
     std::cout << "store done\n";
     test_publisher();
     std::cout << "publisher done\n";

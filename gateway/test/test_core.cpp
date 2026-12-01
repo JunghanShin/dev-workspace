@@ -792,6 +792,20 @@ void test_breaker() {
     CHECK(!b.open() && b.allow(14.8) && b.allow(14.8));
 }
 
+void test_request_id() {
+    CHECK(request_id_of("abcd1234", "fb") == "abcd1234");
+    CHECK(request_id_of("trace-1.2_x", "fb") == "trace-1.2_x");
+    CHECK(request_id_of("short", "fb") == "fb");
+    CHECK(request_id_of("bad id with space", "fb") == "fb");
+    CHECK(request_id_of("a\nb12345678", "fb") == "fb");
+    CHECK(request_id_of(std::string(65, 'a'), "fb") == "fb");
+    RecordFields f;
+    f.rid = "r123";
+    CHECK(record_line(f).find("\"rid\":\"r123\"") != std::string::npos);
+    f.rid.clear();
+    CHECK(record_line(f).find("rid") == std::string::npos);
+}
+
 void test_if_match() {
     long long v = -1;
     CHECK(parse_if_match("", v) == IfMatch::None && v == -1);
@@ -935,6 +949,7 @@ int main() {
     test_media_auth();
     test_write_origin();
     test_if_match();
+    test_request_id();
     test_breaker();
     test_mediamtx_yaml();
     std::cout << (g_fail ? "FAILED " : "OK ") << g_checks - g_fail << "/" << g_checks << " checks\n";

@@ -219,10 +219,12 @@ class FakeCommandWorker(UnixServer):
     def __init__(self, path, name):
         self.name = name
         self.requests = []
+        self.traces = []  # 게이트웨이가 붙인 추적용 요청 ID(trace_id, O2) — requests 모양 시험과 섞이지 않게 따로
         super().__init__(path)
 
     def handle(self, c):
         req = json.loads(self.read_line(c))
+        self.traces.append(req.pop("trace_id", None))
         self.requests.append(req)
         cmd = req.get("cmd")
         if cmd == "slow":
@@ -1015,6 +1017,9 @@ class Commands(unittest.TestCase):
         st, _, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": "x", "request_id": "r-1"})
         self.assertEqual(st, 200)
         self.assertEqual(T["w1"].requests[-1], {"cmd": "x", "args": {}, "from": "screen", "request_id": "r-1"})
+        # 추적용 요청 ID(O2): 호출자가 준 X-Request-Id 가 워커 명령까지(없으면 게이트웨이가 만든 것)
+        st, _, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": "x"}, headers={"X-Request-Id": "trace-abcdef12"})
+        self.assertEqual(T["w1"].traces[-1], "trace-abcdef12")
         n = len(T["w1"].requests)
         for bad in (7, "", "x" * 129):
             with self.subTest(bad=bad):
@@ -2382,9 +2387,10 @@ class CommandLog(unittest.TestCase):
         finally:
             srv.stop()
         lines = log_lines(data)
-        keys = {"t", "user", "role", "mode", "remote", "method", "path", "cmd", "from", "code", "ms"}
+        keys = {"t", "user", "role", "mode", "remote", "method", "path", "cmd", "from", "code", "ms", "rid"}
         for l in lines:
             self.assertEqual(set(l), keys, l)
+            self.assertRegex(l["rid"], r"^[0-9a-f]{16}$")  # nginx 없이 직접: 게이트웨이가 만든 요청 ID
         got = [(l["user"], l["role"], l["mode"], l["method"], l["path"], l["cmd"], l["code"]) for l in lines]
         self.assertEqual(got, [
             ("m1", "-", "operation", "POST", "/api/auth/login", "login", 401),
