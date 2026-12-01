@@ -10,6 +10,7 @@
 
 #include "auth.hpp"
 #include "sys.hpp"
+#include "totp.hpp"
 #include "ui_rules.hpp"
 
 namespace gw {
@@ -21,6 +22,7 @@ const char* const kCliUsage =
     "       gateway user passwd <name>\n"
     "       gateway user del <name>\n"
     "       gateway user list\n"
+    "       gateway user totp <name> [off]   (multi-factor: prints the authenticator URI once; off removes it)\n"
     "       gateway token add <user> <token-name>\n"
     "       gateway token del <user> <token-name>\n"
     "  (WORKSPACE_DATA=<data folder>; file <data>/config/users.json; passwords are read from the terminal or stdin)\n";
@@ -116,8 +118,9 @@ int users_cli(int argc, char** argv) {
         for (const auto& u : db.users) {
             std::string toks;
             for (const auto& t : u.tokens) toks += (toks.empty() ? "" : ",") + t.name;
-            std::printf("%s\t%s\t%s\ttokens: %s\n", u.name.c_str(), role_name(u.role),
-                        u.password_hash.empty() ? "no password" : "password", toks.empty() ? "-" : toks.c_str());
+            std::printf("%s\t%s\t%s\ttokens: %s%s\n", u.name.c_str(), role_name(u.role),
+                        u.password_hash.empty() ? "no password" : "password", toks.empty() ? "-" : toks.c_str(),
+                        u.totp.empty() ? "" : "\tauthenticator");
         }
         return 0;
     }
@@ -175,6 +178,25 @@ int users_cli(int argc, char** argv) {
         std::fprintf(stderr, "token %s for %s (shown once; use: Authorization: Bearer <token>)\n", tname.c_str(),
                      u->name.c_str());
         std::printf("%s\n", token.c_str());
+        return 0;
+    }
+    // 다중 인증(기준 S14): 비밀을 만들어 인증 앱에 넣을 주소를 한 번 보여 준다. off 는 되돌리기(앱을 잃었을 때 — 이 장비의
+    // 계정 셸이 있는 사람만, 복구 흐름 docs/gateway.md)
+    if (what == "user" && sub == "totp" && (argc == 4 || (argc == 5 && std::string(argv[4]) == "off"))) {
+        User* u = db.find(argv[3]);
+        if (!u) return fail(std::string("no user ") + argv[3]);
+        if (argc == 5) {
+            if (u->totp.empty()) return fail(u->name + " has no authenticator");
+            u->totp.clear();
+            if (int rc = save()) return rc;
+            std::printf("authenticator removed for %s (password alone again)\n", u->name.c_str());
+            return 0;
+        }
+        u->totp = base32_encode(random_bytes(20));
+        if (int rc = save()) return rc;
+        std::fprintf(stderr, "authenticator for %s (shown once; add it to the app, then log in with password + 6-digit code)\n",
+                     u->name.c_str());
+        std::printf("%s\n", totp_uri("Workspace", u->name, u->totp).c_str());
         return 0;
     }
     if (what == "token" && sub == "del" && argc == 5) {

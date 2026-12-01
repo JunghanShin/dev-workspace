@@ -2160,6 +2160,44 @@ class AuthOn(unittest.TestCase):
         self.assertTrue(m1["password_hash"].startswith("pbkdf2-sha256$1000$"))
         self.assertNotIn(PASSWORDS["m1"], json.dumps(users))
 
+    def test_totp_login_and_recovery(self):
+        """다중 인증(기준 S14): 고른 계정은 비밀번호 + 6자리 코드, 같은 코드 두 번 거절, 앱을 잃으면 장비 셸에서 off(복구)"""
+        import base64, hashlib, hmac, struct, urllib.parse
+
+        def code(secret, t):
+            key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+            h = hmac.new(key, struct.pack(">Q", int(t) // 30), hashlib.sha1).digest()
+            o = h[19] & 15
+            return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7fffffff) % 1000000)
+        before = users_count(self.srv)
+        add_user(self.data, "mfa1", "maintainer", "mfa-pass-1")
+        r = gw_cli(self.data, "user", "totp", "mfa1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        uri = r.stdout.strip()
+        self.assertTrue(uri.startswith("otpauth://totp/Workspace:mfa1?"), uri)
+        secret = urllib.parse.parse_qs(urllib.parse.urlparse(uri).query)["secret"][0]
+        self.assertIn("mfa1\tmaintainer\tpassword\ttokens: -\tauthenticator", gw_cli(self.data, "user", "list").stdout)
+        time.sleep(1.2)  # 사용자 파일 다시 읽기
+        st, obj, _ = self.srv.json("POST", "/api/auth/login", {"name": "mfa1", "password": "mfa-pass-1"})
+        self.assertEqual((st, obj["error"]["code"]), (401, "otp_required"))
+        st, _, _ = self.srv.json("POST", "/api/auth/login", {"name": "mfa1", "password": "mfa-pass-1", "otp": "000000"
+                                                             if code(secret, time.time()) != "000000" else "111111"})
+        self.assertEqual(st, 401)
+        c = code(secret, time.time())
+        st, _, _ = self.srv.json("POST", "/api/auth/login", {"name": "mfa1", "password": "mfa-pass-1", "otp": c})
+        self.assertEqual(st, 200)
+        st, _, _ = self.srv.json("POST", "/api/auth/login", {"name": "mfa1", "password": "mfa-pass-1", "otp": c})
+        self.assertEqual(st, 401)  # 같은 코드 다시
+        st, _, _ = self.srv.json("POST", "/api/auth/login", {"name": "mfa1", "password": "wrong", "otp": code(secret, time.time())})
+        self.assertEqual(st, 401)  # 코드가 맞아도 비밀번호가 틀리면
+        # 복구: 장비 계정 셸에서 off → 비밀번호만으로 다시
+        self.assertEqual(gw_cli(self.data, "user", "totp", "mfa1", "off").returncode, 0)
+        time.sleep(1.2)
+        st, _, _ = self.srv.json("POST", "/api/auth/login", {"name": "mfa1", "password": "mfa-pass-1"})
+        self.assertEqual(st, 200)
+        self.assertEqual(gw_cli(self.data, "user", "del", "mfa1").returncode, 0)
+        self.assertTrue(wait_for(lambda: users_count(self.srv) == before, 5))  # 다음 시험이 사용자 수를 센다
+
     def test_default_iterations(self):
         """반복 수를 정하지 않으면 200000(docs/gateway.md 3장)"""
         data = tempfile.mkdtemp(prefix="iter", dir=T["tmp"])

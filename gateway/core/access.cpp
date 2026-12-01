@@ -1,5 +1,7 @@
 #include "access.hpp"
 
+#include <cstring>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -167,6 +169,12 @@ bool parse_users(const std::string& text, UsersDb& out, std::string& err) {
             }
             x.tokens.push_back({t["name"].get<std::string>(), t["hash"].get<std::string>()});
         }
+        const Json totp = u.value("totp", Json(""));
+        if (!totp.is_string()) {
+            err = "user " + x.name + ": totp must be a string";
+            return false;
+        }
+        x.totp = totp.get<std::string>();
         db.users.push_back(std::move(x));
     }
     out = std::move(db);
@@ -178,7 +186,9 @@ std::string dump_users(const UsersDb& db) {
     for (const auto& u : db.users) {
         Json toks = Json::array();
         for (const auto& t : u.tokens) toks.push_back(Json{{"name", t.name}, {"hash", t.hash}});
-        users.push_back(Json{{"name", u.name}, {"role", role_name(u.role)}, {"password_hash", u.password_hash}, {"tokens", toks}});
+        Json one = Json{{"name", u.name}, {"role", role_name(u.role)}, {"password_hash", u.password_hash}, {"tokens", toks}};
+        if (!u.totp.empty()) one["totp"] = u.totp;
+        users.push_back(one);
     }
     return Json{{"users", users}}.dump(2) + "\n";
 }
@@ -239,8 +249,11 @@ bool open_path(const std::string& path, bool ui_enabled) {
     if (!ui_enabled) return false;
     if (path == "/" || path == "/index.html") return true;
     // 화면 파일 자체에는 데이터가 없다. 데이터는 /api·REST 경로에서 본다
-    for (const char* p : {"/api/", "/workers", "/system", "/logs", "/records", "/history", "/workspace"})
-        if (starts_with(path, p)) return false;
+    // 경로 마디 단위로 본다: /system·/system/… 는 데이터, /system.js 는 화면 파일(로그인 켬에서 화면이 막히던 것)
+    for (const char* p : {"/api", "/workers", "/system", "/logs", "/records", "/history", "/workspace"}) {
+        const size_t n = std::strlen(p);
+        if (starts_with(path, p) && (path.size() == n || path[n] == '/')) return false;
+    }
     for (const char* e : {".html", ".js", ".css", ".svg", ".png", ".ico", ".woff2", ".json"})
         if (ends_with(path, e)) return true;
     return false;

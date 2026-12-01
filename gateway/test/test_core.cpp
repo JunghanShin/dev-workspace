@@ -18,6 +18,7 @@
 #include "profile_rules.hpp"
 #include "routes.hpp"
 #include "settings.hpp"
+#include "totp.hpp"
 #include "stream_state.hpp"
 #include "text.hpp"
 #include "ui_rules.hpp"
@@ -556,6 +557,10 @@ void test_roles() {
         CHECK(n == c.need);
     }
     CHECK(classify("GET", "/kit.js", false) == Need::Read);  // 화면 끔이면 화면 파일도 열지 않음
+    // 화면 파일 이름이 데이터 경로로 시작해도(system.js·workspace.js) 화면 파일이다. 데이터 경로 마디는 그대로 닫힘
+    CHECK(open_path("/system.js", true) && open_path("/workspace.css", true) && open_path("/icons.js", true));
+    CHECK(!open_path("/system", true) && !open_path("/system/disk.json", true) && !open_path("/api/x.js", true) &&
+          !open_path("/workers/a/panel.js", true));
     const Role roles[] = {Role::None, Role::Viewer, Role::Operator, Role::Maintainer};
     const bool expect[4][4] = {  // [역할][Open, Read, Operate, Maintain]
         {true, false, false, false},
@@ -774,6 +779,25 @@ void test_mediamtx_yaml() {
 }
 
 // 교차 출처 쓰기(S4): 다른 웹페이지가 보내는 쓰기는 거절, 이 보드 화면·토큰·도구는 통과
+// 다중 인증 TOTP(기준 S14): 공개 벡터 RFC 2202(HMAC-SHA1)·RFC 4648(base32)·RFC 6238 부록 B(SHA1, 끝 6자리)
+void test_totp() {
+    CHECK_EQ(to_hex(hmac_sha1(std::string(20, '\x0b'), "Hi There")), std::string("b617318655057264e28bc0b6fb378c8ef146be00"));
+    CHECK_EQ(base32_encode("foobar"), std::string("MZXW6YTBOI"));
+    std::string back;
+    CHECK(base32_decode("mzxw 6ytb oi", back) && back == "foobar");
+    CHECK(!base32_decode("not!base32", back));
+    const std::string key = "12345678901234567890";
+    CHECK_EQ(totp_code(key, 59), std::string("287082"));
+    CHECK_EQ(totp_code(key, 1111111109), std::string("081804"));
+    CHECK_EQ(totp_code(key, 1234567890), std::string("005924"));
+    uint64_t last = 0;
+    CHECK(totp_check(key, totp_code(key, 1234567890), 1234567890, last));
+    CHECK(!totp_check(key, totp_code(key, 1234567890), 1234567890, last));  // 같은 코드 다시
+    CHECK(totp_check(key, totp_code(key, 1234567890 + 30), 1234567890 + 15, last));  // 한 칸 앞(시계 어긋남) 허용
+    CHECK(!totp_check(key, totp_code(key, 1234567890 + 120), 1234567890, last));    // 멀면 거절
+    CHECK(!totp_check(key, "12345", 1234567890, last));
+}
+
 // 불변식(기준 C13): 로그인을 켰을 때 권한 없이 지나간 요청을 판정과 따로 잡는다
 void test_passed_without_right() {
     struct On : Auth {
@@ -980,6 +1004,7 @@ int main() {
     test_request_id();
     test_breaker();
     test_passed_without_right();
+    test_totp();
     test_mediamtx_yaml();
     std::cout << (g_fail ? "FAILED " : "OK ") << g_checks - g_fail << "/" << g_checks << " checks\n";
     return g_fail ? 1 : 0;

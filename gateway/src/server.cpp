@@ -649,7 +649,7 @@ Reply Gateway::own(Own o, const RequestView& rq, const std::function<Body()>& bo
             const std::string name = body_str(b.value, "name"), password = body_str(b.value, "password");
             if (name.empty() || password.empty())
                 return json_error(400, "bad_request", "body must be {\"name\": \"...\", \"password\": \"...\"}");
-            const auto res = auth_on_->login(name, password, remote);
+            const auto res = auth_on_->login(name, password, remote, body_str(b.value, "otp"));
             // 기록: 있는 사용자 이름만(없는 이름 칸에 비밀번호를 잘못 넣었을 수도 있어서)
             ctx.user_set = true;
             ctx.user = res.known_user ? name : "?";

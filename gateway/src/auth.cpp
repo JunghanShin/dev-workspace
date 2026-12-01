@@ -13,6 +13,7 @@
 #include "log.hpp"
 #include "routes.hpp"
 #include "sys.hpp"
+#include "totp.hpp"
 
 namespace gw {
 
@@ -184,7 +185,8 @@ Decision AuthOn::authorize(const Identity& who, const RequestView& rq) {
     return d;
 }
 
-AuthOn::LoginResult AuthOn::login(const std::string& name, const std::string& password, const std::string& remote) {
+AuthOn::LoginResult AuthOn::login(const std::string& name, const std::string& password, const std::string& remote,
+                                  const std::string& otp) {
     LoginResult r;
     const double now = mono_now();
     const double wait = limiter_.locked_for(remote, now);
@@ -207,6 +209,21 @@ AuthOn::LoginResult AuthOn::login(const std::string& name, const std::string& pa
         r.code = "unauthorized";
         r.message = "wrong name or password";
         return r;
+    }
+    if (!u->totp.empty()) {  // 다중 인증을 고른 계정(기준 S14): 비밀번호가 맞아도 코드가 더 든다
+        std::string key;
+        bool good = false;
+        if (!otp.empty() && base32_decode(u->totp, key)) {
+            std::lock_guard<std::mutex> lock(otp_mu_);
+            good = totp_check(key, otp, static_cast<uint64_t>(wall_now()), otp_used_[u->name]);
+        }
+        if (!good) {
+            if (!otp.empty()) limiter_.failure(remote, now);  // 틀린 코드는 실패로 센다(코드를 맞혀 보지 못하게)
+            r.status = 401;
+            r.code = otp.empty() ? "otp_required" : "unauthorized";
+            r.message = otp.empty() ? "this account needs a 6-digit code from its authenticator app" : "wrong code";
+            return r;
+        }
     }
     limiter_.success(remote);
     r.sid = to_hex(random_bytes(32));
@@ -238,6 +255,7 @@ Role AuthOn::media_role(const MediaRequest& rq, std::string& who) {
         bool ok = false;
         if (u && !u->password_hash.empty()) ok = verify_password(u->password_hash, rq.password);
         else burn_password_time(rq.password);
+        if (ok && !u->totp.empty()) ok = false;  // 다중 인증 계정은 영상에도 비밀번호만으로 못 들어온다(토큰으로)
         if (ok) {
             limiter_.success(key);
             who = u->name;

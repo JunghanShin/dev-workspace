@@ -11,6 +11,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -69,7 +70,8 @@ public:
         bool known_user = false;   // 기록용: 있는 사용자 이름이었나(없는 이름은 기록하지 않음)
         double retry_after = 0;    // 429면 남은 초
     };
-    LoginResult login(const std::string& name, const std::string& password, const std::string& remote);
+    // otp: 다중 인증(기준 S14)을 고른 계정의 6자리 코드(아니면 무시). 고른 계정이 코드 없이 오면 401 otp_required
+    LoginResult login(const std::string& name, const std::string& password, const std::string& remote, const std::string& otp = "");
     void logout(const std::string& sid) { sessions_.remove(sid); }
     bool has_users();
     // 영상(MediaMTX authMethod http, docs/media-auth.md) 자격 → 역할(못 알아내면 None). 사용자별 토큰(token 칸, 또는
@@ -85,6 +87,8 @@ private:
     Sessions sessions_;
     LoginLimiter limiter_;
     std::atomic<bool> warned_empty_{false};
+    std::mutex otp_mu_;                          // otp_used_ (I/O 없음)
+    std::map<std::string, uint64_t> otp_used_;   // 사용자 → 마지막으로 받은 코드 칸(같은 코드 두 번 거절)
 };
 
 }  // namespace gw

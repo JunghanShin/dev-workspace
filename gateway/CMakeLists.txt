@@ -45,6 +45,7 @@ add_library(gw_core STATIC
     core/board_parse.cpp
     core/pipeline.cpp
     core/crypto.cpp
+    core/totp.cpp
     core/access.cpp
     core/settings.cpp
     core/media_auth.cpp

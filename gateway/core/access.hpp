@@ -49,6 +49,7 @@ struct User {
     Role role = Role::None;
     std::string password_hash;
     std::vector<UserToken> tokens;
+    std::string totp;  // 다중 인증(기준 S14) 비밀(base32). 비면 없음 — 있으면 비밀번호 로그인에 6자리 코드가 더 든다
 };
 struct UsersDb {
     std::vector<User> users;
