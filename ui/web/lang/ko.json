@@ -260,5 +260,6 @@
  "err.method_not_allowed": "이 주소에서 할 수 없는 동작입니다",
  "err.confirmation_required": "확인이 필요합니다",
  "err.cross_origin": "다른 화면에서 온 요청이라 막았습니다",
- "err.unsupported_media_type": "본문 형식이 맞지 않습니다"
+ "err.unsupported_media_type": "본문 형식이 맞지 않습니다",
+ "srv.build.chk.strip": "심볼 제거(strip)"
 }

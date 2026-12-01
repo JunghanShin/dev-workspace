@@ -109,7 +109,8 @@ chown -R "$(id -u "$OWNER"):$(id -g "$OWNER")" "$DATA"
 # 사용자가 하나도 없으면 관리 계정 admin(maintainer)과 원격 화면용 토큰 remote를 만들어 root 만 읽는 파일(<PREFIX>/first-account.txt)에 둔다.
 # 나중에 바꾸기: sudo -u <계정> WORKSPACE_DATA=<데이터> <PREFIX>/current/gateway/bin/gateway user passwd admin / token add …
 GW="$REL/gateway/bin/gateway"
-gw_cli() { sudo -u "$OWNER" env WORKSPACE_DATA="$DATA" "$GW" "$@"; }
+# 계정 권한으로(시작 셸과 같은 setpriv — sudo 가 없는 장비에서도)
+gw_cli() { setpriv --reuid="$(id -u "$OWNER")" --regid="$(id -g "$OWNER")" --init-groups env WORKSPACE_DATA="$DATA" HOME="$(getent passwd "$OWNER" | cut -d: -f6)" "$GW" "$@"; }
 LOGIN="$(cat "$REL/PRODUCT_LOGIN" 2>/dev/null || echo off)"
 if [[ "$LOGIN" == on && -x "$GW" ]] && [[ -z "$(gw_cli user list 2>/dev/null)" ]]; then
   PASS="$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"

@@ -1,6 +1,6 @@
 # 커밋 검사(dev/check.sh)를 GitHub 러너에서.
 #   push(모든 브랜치)  → dev/check.sh --quick       Python 시험만(구조·계약·문서 버전)
-#   PR                 → dev/check.sh --no-tsan     전체 빌드·ctest(워커 WORKER_WORKSPACE ON/OFF), TSan 뺌
+#   PR                 → dev/check.sh --no-tsan     전체 빌드·ctest(워커 WORKER_WORKSPACE ON/OFF), TSan 뺌 + 실기동 e2e(root)
 #   태그 v*            → dev/check.sh               전체 + ThreadSanitizer
 #   손으로(Actions 탭) → 전체, tsan 고르면 TSan까지
 # Jetson(크로스 빌드·QEMU) 시험은 여기서 하지 않는다(design.md 11.3, 워커마다 jetson-build --test)
@@ -49,6 +49,8 @@ jobs:
       - name: "dev/check.sh (PR은 --no-tsan, 태그는 TSan 포함)"
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* || "${{ inputs.tsan }}" == true ]]; then bash dev/check.sh; else bash dev/check.sh --no-tsan; fi
+      - name: "실기동 e2e(dev/e2e-product.sh: 묶음 → install.sh → 시작 → HTTPS·로그인·워커, 기준 Q2)"
+        run: sudo bash dev/e2e-product.sh
       - name: 실패 로그 올리기
         if: failure()
         uses: actions/upload-artifact@v4

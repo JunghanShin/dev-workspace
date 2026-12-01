@@ -1,5 +1,7 @@
 #include "log.hpp"
 
+#include "worker/logline.hpp"
+
 #include <sys/time.h>
 
 #include <atomic>
@@ -38,17 +40,10 @@ void log(Level level, const char* fmt, ...) {
     va_start(ap, fmt);
     std::vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
-    timeval tv{};
-    gettimeofday(&tv, nullptr);
-    tm t{};
-    localtime_r(&tv.tv_sec, &t);
-    char ts[32];
-    std::strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &t);
     const char* name = level == Level::Debug ? "DEBUG" : level == Level::Info ? "INFO"
                      : level == Level::Warning ? "WARNING" : "ERROR";
     std::lock_guard<std::mutex> lock(g_mu);
-    std::fprintf(stderr, "%s,%03d %s workspace.gateway: %s\n", ts, static_cast<int>(tv.tv_usec / 1000), name, msg);
-    std::fflush(stderr);
+    worker::write_log_line("workspace.gateway", name, msg);  // 형식(글 | WORKSPACE_LOG_FORMAT=json)·양 예산(기준 O1) 한 곳
 }
 
 }  // namespace gw

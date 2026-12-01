@@ -32,10 +32,10 @@ void Module::start(worker::Host&) { attach(); }
 
 void Module::attach() {
     // 포트 구독은 start에서(설정이 끝난 뒤). 콜백은 워커 루프 안에서 불린다: 짧게 끝낸다
-    src_.subscribe([this](const source::Sample& s) { on_sample(s); });
+    src_.subscribe([this](const ports::Sample& s) { on_sample(s); });
 }
 
-void Module::on_sample(const source::Sample& s) {
+void Module::on_sample(const ports::Sample& s) {
     double sum = 0;
     for (float v : *s.values) sum += v;
     win_.add(s.values->empty() ? 0.0 : sum / static_cast<double>(s.values->size()));

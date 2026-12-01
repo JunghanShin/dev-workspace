@@ -18,6 +18,7 @@
 
 #include "json_util.hpp"
 #include "store_contract.hpp"
+#include "port_contracts.hpp"
 #include "connections.hpp"
 #include "peers.hpp"
 #include "posix_fs.hpp"
@@ -114,7 +115,7 @@ struct FakeSpawner : pm::Spawner {
     std::vector<pm::SpawnSpec> spawned;
     std::vector<std::pair<int, int>> signals, group_kills;
     int spawn(const pm::SpawnSpec& spec, std::string& err) override {
-        if (fail) {
+        if (fail || (!spec.argv.empty() && !executable(spec.argv[0]))) {  // 실제처럼 없는 실행 파일은 못 띄움(계약 A18)
             err = "[Errno 2] No such file or directory: 'x'";
             return -1;
         }
@@ -123,7 +124,7 @@ struct FakeSpawner : pm::Spawner {
     }
     void signal(int pid, int sig) override { signals.emplace_back(pid, sig); }
     void kill_group(int pgid, int sig) override { group_kills.emplace_back(pgid, sig); }
-    bool executable(const std::string& p) override { return p.find("missing") == std::string::npos; }
+    bool executable(const std::string& p) override { return p.find("missing") == std::string::npos && p.find("/no/such/") == std::string::npos; }
     int count(int sig) const {
         int n = 0;
         for (auto& s : signals) n += s.second == sig;
@@ -932,6 +933,20 @@ TEST(store_port_contract_fake) {
     FakeStore store;
     store_contract(store, [&] { store.flush(); }, tmpdir(), [](bool ok, const char* what) {
         if (!ok) std::cerr << "store contract: " << what << "\n";
+        CHECK(ok);
+    });
+}
+
+// 포트 계약(A18): Spawner·Clock 의 가짜도 실제와 같은 계약(test_threads 가 실제에 같은 시험)
+TEST(spawner_clock_contract_fake) {
+    FakeSpawner sp;
+    spawner_contract(sp, [](bool ok, const char* what) {
+        if (!ok) std::cerr << "port contract: " << what << "\n";
+        CHECK(ok);
+    });
+    FakeClock clock;
+    clock_contract(clock, [](bool ok, const char* what) {
+        if (!ok) std::cerr << "port contract: " << what << "\n";
         CHECK(ok);
     });
 }

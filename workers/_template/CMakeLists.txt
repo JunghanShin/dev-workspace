@@ -18,6 +18,7 @@ enable_testing()
 
 add_subdirectory(lib/libworker)    # 실행 뼈대(+ WORKER_WORKSPACE면 워크스페이스 연동)
 add_subdirectory(lib/libframebus)  # 데이터 버스(큰 데이터를 워커 사이에 복사 없이)
+add_subdirectory(lib/ports)      # 계약 꾸러미(모듈 사이 포트, 헤더만)
 add_subdirectory(lib/source)
 add_subdirectory(lib/processor)
 add_subdirectory(lib/peer)

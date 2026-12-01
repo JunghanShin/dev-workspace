@@ -23,6 +23,7 @@
 #include "resources.hpp"
 #include "settings.hpp"
 #include "spawner.hpp"
+#include "steady_clock.hpp"
 #include "store.hpp"
 #include "supervisor.hpp"
 #include "worker/thread.hpp"
@@ -30,24 +31,6 @@
 extern char** environ;
 
 namespace {
-
-class SteadyClock : public pm::Clock {
-public:
-    double mono() override {
-        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    }
-    std::string now_iso() override {
-        // 지역 시각 + 오프셋 "+09:00"(Python datetime.isoformat(timespec="seconds"))
-        const time_t t = std::time(nullptr);
-        tm lt{};
-        localtime_r(&t, &lt);
-        char buf[40];
-        std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%S%z", &lt);
-        std::string s = buf;
-        if (s.size() >= 5) s.insert(s.size() - 2, ":");
-        return s;
-    }
-};
 
 std::string env_or(const char* key, const std::string& dflt) {
     const char* v = std::getenv(key);
@@ -138,7 +121,7 @@ int main(int argc, char** argv) {
     for (char** e = environ; e && *e; ++e)
         if (std::strncmp(*e, "NOTIFY_SOCKET=", 14) != 0) env.emplace_back(*e);  // systemd 알림 소켓은 워커에 안 넘긴다(아래)
 
-    SteadyClock clock;
+    pm::SteadyClock clock;
     // 맡겨진 워커 cgroup(시작 셸이 systemd Delegate 로 받은 칸을 나눠 준다, 기준 C7·C8). 없으면 상한 없이
     const char* cg = std::getenv("WORKSPACE_CGROUP");
     pm::PosixSpawner spawner(cg ? cg : "");

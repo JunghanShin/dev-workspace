@@ -10,7 +10,7 @@ target_compile_options(source_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(source STATIC src/module.cpp)
 target_include_directories(source PUBLIC include)
-target_link_libraries(source PUBLIC source_core worker framebus)
+target_link_libraries(source PUBLIC source_core worker framebus ports)
 target_compile_options(source PRIVATE -Wall -Wextra -Wpedantic)
 
 if(BUILD_TESTING)

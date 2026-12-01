@@ -27,7 +27,6 @@ target_link_libraries(pm_lib PUBLIC Threads::Threads)
 
 add_library(pm_core STATIC
     core/json_util.cpp
-    core/log.cpp
     core/schema.cpp
     core/process_opts.cpp
     core/worker_files.cpp
@@ -39,6 +38,7 @@ target_include_directories(pm_core PUBLIC core lib/third_party)
 target_compile_options(pm_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(pm_src STATIC
+    src/log.cpp
     src/posix_fs.cpp
     src/store.cpp
     src/spawner.cpp

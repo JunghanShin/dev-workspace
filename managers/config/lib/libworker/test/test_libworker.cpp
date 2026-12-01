@@ -26,6 +26,8 @@
 #include "worker/input_check.hpp"
 #include "worker/command_server.hpp"
 #include "worker/backoff.hpp"
+#include "worker/client.hpp"
+#include "worker/logline.hpp"
 #include "worker/fs.hpp"
 #include "worker/guard.hpp"
 #include "worker/inputs.hpp"
@@ -890,6 +892,86 @@ static void backoff_grows_with_jitter() {
     CHECK(differs);
 }
 
+// 바깥 의존 흉내(기준 Q7): 명령 상대가 없음·깨진 응답·끊김·일부 응답 뒤 매달림·느림일 때 send_command 는 상한 안에 오류로 돌아온다
+static void client_dependency_faults() {
+    const std::string path = "/tmp/test_faults_" + std::to_string(getpid()) + ".sock";
+    std::remove(path.c_str());
+    auto t0 = std::chrono::steady_clock::now();
+    auto elapsed_ms = [&] { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count(); };
+    // 없음: 소켓 파일이 없다
+    auto r = worker::send_command(path, "x.get", nlohmann::json::object(), 300ms);
+    CHECK(!r.value("ok", true) && r["error"]["code"] == "connect");
+    const int lfd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    sockaddr_un a{};
+    a.sun_family = AF_UNIX;
+    std::strncpy(a.sun_path, path.c_str(), sizeof(a.sun_path) - 1);
+    CHECK(::bind(lfd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(lfd, 8) == 0);
+    std::atomic<int> mode{0};  // 0 깨진 줄, 1 끊김, 2 일부 뒤 매달림, 3 느림
+    std::atomic<bool> stop{false};
+    std::thread srv([&] {
+        while (!stop) {
+            pollfd p{lfd, POLLIN, 0};
+            if (::poll(&p, 1, 50) <= 0) continue;
+            const int c = ::accept(lfd, nullptr, nullptr);
+            if (c < 0) continue;
+            char buf[512];
+            (void)!::read(c, buf, sizeof buf);
+            switch (mode.load()) {
+                case 0: (void)!::write(c, "not json\n", 9); break;
+                case 1: break;
+                case 2: (void)!::write(c, "{\"ok\": tr", 9); std::this_thread::sleep_for(800ms); break;
+                case 3: std::this_thread::sleep_for(800ms); (void)!::write(c, "{\"ok\": true}\n", 13); break;
+            }
+            ::close(c);
+        }
+    });
+    mode = 0;
+    r = worker::send_command(path, "x.get", nlohmann::json::object(), 300ms);
+    CHECK(!r.value("ok", true) && r["error"]["code"] == "bad_reply");
+    mode = 1;
+    r = worker::send_command(path, "x.get", nlohmann::json::object(), 300ms);
+    CHECK(!r.value("ok", true));
+    for (int m : {2, 3}) {
+        mode = m;
+        t0 = std::chrono::steady_clock::now();
+        r = worker::send_command(path, "x.get", nlohmann::json::object(), 300ms);
+        CHECK(!r.value("ok", true) && r["error"]["code"] == "timeout");
+        CHECK(elapsed_ms() < 700);  // 일부 온 줄·느린 상대를 상한 넘게 기다리지 않는다
+    }
+    stop = true;
+    srv.join();
+    ::close(lfd);
+    std::remove(path.c_str());
+}
+
+// 로그 한 줄(기준 O1): 초당 200줄 예산 — 넘친 것은 버리고 다음 줄 앞에 버린 수, JSON 글 이스케이프
+static void log_budget_and_escape() {
+    CHECK(worker::log_json_escape("a\"b\\c\nd\x01") == "a\\\"b\\\\c\\nd\\u0001");
+    char path[] = "/tmp/lw-log-XXXXXX";
+    const int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    const int saved = dup(2);
+    dup2(fd, 2);
+    // 초 경계에 걸리지 않게 새 초가 막 시작될 때
+    timeval tv{};
+    gettimeofday(&tv, nullptr);
+    std::this_thread::sleep_for(std::chrono::microseconds(1000000 - tv.tv_usec + 20000));
+    for (int i = 0; i < 250; ++i) worker::write_log_line("t", "INFO", "flood");
+    std::this_thread::sleep_for(1100ms);
+    worker::write_log_line("t", "INFO", "after");
+    fflush(stderr);
+    dup2(saved, 2);
+    close(saved);
+    const std::string text = read_all(path);
+    size_t flood = 0, pos = 0;
+    while ((pos = text.find("flood", pos)) != std::string::npos) { ++flood; pos += 5; }
+    CHECK(flood == static_cast<size_t>(worker::kLogBudget));
+    CHECK(text.find("log budget: dropped 50 lines") != std::string::npos);
+    CHECK(text.find("after") != std::string::npos);
+    close(fd);
+    std::remove(path);
+}
+
 static void guard_table() {
     char dir[] = "/tmp/lw-guard-XXXXXX";
     CHECK(mkdtemp(dir) != nullptr);
@@ -1423,6 +1505,8 @@ int main() {
     guard_table();
     atomic_write_file();
     backoff_grows_with_jitter();
+    client_dependency_faults();
+    log_budget_and_escape();
     host_request_once();
     command_args_checked();
     host_guard_and_last_command();

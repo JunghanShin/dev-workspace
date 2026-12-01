@@ -155,7 +155,7 @@ class FakeManager(UnixServer):
     def __init__(self, path):
         self.requests = []
         self.subs = 0      # 구독 시도(C++ 게이트웨이의 캐시 gw.mgr). 이 가짜는 구독을 모른다고 답해 캐시가 쓰이지 않는다
-        self.mode = None   # None | "slow" | "garbage" | "close" | "huge"
+        self.mode = None   # None | "slow" | "garbage" | "close" | "huge" | "partial"(반 줄 보내고 매달림)
         self.mission = False  # 명령 입구 매니저 "mm"이 있다고 답함(managers/mission/design.md 2장)
         super().__init__(path)
 
@@ -171,6 +171,10 @@ class FakeManager(UnixServer):
         if mode == "slow":
             time.sleep(3.0)
         if mode == "close":
+            return
+        if mode == "partial":  # 일부 응답 뒤 매달림(기준 Q7): 줄 끝 없이 반만 보내고 멈춤
+            c.sendall(b'{"ok": true, "data": {"wor')
+            time.sleep(3.0)
             return
         if mode == "garbage":
             c.sendall(b"this is not json\n")
@@ -231,6 +235,10 @@ class FakeCommandWorker(UnixServer):
             time.sleep(COMMAND_TIMEOUT * 3)
             reply = {"ok": True, "data": {"late": True}}
         elif cmd == "close":
+            return
+        elif cmd == "partial":  # 일부 응답 뒤 매달림(Q7)
+            c.sendall(b'{"ok": true, "da')
+            time.sleep(COMMAND_TIMEOUT * 3)
             return
         elif cmd == "garbage":
             c.sendall(b"nope\n")
@@ -954,7 +962,7 @@ class ManagerRoutes(unittest.TestCase):
                 self.assertEqual(obj["error"], {"code": "not_found", "message": "no route %s" % path.replace("/api/board", "")})
 
     def test_manager_faults(self):
-        for mode in ("garbage", "close", "huge", "slow"):
+        for mode in ("garbage", "close", "huge", "slow", "partial"):
             with self.subTest(mode=mode):
                 self.mgr.mode = mode
                 t0 = time.monotonic()
@@ -962,7 +970,7 @@ class ManagerRoutes(unittest.TestCase):
                 self.assertEqual(st, 503)
                 self.assertEqual(obj["error"]["code"], "unavailable")
                 self.assertTrue(obj["error"]["message"].startswith("manager unavailable: "))
-                if mode == "slow":
+                if mode in ("slow", "partial"):  # 응답 상한(2 s) 안에 끊는다 — 반쯤 온 줄도 기다리지 않음
                     self.assertLess(time.monotonic() - t0, 2.9)
                     self.assertGreater(time.monotonic() - t0, 1.5)
         self.mgr.mode = None
@@ -1054,6 +1062,10 @@ class Commands(unittest.TestCase):
         st, obj, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": "slow"})
         self.assertEqual(st, 504)
         self.assertEqual(obj["error"], {"code": "timeout", "message": "worker w1 did not answer"})
+        self.assertLess(time.monotonic() - t0, COMMAND_TIMEOUT + 1.0)
+        t0 = time.monotonic()  # 일부 응답 뒤 매달림: 명령 상한 안에 504
+        st, obj, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": "partial"})
+        self.assertEqual((st, obj["error"]["code"]), (504, "timeout"))
         self.assertLess(time.monotonic() - t0, COMMAND_TIMEOUT + 1.0)
         for cmd in ("close", "garbage"):
             st, obj, _ = self.srv.json("POST", "/workers/w1/command", {"cmd": cmd})
@@ -1662,20 +1674,28 @@ class StreamsMux(unittest.TestCase):
         s = self.open("ids=x1:50,x2:2")
         self.assertIsNotNone(self.collect(s, self.up("x1")))
         self.assertIsNotNone(self.collect(s, self.up("x2")))
-        for i in range(1, 41):
-            a.send({"device": {"mode": "M", "roll": i}})
-            b.send({"device": {"mode": "M", "roll": i}})
-            time.sleep(0.03)
+        # 보내는 동안에도 받으며 센다(다 보낸 뒤에 받기 시작하면 부하가 있을 때 쌓인 줄이 한 창에 몰려 흔들렸다)
         n = {"x1": 0, "x2": 0}
         last = {}
-        end = time.monotonic() + 1.5
-        while time.monotonic() < end:
-            m = s.msg(max(0.05, end - time.monotonic()))
+
+        def take(timeout):
+            m = s.msg(timeout)
             if m and m.get("worker") in n:
                 n[m["worker"]] += 1
                 last[m["worker"]] = m["topics"].get("device", {}).get("roll", last.get(m["worker"]))
+        t0 = time.monotonic()
+        for i in range(1, 41):
+            a.send({"device": {"mode": "M", "roll": i}})
+            b.send({"device": {"mode": "M", "roll": i}})
+            end = time.monotonic() + 0.03
+            while time.monotonic() < end:
+                take(max(0.005, end - time.monotonic()))
+        end = time.monotonic() + 3.0
+        while time.monotonic() < end and last.get("x2") != 40:  # x2 는 2 Hz 로 합쳐 마지막 값까지
+            take(0.1)
+        elapsed = time.monotonic() - t0
         self.assertGreater(n["x1"], 10)
-        self.assertLessEqual(n["x2"], 4)
+        self.assertLessEqual(n["x2"], int(2 * elapsed) + 2, "x2 rate above 2 Hz (%d in %.1f s)" % (n["x2"], elapsed))
         self.assertEqual(last["x2"], 40)  # 합쳐서 최신 값
 
     def test_bad(self):

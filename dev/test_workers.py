@@ -158,7 +158,7 @@ class SizeRatchet(unittest.TestCase):
 
     def test_sizes(self):
         import subprocess
-        files = subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp", "*.py", "*.js", "*.sh"],
+        files = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp", "*.py", "*.js", "*.sh"],
                                capture_output=True, text=True).stdout.split()
         grown, stale = [], []
         for rel in files:
@@ -201,7 +201,7 @@ class WaitsAndThreads(unittest.TestCase):
     def scan(self, pattern):
         import subprocess
         got = {}
-        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp"], capture_output=True, text=True).stdout.split():
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp"], capture_output=True, text=True).stdout.split():
             if "third_party/" in rel or "/test/" in rel or re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/", rel):
                 continue
             path = os.path.join(ROOT, rel)
@@ -214,9 +214,9 @@ class WaitsAndThreads(unittest.TestCase):
 
     # 벽시계 장부(기준 B15): 벽시계는 찍어 두는 시각(로그·기록·화면 표시)에만. 기간·마감은 단조 시계 — 새로 쓰면 실패
     WALL_CLOCK = {
-        "gateway/src/log.cpp": 1, "gateway/src/productbuild.cpp": 2, "gateway/src/reads.cpp": 1, "gateway/src/recorder.cpp": 2,
-        "gateway/src/sys.cpp": 2, "gateway/src/sys.hpp": 1, "gateway/src/ui.cpp": 1, "manager/core/log.cpp": 1,
-        "manager/src/app.cpp": 1, "manager/src/main.cpp": 1, "workers/_template/lib/libworker/src/host.cpp": 1,
+        "gateway/src/productbuild.cpp": 2, "gateway/src/reads.cpp": 1, "gateway/src/recorder.cpp": 2,
+        "gateway/src/sys.cpp": 2, "gateway/src/sys.hpp": 1, "gateway/src/ui.cpp": 1,
+        "manager/src/app.cpp": 1, "manager/src/steady_clock.hpp": 1, "workers/_template/lib/libworker/include/worker/logline.hpp": 1, "workers/_template/lib/libworker/src/host.cpp": 1,
         "workers/_template/lib/libworker/src/stream.cpp": 1,
     }
 
@@ -305,7 +305,7 @@ class Secrets(unittest.TestCase):
     def test_no_secrets_in_repo(self):
         import subprocess
         found = []
-        for rel in subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split():
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split():
             if rel.endswith((".png", ".jpg", ".gz", ".svg", ".ico")) or "/bin/" in rel or rel.startswith("install/mediamtx/"):
                 continue
             path = os.path.join(ROOT, rel)
@@ -355,7 +355,7 @@ class Traceability(unittest.TestCase):
     def test_listed_tests_exist(self):
         import subprocess
         code = ""
-        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "*.py", "*.cpp"], capture_output=True, text=True).stdout.split():
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.py", "*.cpp"], capture_output=True, text=True).stdout.split():
             if "third_party/" not in rel and os.path.exists(os.path.join(ROOT, rel)):
                 code += read(os.path.join(ROOT, rel)) + "\n"
         missing = []
@@ -416,7 +416,7 @@ class I18n(unittest.TestCase):
         import subprocess
         shell_pack = os.path.join(ROOT, "ui", "web", "lang", "ko.json")
         srv = set()
-        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp", "*.py"], capture_output=True, text=True).stdout.split():
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp", "*.py"], capture_output=True, text=True).stdout.split():
             if "/test/" in rel or os.path.basename(rel).startswith("test_") or "third_party/" in rel or not os.path.exists(os.path.join(ROOT, rel)):
                 continue
             srv |= set(re.findall(r'"(srv\.[a-z0-9_.]+)"', read(os.path.join(ROOT, rel))))
@@ -444,7 +444,7 @@ class I18n(unittest.TestCase):
         import ast
         import subprocess
         bad = []
-        files = subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp", "*.sh", "install/bin/*", "workers/_template/python/workspace_worker.py"],
+        files = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp", "*.sh", "install/bin/*", "workers/_template/python/workspace_worker.py"],
                                capture_output=True, text=True).stdout.split()
         for rel in files:
             if rel.startswith("dev/") or "/test/" in rel or "third_party/" in rel or os.path.basename(rel).startswith("test_"):
@@ -519,6 +519,45 @@ class I18n(unittest.TestCase):
             with self.subTest(panel=os.path.relpath(m, ROOT)):
                 self.assertFalse(self.HANGUL.search(d.get("title", "")), "panel.json title 은 아이디")
                 self.assertIn(d.get("title"), load_json(pack) if os.path.exists(pack) else {}, "제목 아이디가 패널 팩에 없다")
+
+
+class CoChange(unittest.TestCase):
+    """함께 바뀌는 것은 한곳에(아키텍처 기준 A15, 권장): 여러 모듈을 한 커밋에서 건드린 비율이 늘지 않게(래칫),
+    같이 바뀌어야 하는 설정 키 목록(설정 탭 정의·시작 셸·workspace.env)이 서로 맞는지"""
+    MAX_MULTI_PCT = 55  # 최근 100 커밋(코드 커밋) 중 여러 모듈을 건드린 비율 상한 — 2026-12 실측 53 %. 줄면 낮춘다
+
+    def test_multi_module_commits_do_not_grow(self):
+        import subprocess
+        out = subprocess.run(["git", "-C", ROOT, "log", "-n", "100", "--no-merges", "--name-only", "--format=@@%h"],
+                             capture_output=True, text=True).stdout
+        commits = [c.strip().split("\n") for c in out.split("@@") if c.strip()]
+        if len(commits) < 50:
+            self.skipTest("shallow history")
+
+        def mod(f):
+            p = f.split("/")
+            return p[0] + "/" + p[1] if p[0] in ("workers", "managers") and len(p) > 2 else p[0]
+        code = multi = 0
+        for c in commits:
+            files = [f for f in c[1:] if re.search(r"\.(cpp|hpp|h|py|js|sh)$", f) and "test" not in os.path.basename(f)
+                     and not re.search(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", f)]
+            if files:
+                code += 1
+                multi += len({mod(f) for f in files}) > 1
+        pct = round(100 * multi / code) if code else 0
+        self.assertLessEqual(pct, self.MAX_MULTI_PCT, "여러 모듈을 함께 바꾸는 커밋이 늘었다(%d %%) — 함께 바뀌는 것을 한곳으로" % pct)
+
+    def test_settings_keys_agree(self):
+        """설정 탭에서 바꾸는 키는 시작 셸이 workspace.env 에서 읽고(read_kv), 기본 파일(install/config/workspace.env)에 설명이 있다"""
+        tab = {f["key"] for g in load_json(os.path.join(ROOT, "install", "config", "workspace-settings.json"))["groups"] for f in g["fields"]}
+        shell = read(os.path.join(ROOT, "workspace-start.sh"))
+        m = re.search(r'read_kv "\$DATA/config/workspace.env"((?:[^\n]*\\\n)*[^\n]*)', shell)
+        self.assertIsNotNone(m)
+        allowed = set(re.findall(r"WORKSPACE_[A-Z_]+", m.group(1)))
+        env = read(os.path.join(ROOT, "install", "config", "workspace.env"))
+        documented = set(re.findall(r"^#?\s*(WORKSPACE_[A-Z_]+)=", env, re.M))
+        self.assertEqual(sorted(tab - allowed), [], "설정 탭 키를 시작 셸이 읽지 않는다")
+        self.assertEqual(sorted(tab - documented), [], "설정 탭 키가 기본 workspace.env 에 없다")
 
 
 class RealtimePath(unittest.TestCase):
@@ -608,7 +647,6 @@ class Layers(unittest.TestCase):
     # 코어(규칙, 시스템 호출 없음)가 쓰는 OS 헤더 장부(아키텍처 기준 A6). 줄기만 한다: 새로 쓰면 실패, 안 쓰게 되면 여기서 지운다.
     # 남은 것은 파일 이름 짜맞추기(fnmatch)·폴더 훑기(dirent·stat) — 포트 뒤로 옮길 때 지운다
     CORE_OS_HEADERS = {
-        "manager/core/log.cpp": {"sys/time.h"},
         "managers/config/lib/config/core/src/core.cpp": {"dirent.h", "sys/stat.h"},
         "managers/fault/lib/fault/core/src/engine.cpp": {"fnmatch.h"},
         "managers/payload/lib/payload/core/src/modules.cpp": {"fnmatch.h"},
@@ -628,6 +666,23 @@ class Layers(unittest.TestCase):
         for w in workers(with_template=True) + list(PLATFORM_WORKERS):
             dirs += [os.path.join(d, "core") for d in sorted(glob.glob(os.path.join(w, "lib", "*"))) if os.path.isdir(os.path.join(d, "core"))]
         return dirs
+
+    def test_modules_know_only_ports(self):
+        """모듈은 다른 모듈의 헤더를 include 하지 않는다 — 포트는 계약 꾸러미(lib/ports)로(기준 A4). CMake 도 다른 모듈 폴더를 가리키지 않는다"""
+        bad = []
+        for w in workers(with_template=True):
+            mods = [os.path.basename(m) for m in modules(w)]
+            for m in modules(w):
+                me = os.path.basename(m)
+                others = [x for x in mods if x != me]
+                for f in sources(m):
+                    for inc in re.findall(r'#include ["<]([^">]+)[">]', read(f)):
+                        if inc.split("/")[0] in others:
+                            bad.append("%s: %s" % (os.path.relpath(f, ROOT), inc))
+                cm = os.path.join(m, "CMakeLists.txt")
+                if os.path.exists(cm) and any(("../%s" % x) in read(cm) for x in others):
+                    bad.append("%s: points at another module folder" % os.path.relpath(cm, ROOT))
+        self.assertEqual(bad, [], "모듈이 다른 모듈의 구현을 안다 — 포트를 계약 꾸러미로")
 
     def test_core_os_headers_are_ledgered(self):
         """코어의 OS 헤더는 장부에 있는 것만(A6). 장부에 있는데 더 안 쓰면 장부를 줄이라고 실패"""

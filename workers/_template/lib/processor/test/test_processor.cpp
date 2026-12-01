@@ -15,11 +15,11 @@ static int failures = 0;
     } while (0)
 
 // 가짜 포트: 시험이 표본을 직접 넣는다
-struct FakeSource : source::SourcePort {
+struct FakeSource : ports::SamplePort {
     std::vector<Listener> ls;
     void subscribe(Listener fn) override { ls.push_back(std::move(fn)); }
     void emit(uint64_t seq, std::vector<float> v) {
-        for (auto& fn : ls) fn(source::Sample{seq, 0, &v});
+        for (auto& fn : ls) fn(ports::Sample{seq, 0, &v});
     }
 };
 

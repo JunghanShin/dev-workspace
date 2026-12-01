@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 문서 버전 | 0.96 |
+| 문서 버전 | 0.97 |
 | 대상 | 워크스페이스(워커를 실행·감시·설정·관찰하는 플랫폼)와 워커 템플릿(워커를 만드는 틀) |
 | 대상 보드 | Jetson Orin NX 16GB, JetPack 6.2.2 (시험: L4T R36.5.2, Ubuntu 22.04.5). 개발 PC: WSL·Linux |
 | 워커 설계 | 각 워커 폴더 `workers/<이름>/design.md`. 이 문서는 특정 워커를 모른다 |
@@ -1612,6 +1612,7 @@ heartbeat 송신 주기 1 s. 초기화가 `watchdog_sec`보다 오래 걸리면 
 | 0.94 | **규칙을 검사로**(아키텍처 기준 4순위, `dev/test_workers.py`): 코어 OS 헤더 장부·플랫폼 core 는 core 헤더만(A1·A6), third_party 사본 같은 판(A11), 운용/개발 판단 장부 — 판단은 프로그램마다 `development()` 하나(A2), 파일 크기 래칫(800줄, 넘은 5개는 장부 — A19), `|| true`·빈 catch 에 이유(C11), 상한 없는 대기·감시 밖 스레드 장부(B5·B8), Python `CommandClient` 응답 큐 상한(B6, py-1.2), 출력 대조에 매니저 6개 + 매니저 정의 `io/self.json`(I1), 입구 표 `docs/entrypoints.md` 와 설정 대조(S1·S8), 비밀값 탐색·제품 첫 계정은 root 만 읽는 파일로(S3), 실행 단위 표와 시작 셸 대조(B11). 쓰지 않던 시작 셸 `run_as_owner` 지움 |
 | 0.95 | **남은 검사**(기준 4순위): 벽시계는 찍는 시각만(장부, 제품 빌드 걸린 시간은 단조 — B15), 플랫폼 확정본도 확정 뒤 소스 변경이면 제품 빌드가 막음·매니저 목록 자동(A10·A17), 요청 ID — nginx `$request_id`/`X-Request-Id` → 게이트웨이 로그·명령 기록 `rid`·응답 머리·워커 명령 `trace_id`, nginx 자체 오류도 JSON(I3·O2), 정의를 바꾸면 판을 올리고 깨지는 변경이면 큰 판(I2, 매니저 정의도 같은 검사 — 고치며 fault 가 쓰는 mission 판 1.3→1.4 어긋남 고침), Store 포트 계약 시험을 실제·가짜에(A18), 게이트웨이 요청 줄에 사용자 — 저널 사본(S6), 보안 점검표 `docs/security-checklist.md`(S19)·요구↔시험 `docs/requirements-tests.md`(Q8)·운영 권장 이유 `docs/operations.md`(O9·O15~O17) — 표의 시험 이름 검사, 재현 빌드 대조 `dev/repro-check.sh`(Q1) |
 | 0.96 | **화면 글 언어팩**(기준 I6, `ui/README.md` "화면 글"): 화면 코드의 글을 아이디로(`/i18n.js` `tr()`), 글은 셸 `ui/web/lang/<언어>.json`·패널 `lang/`·워커 `workspace/lang/`(Manager `get_schema` `texts`). 패널 제목·묶음은 아이디·코드(`payload`·`dev`), 설정 탭·워커 설정 스키마의 이름·도움말은 경로 아이디(`set.*`·`cfg.*`), 서버가 화면에 보내는 글(설정 검사·제품 빌드 진행)은 `{id, args, message}`, 오류 코드는 `err.<code>`. 로그·명령줄은 영어 한 벌(설치·사용자 명령 글 영어로). 기본 프리셋 이름은 저장하지 않고 화면 글로. 검사 `I18n`. **격리·상한**(기준 C7·C8): 워커 cgroup(메모리·CPU·pids, 워커 전체 RAM 85 %), 서비스 `Delegate=yes`, Manager 프로세스 옵션 해석을 `core/process_opts` 로 |
+| 0.97 | **실기동 e2e**(기준 Q2, `dev/e2e-product.sh`, CI full): 묶음 → install.sh → 시작 → HTTPS·로그인·워커 — 고치며 찾은 결함 셋: 앱이 없는데 Nuitka 를 요구하던 점검(이제 strip 만), 공통 정의 옛 경로로 제품 빌드가 실패하던 것, install.sh 의 sudo 의존(setpriv 로). **바깥 의존 흉내**(Q7): 일부 응답 뒤 매달림을 Manager·워커 가짜와 libworker 명령 클라이언트에. **포트 계약**(A18): Spawner·Clock 도 실제·가짜에 같은 시험(가짜 Spawner 가 없는 실행 파일을 띄우던 것 고침, 실제 시계는 `src/steady_clock.hpp`). **로그**(O1): `worker/logline.hpp` — 글 또는 `WORKSPACE_LOG_FORMAT=json`, 초당 200줄 예산(넘으면 버린 수 한 줄), Manager 로그 구현은 `src/` 로. **포트 위치**(A4): 계약 꾸러미 `lib/ports`(processor 는 source 를 모름). **함께 바뀜**(A15): 여러 모듈 커밋 비율 래칫, 설정 키 세 곳 대조. 검사들이 올리지 않은 새 파일도 본다 |
 | 0.51 | **nginx 앞단**(`docs/gateway.md` 6.1): 설정 틀·`render.sh`, 시작 셸이 데이터 폴더에 설정을 만들어 워크스페이스 계정으로 띄움(시스템 nginx 안 씀, 점검 실패·없음이면 게이트웨이가 TCP로), 게이트웨이 `WORKSPACE_GATEWAY_TCP=0`, 시험 `rest/test_nginx_front.py`·`check.sh` |
 | 0.50 | **게이트웨이 C++ 판 구현**(`gateway/` CMake: core·src·lib 사본(cpp-httplib v0.18.3)·단위 시험). HTTP 수락 시험 `rest/test_rest_accept.py` 새로(`REST_BIN`으로 판을 고름). 시작 셸 `WORKSPACE_REST_IMPL=cpp`·`config/rest_impl`(기본 Python), `dev/release-worker.sh gateway`, `dev/check.sh`가 빌드·단위·수락·TSan. Python 판과 다른 점은 `docs/gateway.md` 6.1 |
 | 0.49 | **게이트웨이 설계 확정**(`docs/gateway.md`, 그림 `docs/gateway.svg`): Python REST → nginx(웹서버: 화면 파일·HTTPS·제한, 시작 셸이 워크스페이스 계정으로) + C++ 게이트웨이(Unix 소켓만, `gw.http`·`gw.up.<워커>`·`gw.mgr`·`gw.log`). 경로·응답 그대로, 신분 확인·역할·운용/정비 모드·명령 기록·Manager 캐시, 화면 전용 기능 금지 |

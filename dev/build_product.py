@@ -222,7 +222,11 @@ def check(product, local, allow_dirty=False, out=None):
         add("worker:" + w, msg("srv.build.chk.release", "{0} release", w), not problem,
             problem or msg("srv.build.chk.source_preset", "source {0} · preset {1}", src, preset_name))
         info[w] = {"preset": preset_name, "autostart": bool(opt.get("autostart", True)), "source_commit": src}
-    if local:
+    if local and not APPS:  # 컴파일할 Python 앱이 없으면 Nuitka·pip·gcc 는 필요 없다 — 심볼 제거(strip)만
+        missing = [t for t in ("strip",) if not shutil.which(t)]
+        add("tools", msg("srv.build.chk.strip", "symbol removal (strip)"), not missing,
+            msg("srv.build.chk.tools_missing", "missing: {0}", ", ".join(missing)) if missing else msg("srv.build.chk.ready", "ready"))
+    elif local:
         have = os.path.exists(os.path.expandvars(DEPS + "/bin/nuitka"))
         tools = [t for t in ("gcc", "strip") if not shutil.which(t)]  # patchelf는 Nuitka와 함께 DEPS에 받는다
         pip = subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode == 0
@@ -304,9 +308,12 @@ def stage_tree(product, info, stage, version):
                 d = os.path.join(stage, "workers", w, inc)
                 os.makedirs(os.path.dirname(d), exist_ok=True)
                 shutil.copy2(os.path.join(wdir, inc), d)
-            common = os.path.join(stage, "workers", "_template", "io", "common.json")
+            # 공통 정의: Manager 가 워커의 libworker 사본 것(없으면 틀 것)을 읽는다(supervisor get_io) — 같은 자리에
+            rel = os.path.join("lib", "libworker", "io", "common.json")
+            src = os.path.join(wdir, rel) if os.path.exists(os.path.join(wdir, rel)) else os.path.join(ROOT, "workers", "_template", rel)
+            common = os.path.join(stage, "workers", "_template", rel)
             os.makedirs(os.path.dirname(common), exist_ok=True)
-            shutil.copy2(os.path.join(ROOT, "workers", "_template", "io", "common.json"), common)
+            shutil.copy2(src, common)
     # 시스템 모니터(기본 탑재): C++ 확정 실행 파일(monitor/bin/sysmon, 위 PLATFORM_BINS로 들어감). 개발 빌드 후보는 뺀다
     if product.get("system_monitor", True):
         mon = os.path.join(stage, "monitor")

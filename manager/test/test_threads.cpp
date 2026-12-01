@@ -19,6 +19,9 @@
 
 #include "posix_fs.hpp"
 #include "store_contract.hpp"
+#include "port_contracts.hpp"
+#include "spawner.hpp"
+#include "steady_clock.hpp"
 #include "publisher.hpp"
 #include "resources.hpp"
 #include "store.hpp"
@@ -235,9 +238,24 @@ void test_store_contract() {
     store.stop(2.0);
 }
 
+// 포트 계약(A18): 실제 PosixSpawner·시계에 가짜와 같은 시험
+void test_spawner_clock_contract() {
+    pm::SteadyClock clock;
+    clock_contract(clock, [](bool ok, const char* what) {
+        if (!ok) std::cerr << "port contract: " << what << "\n";
+        CHECK(ok);
+    });
+    pm::PosixSpawner sp;
+    spawner_contract(sp, [](bool ok, const char* what) {
+        if (!ok) std::cerr << "port contract: " << what << "\n";
+        CHECK(ok);
+    });
+}
+
 int main() {
     test_store();
     test_store_contract();
+    test_spawner_clock_contract();
     std::cout << "store done\n";
     test_publisher();
     std::cout << "publisher done\n";
