@@ -1159,7 +1159,7 @@ class Ui(unittest.TestCase):
 
     def test_ui_info(self):
         for host, media in (("Example.COM:8080", "http://example.com:8889/{path}"), ("[::1]:8080", "http://[::1]:8889/{path}"),
-                            ("board.test", "http://board.test:8889/{path}"),("user@h:1", "http://h:8889/{path}")):
+                            ("board.test", "http://board.test:8889/{path}")):
             with self.subTest(host=host):
                 st, obj, _ = self.srv.json("GET", "/api/ui", headers={"Host": host})
                 self.assertEqual(st, 200)
@@ -1171,13 +1171,13 @@ class Ui(unittest.TestCase):
                 self.assertIsNone(obj["rest_last_error"])
                 self.assertLess(abs(obj["rest_last_ok"] - time.time()), 5)
                 self.assertEqual(list(obj), ["title", "product", "refresh_ms", "media", "board", "rest_last_ok", "rest_last_error"])
-        # Host 헤더 없음 → 127.0.0.1
+        # HTTP 규칙에 맞지 않는 Host(사용자 정보 user@, 또는 HTTP/1.1 인데 Host 없음)는 400 — cpp-httplib 0.66 이 거른다(RFC 9112 3.2)
+        self.assertEqual(self.srv.json("GET", "/api/ui", headers={"Host": "user@h:1"})[0], 400)
         conn = http.client.HTTPConnection("127.0.0.1", self.srv.port, timeout=5)
         conn.putrequest("GET", "/api/ui", skip_host=True)
         conn.endheaders()
-        obj = json.loads(conn.getresponse().read())
+        self.assertEqual(conn.getresponse().status, 400)
         conn.close()
-        self.assertEqual(obj["media"]["url"], "http://127.0.0.1:8889/{path}")
 
     def test_remote(self):
         log = os.path.join(T["data"], "state", "logs", "w1.log")

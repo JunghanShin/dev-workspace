@@ -148,7 +148,7 @@
 | 단위 시험 | `test_core`(경로 표·합치기·지난 지표·비밀값 가림 등), `test_threads`. TSan 경고 0(TSan 판 게이트웨이로 수락 시험도 통과) |
 | 자원 | 보드 메모리 6.1~7.6 MB, 화면 열린 상태(요청 약 5.5개/s) CPU 0.63%, 실행 파일 1.4 MB. PC(WSL) 같은 요청 묶음 50개/s(명령 3 : 목록 1 : 시스템 1)에서 요청 하나 CPU 0.21 ms |
 | 실행 | `dev/release-worker.sh gateway` → `gateway/bin/gateway`. `WORKSPACE_GATEWAY_SOCKET`(Unix 소켓, nginx용), `WORKSPACE_GATEWAY_THREADS`(동시 요청 상한, 기본 48, SSE 포함). 시작 셸이 `workspace.env`의 `WORKSPACE_AUTH`를 넘김(6.2) |
-| 라이브러리 | cpp-httplib v0.18.3(MIT, 사본) |
+| 라이브러리 | cpp-httplib v0.66.0(MIT, 사본) |
 
 **HTTPS:** 설계·설정은 `docs/https.md`(제품 켬, 워크스페이스 꺼짐).
 

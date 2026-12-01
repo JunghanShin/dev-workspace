@@ -703,7 +703,7 @@ struct FakeSubManager {
 void test_settings_apply_does_not_block_reads() {
     const std::string dir = tmpdir();
     const std::string data = dir + "/d";
-    for (const std::string d : {data, data + "/config", data + "/run", dir + "/install", dir + "/install/config"}) ::mkdir(d.c_str(), 0755);
+    for (const std::string& d : {data, data + "/config", data + "/run", dir + "/install", dir + "/install/config"}) ::mkdir(d.c_str(), 0755);
     {
         std::ifstream src(std::string(WORKSPACE_SRC) + "/install/config/workspace-settings.json");
         std::ofstream dst(dir + "/install/config/workspace-settings.json");

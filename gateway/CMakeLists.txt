@@ -9,7 +9,7 @@
 #         TSAN_OPTIONS=halt_on_error=1 setarch $(uname -m) -R ~/gw-build-tsan/test_threads
 #
 # 구성: core/ 규칙(경로 표·SSE 합치기·지난 지표·비밀값 가림·SHA-256/PBKDF2·역할·세션, 시스템 호출 없음) · src/ HTTP·소켓·스레드·파일
-#       · lib/ 사본(libworker 스레드 감시·큐, nlohmann/json v3.11.3, cpp-httplib v0.18.3 — 모두 MIT)
+#       · lib/ 사본(libworker 스레드 감시·큐, nlohmann/json v3.11.3, cpp-httplib v0.66.0 — 모두 MIT)
 cmake_minimum_required(VERSION 3.16)
 project(gateway LANGUAGES CXX)
 
