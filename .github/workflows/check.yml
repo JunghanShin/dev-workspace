@@ -3,6 +3,8 @@
 #   PR                 → dev/check.sh --no-tsan     전체 빌드·ctest(워커 WORKER_WORKSPACE ON/OFF), TSan 뺌 + 실기동 e2e(root)
 #   태그 v*            → dev/check.sh               전체 + ThreadSanitizer
 #   손으로(Actions 탭) → 전체, tsan 고르면 TSan까지
+#   PR·태그          → nginx-board: 보드와 같은 nginx 갈래(Ubuntu 22.04 = JetPack 6, nginx-light 1.18)로 앞단 시험(기준 O13)
+# 바깥 액션은 커밋 해시로 고정(기준 O11 — 태그는 옮길 수 있다)
 # Jetson(크로스 빌드·QEMU) 시험은 여기서 하지 않는다(design.md 11.3, 워커마다 jetson-build --test)
 name: check
 
@@ -30,7 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
       - name: dev/check.sh --quick
         run: bash dev/check.sh --quick
 
@@ -39,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
       - name: "도구 설치(nginx, 게이트웨이 앞단 시험)"
         run: |
           sudo apt-get update -q
@@ -53,8 +55,26 @@ jobs:
         run: sudo bash dev/e2e-product.sh
       - name: 실패 로그 올리기
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: check-logs
           path: /tmp/workspace-check/**/*.log
           if-no-files-found: ignore
+
+  nginx-board:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - name: "도구(보드와 같은 nginx-light)"
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cmake g++ make nginx-light python3 openssl curl
+          nginx -v
+      - name: "게이트웨이 + 앞단 시험(rest/test_nginx_front.py)"
+        run: |
+          cmake -S gateway -B /tmp/gw -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/gw -j"$(nproc)"
+          useradd -m t && chown -R t "$PWD"
+          su t -c "cd rest && REST_BIN=/tmp/gw/gateway python3 -m unittest test_nginx_front -v"
