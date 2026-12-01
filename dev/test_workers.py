@@ -151,7 +151,7 @@ class SizeRatchet(unittest.TestCase):
     OVER = {
         "gateway/src/server.cpp": 1348,
         "manager/core/supervisor.cpp": 1286,
-        "ui/web/kit.js": 947,
+        "ui/web/kit.js": 906,
         "manager/src/app.cpp": 960,
         "workers/_template/lib/libworker/src/host.cpp": 955,
     }
@@ -214,6 +214,7 @@ class WaitsAndThreads(unittest.TestCase):
 
     # 벽시계 장부(기준 B15): 벽시계는 찍어 두는 시각(로그·기록·화면 표시)에만. 기간·마감은 단조 시계 — 새로 쓰면 실패
     WALL_CLOCK = {
+        "gateway/src/auth.cpp": 1,  # TOTP(RFC 6238): 코드 칸 자체가 벽시계 30 s(기준 S14)
         "gateway/src/productbuild.cpp": 2, "gateway/src/reads.cpp": 1, "gateway/src/recorder.cpp": 2,
         "gateway/src/sys.cpp": 2, "gateway/src/sys.hpp": 1, "gateway/src/ui.cpp": 1,
         "manager/src/app.cpp": 1, "manager/src/steady_clock.hpp": 1, "workers/_template/lib/libworker/include/worker/logline.hpp": 1, "workers/_template/lib/libworker/src/host.cpp": 1,
@@ -289,6 +290,47 @@ class EntryPoints(unittest.TestCase):
         for key in ("api", "metrics", "pprof", "playback", "rtmp", "moq"):
             with self.subTest(key=key):
                 self.assertRegex(mtx, r"(?m)^%s:\s*(false|no)\s*$" % key)
+
+
+class Accessibility(unittest.TestCase):
+    """화면 접근성(아키텍처 기준 I7, 워크스페이스 웹 셸은 권장): 공통 부품이 이름을 기본으로 준다 — 아이콘 버튼은 title 이나
+    label 이 있어야 하고(이름 없는 아이콘 버튼 0), 버튼은 공통 부품(iconButton)으로만 만들고, 폼 칸 이름은 입력에 이어진다"""
+
+    def js_files(self):
+        import subprocess
+        out = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.js"],
+                             capture_output=True, text=True).stdout.split()
+        return [f for f in out if "third_party/" not in f and os.path.exists(os.path.join(ROOT, f))]
+
+    def test_icon_buttons_have_names(self):
+        bad = []
+        for rel in self.js_files():
+            s = read(os.path.join(ROOT, rel))
+            for m in re.finditer(r"\b(iconButton|holdButton|tapHoldButton)\(\s*\{", s):
+                i, d = m.end(), 1
+                while d and i < len(s):
+                    d += s[i] == "{"
+                    d -= s[i] == "}"
+                    i += 1
+                body = s[m.end():i - 1]
+                if not re.search(r"\b(title|label)\b|\.\.\.", body):
+                    bad.append("%s:%d" % (rel, s[:m.start()].count("\n") + 1))
+        self.assertEqual(bad, [], "이름 없는 아이콘 버튼 — title(아이콘만) 또는 label(보이는 글자)")
+
+    def test_buttons_come_from_the_kit(self):
+        bad = []
+        for rel in self.js_files():
+            if rel == "ui/web/kit.js":
+                continue
+            for n, line in enumerate(read(os.path.join(ROOT, rel)).splitlines(), 1):
+                if re.search(r"""\b(?:h|el)\(\s*["']button["']|createElement\(\s*["']button["']|<button\b|<img\b""", line):
+                    bad.append("%s:%d" % (rel, n))
+        self.assertEqual(bad, [], "버튼·그림을 직접 만든다 — ui.iconButton(이름을 주는 공통 부품)으로")
+
+    def test_form_rows_label_their_inputs(self):
+        kit = read(os.path.join(ROOT, "ui", "web", "kit.js"))
+        body = kit[kit.index("export function formRows"):kit.index("export function block")]
+        self.assertIn("htmlFor", body, "formRows 가 칸 이름을 입력에 잇지 않는다")
 
 
 class Outbound(unittest.TestCase):
