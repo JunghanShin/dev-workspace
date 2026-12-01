@@ -1,4 +1,48 @@
 {
-  "label": "기본(규칙 없음)",
-  "config": {}
+  "label": "default",
+  "config": {
+    "fault": {
+      "rules": [
+        {
+          "id": "system_fault",
+          "when": {
+            "system": {
+              "is": [
+                "fault"
+              ]
+            }
+          },
+          "severity": "critical",
+          "text": "system health is fault"
+        },
+        {
+          "id": "worker_fault",
+          "when": {
+            "health": {
+              "worker": "*",
+              "is": [
+                "fault"
+              ]
+            }
+          },
+          "for_s": 5,
+          "severity": "error",
+          "text": "worker health is fault"
+        },
+        {
+          "id": "board_hot",
+          "when": {
+            "metric": {
+              "worker": "system-monitor",
+              "name": "temp_max_c",
+              "above": 85
+            }
+          },
+          "for_s": 10,
+          "severity": "warning",
+          "text": "board temperature above 85 C"
+        }
+      ]
+    }
+  }
 }
