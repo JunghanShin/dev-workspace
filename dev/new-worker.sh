@@ -52,7 +52,17 @@ sed -i "s/\"title\": \"예제 워커\"/\"title\": \"$NAME\"/" "$W/workspace/pane
 DEF="${NAME//-/_}"
 mv "$W/io/example.json" "$W/io/$DEF.json"
 mv "$W/io/uses/example.json" "$W/io/uses/$DEF.json"
-sed -i -e "s/\"example\"/\"$DEF\"/g" "$W/io.json" "$W/io/$DEF.json" "$W/io/uses/$DEF.json"
+sed -i -e "s/\"example\"/\"$DEF\"/g" "$W/io.json" "$W/io/$DEF.json" "$W/io/uses/$DEF.json" "$W/test/test_worker.cpp"
+# 영상 없이 만들면 영상 송출(libvideo) 설정 칸 글은 언어팩에서 뺀다(쓰지 않는 키를 남기지 않게 — 검사 I18n)
+if (( ! VIDEO )); then
+  python3 - "$W/workspace/lang/ko.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p, encoding="utf-8"))
+d = {k: v for k, v in d.items() if not k.startswith("cfg.stream.")}
+open(p, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=1) + "\n")
+PY
+fi
 
 echo "created $W (type $TYPE, executable $NAME-worker, modules: source processor peer)"
 echo "next:"

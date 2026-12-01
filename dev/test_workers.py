@@ -52,6 +52,21 @@ def sources(top):
                 yield os.path.join(dirpath, f)
 
 
+def template_copy(rel):
+    """워커·매니저·플랫폼 폴더의 파일이 틀(workers/_template)의 같은 자리 파일과 바이트까지 같으면 사본이다 — 장부 검사는
+    원본에서 한 번만 센다(사본·원본이 같은지는 LibCopies 가 본다). 틀에서 바꾼 파일은 그 워커의 것으로 센다"""
+    parts = rel.split("/")
+    if parts[0] in ("workers", "managers") and len(parts) > 2 and not (parts[0] == "workers" and parts[1] == "_template"):
+        rest = "/".join(parts[2:])
+    elif parts[0] in ("monitor", "gateway", "manager") and len(parts) > 1:
+        rest = "/".join(parts[1:])
+    else:
+        return False
+    t = os.path.join(TEMPLATE, rest)
+    f = os.path.join(ROOT, rel)
+    return os.path.isfile(t) and os.path.isfile(f) and filecmp.cmp(t, f, shallow=False)
+
+
 def read(path):
     with open(path, encoding="utf-8", errors="replace") as f:
         return f.read()
@@ -202,7 +217,8 @@ class WaitsAndThreads(unittest.TestCase):
         import subprocess
         got = {}
         for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp"], capture_output=True, text=True).stdout.split():
-            if "third_party/" in rel or "/test/" in rel or re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/", rel):
+            if "third_party/" in rel or "/test/" in rel or re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/", rel) \
+                    or template_copy(rel):
                 continue
             path = os.path.join(ROOT, rel)
             if not os.path.exists(path):
@@ -417,7 +433,7 @@ class Stability(unittest.TestCase):
         rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*CMakeLists.txt"],
                               capture_output=True, text=True).stdout.split()
         txt = {r: read(os.path.join(ROOT, r)) for r in rels if "third_party" not in r and os.path.exists(os.path.join(ROOT, r))
-               and not re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", r)}
+               and not re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", r) and not template_copy(r)}
         libs = {n for t in txt.values() for n in re.findall(r"add_library\((\w+)", t)}
         edges = collections.defaultdict(set)
         for t in txt.values():
@@ -445,8 +461,8 @@ class StateOwners(unittest.TestCase):
                          "managers/config": "설정 스냅숏(읽기만)", "ui": "관리 탭 파일 이름 글"},
         "payload.env": {"workspace-start.sh": "주인(시작할 때 만듦)"},
         "records/framebus": {"workers/replay": "주인(녹화 폴더)"},
-        "worker-types.d": {"manager": "읽는 쪽(형식 선언 모음)", "workers/_template": "워커 설치가 자기 선언을 놓음(틀)",
-                           "workers/replay": "워커 설치가 자기 선언을 놓음", "workspace-start.sh": "폴더를 만듦"},
+        "worker-types.d": {"manager": "읽는 쪽(형식 선언 모음)", "workers/_template": "틀의 prepare.sh(원본)",
+                           "workers/*": "워커 준비(prepare.sh)가 자기 선언을 놓음(모든 워커)", "workspace-start.sh": "폴더를 만듦"},
     }
 
     def test_data_files_have_one_owner(self):
@@ -457,11 +473,13 @@ class StateOwners(unittest.TestCase):
         got = collections.defaultdict(set)
         for rel in rels:
             if ("third_party/" in rel or "/test/" in rel or os.path.basename(rel).startswith("test_") or rel.startswith(("dev/", "rest/"))
-                    or re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", rel)
+                    or re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", rel) or template_copy(rel)
                     or not os.path.exists(os.path.join(ROOT, rel))):
                 continue
             parts = rel.split("/")
             mod = "/".join(parts[:2]) if parts[0] in ("managers", "workers") else parts[0]
+            if parts[0] == "workers" and parts[1] != "_template" and rel.endswith("workspace/prepare.sh"):
+                mod = "workers/*"  # 워커 준비(prepare.sh)가 자기 형식 선언을 worker-types.d 에 놓는 것은 모든 워커의 약속
             for line in read(os.path.join(ROOT, rel)).splitlines():
                 code = re.sub(r"//.*", "", line) if rel.endswith((".js", ".cpp", ".hpp")) else re.sub(r"(^|\s)#.*", "", line)
                 for name in self.OWNERS:
@@ -627,6 +645,7 @@ class DeadCode(unittest.TestCase):
         rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.cpp", "*.hpp"],
                               capture_output=True, text=True).stdout.split()
         return [r for r in rels if "third_party/" not in r and not re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/libworker/", r)
+                and not template_copy(r)
                 and os.path.exists(os.path.join(ROOT, r))]
 
     def test_public_functions_are_called(self):
