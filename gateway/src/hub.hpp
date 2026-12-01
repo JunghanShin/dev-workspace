@@ -94,7 +94,6 @@ public:
 
     const std::string& id() const { return id_; }
     bool running() const { return running_.load(); }
-    bool up() const;
     size_t subscribers() const;
     double beat_age(double now) const;  // 마지막 beat 이후 초
 

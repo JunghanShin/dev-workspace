@@ -88,11 +88,6 @@ void Upstream::join() {
     if (thread_.joinable() && thread_.get_id() != std::this_thread::get_id()) thread_.join();
 }
 
-bool Upstream::up() const {
-    std::lock_guard<std::mutex> lock(mu_);
-    return up_;
-}
-
 size_t Upstream::subscribers() const {
     std::lock_guard<std::mutex> lock(mu_);
     return subs_.size();

@@ -1672,8 +1672,10 @@ class StreamsMux(unittest.TestCase):
     def test_hz_per_worker(self):
         a, b = self.worker("x1"), self.worker("x2")
         s = self.open("ids=x1:50,x2:2")
-        self.assertIsNotNone(self.collect(s, self.up("x1")))
-        self.assertIsNotNone(self.collect(s, self.up("x2")))
+        # 두 워커의 up 은 어느 쪽이 먼저 올지 모른다 — 한 번에 기다린다(하나씩 기다리면 먼저 온 다른 쪽 up 을 읽어 버린다)
+        seen = set()
+        self.assertIsNotNone(self.collect(s, lambda m: (self.up("x1")(m) and seen.add("x1")) or (self.up("x2")(m) and seen.add("x2"))
+                                          or seen == {"x1", "x2"}))
         # 보내는 동안에도 받으며 센다(다 보낸 뒤에 받기 시작하면 부하가 있을 때 쌓인 줄이 한 창에 몰려 흔들렸다)
         n = {"x1": 0, "x2": 0}
         last = {}

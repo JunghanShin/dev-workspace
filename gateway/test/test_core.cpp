@@ -104,7 +104,6 @@ void test_routes() {
     CHECK(route("GET", "/workspace/settings/", false).kind == RouteKind::Settings);
     CHECK(route("PUT", "/workspace/settings", true).kind == RouteKind::Settings);
     CHECK(route("POST", "/workspace/settings", false).kind == RouteKind::MethodNotAllowed);
-    CHECK(reads_body("PUT", route("PUT", "/workspace/settings", false)));
     CHECK(classify("PUT", "/api/board/workspace/settings", true) == Need::Maintain);
     CHECK(classify("GET", "/workspace/settings", true) == Need::Read);
     CHECK(route("POST", "/health", false).kind == RouteKind::None);
@@ -125,8 +124,6 @@ void test_routes() {
     CHECK(!valid_worker_id("-a"));
     CHECK(!valid_worker_id(std::string(65, 'a')));
     CHECK(valid_profile("p_1-x") && !valid_profile("a b") && !valid_power_mode("a-b"));
-    CHECK(reads_body("PUT", route("PUT", "/workers/w1/config", false)));
-    CHECK(!reads_body("POST", route("POST", "/workers/w1/start", false)));
     CHECK(ui_route("GET", "/api/remote/x").kind == UiKind::Remote);
     CHECK(ui_route("POST", "/api/board/x").kind == UiKind::Board);
     CHECK(ui_route("POST", "/api/panels").kind == UiKind::None);

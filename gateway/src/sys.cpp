@@ -1,4 +1,5 @@
 #include "sys.hpp"
+#include "worker/clock.hpp"
 
 #include <cstdio>
 
@@ -20,9 +21,7 @@
 
 namespace gw {
 
-double mono_now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double mono_now() { return worker::mono_s(); }  // worker/clock.hpp
 
 double wall_now() {
     timespec ts{};
@@ -38,11 +37,6 @@ bool is_file(const std::string& path) {
 bool is_dir(const std::string& path) {
     struct stat st{};
     return ::stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-}
-
-bool path_exists(const std::string& path) {
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0;
 }
 
 std::vector<std::string> list_dir(const std::string& path) {

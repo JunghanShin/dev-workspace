@@ -228,6 +228,13 @@ void test_hub() {
     for (int k = 0; k < 50; ++k) w->broadcast(Json{{"kf", false}, {"topics", {{"x", k}}}});
     for (auto& th : ts) th.join();
     CHECK(got.load() == 160);
+    // 느린 소비자(기준 B7): 꺼내지 않는 구독자가 있어도 다른 구독자는 1 s 안에 마지막 값을 받는다(구독자 큐 상한, 넘치면 버림)
+    auto stuck = hub.subscribe("w", 50);
+    for (int k = 0; k < 500; ++k) w->broadcast(Json{{"kf", false}, {"topics", {{"y", k}}}});
+    const double t_slow = mono_now();
+    CHECK(take_until(*a.second, [](const Json& m) { return m["topics"].contains("y") && m["topics"]["y"] == 499; }, 3).has_value());
+    CHECK(mono_now() - t_slow < 1.0);
+    stuck.first->unsubscribe(stuck.second);
     a.first->unsubscribe(a.second);
     b.first->unsubscribe(b.second);
     CHECK(wait_for([&] { return hub.stats().empty(); }, 3));

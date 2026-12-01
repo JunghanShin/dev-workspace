@@ -85,7 +85,7 @@ fi
 
 mkdir -p "$dir" || fail "cannot make $dir"
 new="$dir/nginx.conf.new"
-env ${tls_env[@]+"${tls_env[@]}"} RENDER_AUTH="$auth" RENDER_MAPS="$maps" RENDER_MAPS_ONLINE="${WORKSPACE_MAPS_ONLINE:-on}" bash "$here/render.sh" "$new" "$dir" "$sock" "$bind:$port" "$root" \
+env ${tls_env[@]+"${tls_env[@]}"} RENDER_AUTH="$auth" RENDER_DIST="$data/dist" RENDER_MAPS="$maps" RENDER_MAPS_ONLINE="${WORKSPACE_MAPS_ONLINE:-on}" bash "$here/render.sh" "$new" "$dir" "$sock" "$bind:$port" "$root" \
   "${WORKSPACE_UI:-1}" || fail "render.sh failed"
 if ! out="$("$nginx_bin" -t -q -p "$dir" -c "$new" -g 'daemon off;' 2>&1)"; then
   rm -f "$new"

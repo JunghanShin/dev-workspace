@@ -221,14 +221,6 @@ Route route(const std::string& method, const std::string& path, bool product) {
     return r;
 }
 
-bool reads_body(const std::string& method, const Route& r) {
-    if (r.kind == RouteKind::Manager) return !r.body_key.empty();
-    if (r.kind == RouteKind::Command) return true;
-    if (r.kind == RouteKind::Settings) return method == "PUT";
-    if (r.kind == RouteKind::ProductBuild) return r.sub.empty() && method == "POST";
-    return false;
-}
-
 bool valid_worker_id(const std::string& raw) {
     // ^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$ (Python $는 끝의 \n 하나를 봐줌)
     const std::string s = drop_final_newline(raw);

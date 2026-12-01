@@ -14,6 +14,8 @@
 #   인증서가 바뀔 때 브라우저가 경고 넘기기를 막아 화면에 못 들어온다
 # 영상 넘기기(docs/media-proxy.md): RENDER_MEDIA=<주소:포트>(기본 127.0.0.1:8889, MediaMTX WebRTC), off면 /media/ 없음
 # 영상 로그인(docs/media-auth.md): RENDER_AUTH=on이면 /media/에 auth_request(게이트웨이 /api/auth/check). 모듈이 없으면 /media/를 뺀다
+# 제품 묶음 내려받기(기준 B2): RENDER_DIST=<폴더>(보통 <데이터>/dist)면 게이트웨이에 X-Accel-Bundles 를 알리고, 게이트웨이가
+#   X-Accel-Redirect 로 넘긴 묶음을 nginx 가 직접 내준다(내부 location). 없으면 게이트웨이가 조각으로
 # 지도 타일(docs/map-tiles.md): RENDER_MAPS=<폴더>(보통 <데이터>/maps, 없거나 off면 /maps/ 없음)
 #   /maps/<종류>/<z>/<x>/<y>: <폴더>/<종류>/<z>/<x>/<y>.png|.jpg(오프라인 타일) → 없으면 온라인에서 받아 <폴더>/cache에 캐시 → 그것도 안 되면 204
 #   RENDER_MAPS_ONLINE=on|off(기본 on): off면 오프라인 폴더만. RENDER_MAPS_CACHE_MB(기본 2048): 캐시 상한
@@ -202,10 +204,22 @@ if [[ "$maps" != off ]]; then
     fi
   done
 fi
+bundlehdr="" bundleloc=""
+if [[ -n "${RENDER_DIST:-}" ]]; then
+  bundlehdr='        proxy_set_header X-Accel-Bundles /_bundles/;    # 게이트웨이가 묶음을 nginx 에 넘길 수 있다(기준 B2)'
+  bundleloc="        # 제품 묶음(게이트웨이가 권한을 본 뒤 X-Accel-Redirect 로만 — 바깥에서 바로 못 엶)
+        location /_bundles/ {
+            internal;
+            alias ${RENDER_DIST%/}/;
+            add_header Cache-Control \"no-store\" always;$(hl 12)
+        }"
+fi
+export BUNDLEHDR="$bundlehdr" BUNDLELOC="$bundleloc"
 export UILOC="$uiloc" ZONE="$zone" CONN="$conn" TLS="$tls" MEDILOC="$mediloc" MAPSLOC="$mapsloc" MAPSCACHE="$mapscache" MCHECK="$mcheck"
 awk -v prefix="$prefix" -v sock="$sock" -v listen="$listen" -v mime="$mime" '
   BEGIN { uiloc = ENVIRON["UILOC"]; zone = ENVIRON["ZONE"]; conn = ENVIRON["CONN"]; tls = ENVIRON["TLS"]; mediloc = ENVIRON["MEDILOC"]
-          mapsloc = ENVIRON["MAPSLOC"]; mapscache = ENVIRON["MAPSCACHE"]; mcheck = ENVIRON["MCHECK"] }
+          mapsloc = ENVIRON["MAPSLOC"]; mapscache = ENVIRON["MAPSCACHE"]; mcheck = ENVIRON["MCHECK"]
+          bundlehdr = ENVIRON["BUNDLEHDR"]; bundleloc = ENVIRON["BUNDLELOC"] }
   { gsub(/@PREFIX@/, prefix); gsub(/@SOCK@/, sock); gsub(/@LISTEN@/, listen); gsub(/@MIME@/, mime)
     if ($0 == "@UI_LOCATION@") print uiloc
     else if ($0 == "@LIMIT_ZONE@") print zone
@@ -215,4 +229,6 @@ awk -v prefix="$prefix" -v sock="$sock" -v listen="$listen" -v mime="$mime" '
     else if ($0 == "@MAPS_LOCATION@") { if (mapsloc != "") print mapsloc }
     else if ($0 == "@MAPS_CACHE@") { if (mapscache != "") print mapscache }
     else if ($0 == "@AUTH_CHECK@") { if (mcheck != "") print mcheck }
+    else if ($0 == "@BUNDLE_HEADER@") { if (bundlehdr != "") print bundlehdr }
+    else if ($0 == "@BUNDLE_LOCATION@") { if (bundleloc != "") print bundleloc }
     else print }' "$here/nginx.conf.in" > "$out"

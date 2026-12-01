@@ -35,8 +35,6 @@ struct Route {
 Route route(const std::string& method, const std::string& path, bool product);
 // 읽기 경로 표만(/api/remote가 만든 경로를 맞출 때)
 bool match_read(const std::string& path, Route& out);
-// 이 요청이 본문을 읽는가(크기 초과를 미리 400으로 답할지)
-bool reads_body(const std::string& method, const Route& r);
 
 // 워커 id 형식(reads.py ID_RE)
 bool valid_worker_id(const std::string& id);

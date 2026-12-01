@@ -1,5 +1,11 @@
 #include "replies.hpp"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+
 namespace gw {
 
 Reply json_reply(int status, const Json& body) {
@@ -45,6 +51,33 @@ std::string secure_flag(const RequestView& rq) {  // X-Forwarded-Proto 는 nginx
 bool nginx_key(const std::string& k) {
     return k == "WORKSPACE_HTTPS" || k == "WORKSPACE_HTTPS_PORT" || k == "WORKSPACE_HTTPS_CERT" ||
            k == "WORKSPACE_HTTPS_KEY" || k == "WORKSPACE_HTTP_REDIRECT";
+}
+
+void serve_file(httplib::Response& res, const Reply& r, const std::string& accel_prefix) {
+    const size_t slash = r.file_path.rfind('/');
+    const std::string name = slash == std::string::npos ? r.file_path : r.file_path.substr(slash + 1);
+    if (!accel_prefix.empty() && accel_prefix.front() == '/' && accel_prefix.back() == '/') {
+        res.set_header("X-Accel-Redirect", accel_prefix + name);
+        res.set_content("", r.ctype);
+        return;
+    }
+    const int fd = ::open(r.file_path.c_str(), O_RDONLY | O_CLOEXEC);
+    struct stat st{};
+    if (fd < 0 || ::fstat(fd, &st) != 0) {
+        if (fd >= 0) ::close(fd);
+        res.status = 500;
+        res.set_content(py_dumps(Json{{"error", {{"code", "internal"}, {"message", "cannot open bundle"}}}}), "application/json; charset=utf-8");
+        return;
+    }
+    res.set_content_provider(  // 조각 쓰기마다 상한(io_timeout)
+        static_cast<size_t>(st.st_size), r.ctype,
+        [fd](size_t off, size_t len, httplib::DataSink& sink) {
+            std::string buf(std::min<size_t>(len, 1 << 20), '\0');
+            const ssize_t n = ::pread(fd, &buf[0], buf.size(), static_cast<off_t>(off));
+            if (n <= 0) return false;
+            return sink.write(buf.data(), static_cast<size_t>(n));
+        },
+        [fd](bool) { ::close(fd); });
 }
 
 }  // namespace gw

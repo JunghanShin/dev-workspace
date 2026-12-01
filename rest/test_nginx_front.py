@@ -89,7 +89,8 @@ class NginxFront(unittest.TestCase):
         sources = "fake=http://127.0.0.1:%d/tiles/{z}/{x}/{y}.png dead=http://127.0.0.1:1/{z}/{y}/{x}" % cls.media.port
         subprocess.check_call(["bash", RENDER, conf, prefix, cls.sock, "127.0.0.1:%d" % cls.port, t.T["root"], "1"],
                               env=dict(os.environ, RENDER_MEDIA="127.0.0.1:%d" % cls.media.port, RENDER_MAPS=cls.maps,
-                                       RENDER_MAPS_SOURCES=sources, RENDER_MAPS_ALLOW_PRIVATE="1"))
+                                       RENDER_MAPS_SOURCES=sources, RENDER_MAPS_ALLOW_PRIVATE="1",
+                                       RENDER_DIST=os.path.join(t.T["data"], "dist")))
         subprocess.check_call([NGINX, "-t", "-q", "-p", prefix, "-c", conf, "-g", "daemon off;"])
         cls.ng_log = open(os.path.join(prefix, "nginx.log"), "wb")
         cls.ng = subprocess.Popen([NGINX, "-p", prefix, "-c", conf, "-g", "daemon off;"], stdout=cls.ng_log, stderr=cls.ng_log)
@@ -116,6 +117,23 @@ class NginxFront(unittest.TestCase):
         cls.stream.close()
         cls.media.close()
         t.tearDownModule()
+
+    def test_bundle_download_served_by_nginx(self):
+        """제품 묶음(기준 B2): 게이트웨이는 권한·주소만 보고 X-Accel-Redirect 로 넘기고 nginx 가 파일을 직접. 내부 경로는 바깥에서 못 엶"""
+        dist = os.path.join(t.T["data"], "dist")
+        os.makedirs(dist, exist_ok=True)
+        payload = os.urandom(3 << 20)
+        with open(os.path.join(dist, "front-test-1.tar.gz"), "wb") as f:
+            f.write(payload)
+        try:
+            st, hdrs, data = self.req("GET", "/api/board/system/product-build/download")
+            self.assertEqual(st, 200, data[:200])
+            self.assertEqual(data, payload)
+            self.assertNotIn("x-accel-redirect", hdrs)
+            self.assertIn("front-test-1.tar.gz", hdrs.get("content-disposition", ""))
+            self.assertEqual(self.req("GET", "/_bundles/front-test-1.tar.gz")[0], 404)  # internal
+        finally:
+            os.remove(os.path.join(dist, "front-test-1.tar.gz"))
 
     def test_map_tiles(self):
         """지도 타일(docs/map-tiles.md): 오프라인 폴더 → 온라인 받아서 캐시(두 번째는 캐시) → 안 되면 204. 안쪽 위치는 바깥에서 못 부름"""

@@ -61,6 +61,7 @@ http {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;     # 게이트웨이가 HTTPS로 온 로그인에 쿠키 Secure를 붙임
         proxy_set_header X-Request-Id $rid;
+@BUNDLE_HEADER@
         proxy_read_timeout 60s;
 
         # 보안 머리(기준 S4): 모든 응답에. 자기 add_header 가 있는 location 에는 render.sh 가 같은 줄을 넣는다(이어지지 않으므로).
@@ -95,6 +96,8 @@ http {
 @MAPS_LOCATION@
 
 @AUTH_CHECK@
+
+@BUNDLE_LOCATION@
 
         # 스트림(SSE): 버퍼링하면 화면에 늦게 도착하므로 끈다. 오래 열려 있다
         # (/workers/{id}/stream, 여럿을 한 연결로 /streams — docs/stream-mux.md)

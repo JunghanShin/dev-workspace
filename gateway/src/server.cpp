@@ -304,28 +304,9 @@ void Gateway::setup(httplib::Server& svr, int watch_slot, bool via_unix) {
             case Reply::Kind::Raw:
                 res.set_content(r.body, r.ctype);
                 break;
-            case Reply::Kind::File: {
-                const int fd = ::open(r.file_path.c_str(), O_RDONLY | O_CLOEXEC);
-                struct stat st{};
-                if (fd < 0 || ::fstat(fd, &st) != 0) {
-                    if (fd >= 0) ::close(fd);
-                    res.status = 500;
-                    res.set_content(py_dumps(Json{{"error", {{"code", "internal"}, {"message", "cannot open bundle"}}}}),
-                                    "application/json; charset=utf-8");
-                    break;
-                }
-                // 큰 파일(묶음 약 90 MB)은 조각으로. 조각 쓰기마다 상한(io_timeout)
-                res.set_content_provider(
-                    static_cast<size_t>(st.st_size), r.ctype,
-                    [fd](size_t off, size_t len, httplib::DataSink& sink) {
-                        std::string buf(std::min<size_t>(len, 1 << 20), '\0');
-                        const ssize_t n = ::pread(fd, &buf[0], buf.size(), static_cast<off_t>(off));
-                        if (n <= 0) return false;
-                        return sink.write(buf.data(), static_cast<size_t>(n));
-                    },
-                    [fd, slot](bool) { ::close(fd); });
+            case Reply::Kind::File:  // 큰 파일(묶음): nginx 앞이면 nginx 가 직접(기준 B2), 아니면 조각으로
+                serve_file(res, r, rq.header("X-Accel-Bundles"));
                 break;
-            }
             case Reply::Kind::Sse: {
                 auto sse = r.sse;
                 res.set_content_provider(
@@ -864,6 +845,7 @@ Reply Gateway::health(const std::string& query) {
         g["mode"] = mode_json(mode());
         g["log"] = file_rec_ ? file_rec_->stats() : Json(nullptr);
         g["cache"] = cfg_.cache ? cache_.state() : Json(nullptr);
+        g["manager_breaker"] = mgr_.breaker_open() ? "open" : "closed";  // 연달아 응답 없음이면 잠깐 바로 거절(B12)
         g["requests"] = Json{{"in_flight", in_flight_.load()}, {"limit", cfg_.threads}, {"rejected", rejected_.load()},
                              {"shared_reads", same_reads_.shared()}};
         o["gateway"] = g;

@@ -21,7 +21,6 @@ double wall_now();  // 초(time.time())
 // ---- 파일 ----
 bool is_file(const std::string& path);   // 일반 파일(링크는 따라감)
 bool is_dir(const std::string& path);
-bool path_exists(const std::string& path);
 // 이름 목록(., .. 제외, 읽은 차례 = os.listdir). 없으면 빈 목록
 std::vector<std::string> list_dir(const std::string& path);
 // 통째로(상한 max 바이트). 없거나 못 읽으면 nullopt, err에 errno
