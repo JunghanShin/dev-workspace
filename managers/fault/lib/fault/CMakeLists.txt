@@ -1,6 +1,7 @@
 # 모듈 fault: ① 코어 fault_core(규칙·이상 판단 엔진. libworker 모름) ② 모듈 fault_module(호스트에 붙임)
 add_library(fault_core STATIC core/src/engine.cpp)
-target_include_directories(fault_core PUBLIC core/include ${CMAKE_CURRENT_SOURCE_DIR}/../libworker/third_party)
+target_include_directories(fault_core PUBLIC core/include)
+target_link_libraries(fault_core PUBLIC worker_json)  # JSON 헤더만(libworker 를 모름)
 target_compile_features(fault_core PUBLIC cxx_std_17)
 target_compile_options(fault_core PRIVATE -Wall -Wextra -Wpedantic)
 
