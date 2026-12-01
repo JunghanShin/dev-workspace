@@ -87,7 +87,20 @@ token="$(sed -n 's/^remote UI token (Authorization: Bearer): //p' /opt/e2e/first
 ws_json="$(curl -sk -H "Authorization: Bearer $token" https://127.0.0.1:8443/api/board/workers)"
 echo "$ws_json" | grep -q '"replay"' || fail "replay worker not listed: $ws_json"
 [[ "$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/)" == 200 ]] || fail "screen not served"
-echo "e2e: running (HTTPS, login, workers listed)"
+# 공급망(O11·O12): 실행 중 판 = 설치한 판, 묶음에 SBOM·실행 파일 해시
+curl -sk https://127.0.0.1:8443/health | grep -q "\"release\": \"$v1\"" || fail "health does not report the installed release $v1"
+python3 - /opt/e2e/current <<'PY' || fail "SBOM or binary hashes missing"
+import json, sys, os, hashlib
+r = sys.argv[1]
+sbom = json.load(open(os.path.join(r, "SBOM.json")))
+names = {c["name"] for c in sbom["components"]}
+assert {"nlohmann-json", "cpp-httplib", "mediamtx"} <= names, names
+bins = json.load(open(os.path.join(r, "MANIFEST.json")))["binaries"]
+assert "gateway/bin/gateway" in bins, sorted(bins)
+for rel, b in bins.items():
+    assert hashlib.sha256(open(os.path.join(r, rel), "rb").read()).hexdigest() == b["sha256"], rel
+PY
+echo "e2e: running (HTTPS, login, workers listed, release $v1, SBOM)"
 
 # 5a) 자원 예산(C9·O8): 쉬는 동안 플랫폼(워크스페이스 계정 프로세스)의 메모리·CPU, 동시 요청 응답 시간
 sleep 5

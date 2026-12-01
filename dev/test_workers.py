@@ -349,6 +349,27 @@ class Outbound(unittest.TestCase):
         self.assertEqual(seen - self.PROXY_TARGETS, set(), "nginx 가 새 곳으로 넘긴다 — 요청 값($arg_·$http_)으로 주소를 만들지 않는다")
 
 
+class SupplyChain(unittest.TestCase):
+    """공급망 고정(아키텍처 기준 O11): 바깥 액션은 커밋 해시, 사본 라이브러리 판 = SBOM 에 적는 판, 장부 문서에 같은 판"""
+
+    def test_actions_pinned_by_commit(self):
+        wf = read(os.path.join(ROOT, ".github", "workflows", "check.yml"))
+        uses = re.findall(r"uses:\s*(\S+)", wf)
+        self.assertTrue(uses)
+        self.assertEqual([u for u in uses if not re.search(r"@[0-9a-f]{40}$", u)], [], "태그로 쓴 액션 — 커밋 해시로")
+
+    def test_third_party_versions_agree(self):
+        bp = read(os.path.join(ROOT, "dev", "build_product.py"))
+        listed = dict(re.findall(r'"name": "([a-z-]+)", "version": "([0-9.]+)"', bp))
+        httplib = re.search(r'CPPHTTPLIB_VERSION "([0-9.]+)"', read(os.path.join(ROOT, "gateway/lib/third_party/httplib/httplib.h"))).group(1)
+        js = read(os.path.join(ROOT, "workers/_template/lib/libworker/third_party/nlohmann/json.hpp"))
+        nl = ".".join(re.search(r"#define NLOHMANN_JSON_VERSION_%s (\d+)" % k, js).group(1) for k in ("MAJOR", "MINOR", "PATCH"))
+        self.assertEqual(listed, {"nlohmann-json": nl, "cpp-httplib": httplib}, "THIRD_PARTY 판이 사본과 다르다")
+        doc = read(os.path.join(ROOT, "docs", "supply-chain.md"))
+        for name, ver in listed.items():
+            self.assertIn("%s %s" % (name, ver), doc, "docs/supply-chain.md 에 판이 없다")
+
+
 class Secrets(unittest.TestCase):
     """저장소에 비밀값이 없다(아키텍처 기준 S3): 개인 키, 클라우드·깃허브·슬랙 키 모양, 코드에 박은 비밀번호·토큰 글자.
     자리 표시(@이름@, <이름>, ${…})는 비밀이 아니다"""
