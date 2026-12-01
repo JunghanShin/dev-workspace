@@ -180,10 +180,14 @@ void FileRecorder::close_file() {
     dirty_ = false;
 }
 
+// 벽시계 ms: 회전한 파일 이름과, 파일 시각(벽시계)과 견주는 보관 기간에만(기간 계산이 아니라 파일 시각 비교)
+static long long wall_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 void FileRecorder::rotate() {
     close_file();
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                        std::chrono::system_clock::now().time_since_epoch()).count();
+    const long long ms = wall_ms();
     const std::string to = dir_ + "/gateway-" + boot8_ + "-" + std::to_string(ms) + ".jsonl";
     if (::rename(current_path().c_str(), to.c_str()) != 0) GW_WARN("command log rotate: %s", errno_text(errno).c_str());
     ensure_open();  // 새 파일 + 정리
@@ -207,8 +211,9 @@ void FileRecorder::prune() {
     }
     std::sort(files.begin(), files.end(), [](const F& a, const F& b) { return a.mtime < b.mtime; });
     const std::string cur = current_path();
+    const double too_old = wall_ms() / 1000.0 - lim_.keep_days * 86400.0;
     for (const auto& f : files) {
-        if (total <= lim_.total_bytes) break;
+        if (total <= lim_.total_bytes && !(lim_.keep_days > 0 && f.mtime < too_old)) continue;
         if (f.path == cur) continue;
         if (::unlink(f.path.c_str()) == 0) {
             total -= f.size;

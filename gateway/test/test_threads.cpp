@@ -9,6 +9,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -578,6 +579,22 @@ void test_recorder() {
         CHECK(log_files(dir).size() >= 2);
         CHECK(total <= 6000 + 2000 + 400);  // 전체 상한 + 쓰는 중인 파일 하나
         CHECK(parsed && lines > 0);
+    }
+    {
+        // 보관 기간(기준 D5): 마지막으로 쓴 지 keep_days 넘은 파일은 열 때 지운다(크기와 상관없이)
+        const std::string dir = base + "/c";
+        ::mkdir(dir.c_str(), 0700);
+        const std::string old = dir + "/gateway-oldboot1.jsonl", recent = dir + "/gateway-oldboot2.jsonl";
+        for (const auto& p : {old, recent}) std::ofstream(p) << "{}\n";
+        struct timeval tv[2] = {};
+        tv[0].tv_sec = tv[1].tv_sec = ::time(nullptr) - 91 * 86400;
+        ::utimes(old.c_str(), tv);
+        FileRecorder r(dir, "boot0003");
+        r.start();
+        r.record(sample(1));
+        CHECK(wait_for([&] { return r.stats()["written"] == 1; }, 5));
+        r.stop(2.0);
+        CHECK(!read_file(old) && read_file(recent));
     }
 }
 
