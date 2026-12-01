@@ -7,6 +7,9 @@
 #   sudo bash install.sh --rollback [--prefix DIR]                     바로 전 버전으로 되돌림
 #   sudo bash install.sh --status [--prefix DIR]                       설치된 버전·서비스 상태
 #   sudo bash install.sh --uninstall [--purge] [--prefix DIR]          서비스·실행 파일 제거(--purge면 데이터도)
+#   sudo bash install.sh --backup FILE [--prefix DIR]                  설정·상태(data/config·state)를 FILE(tar.gz, 0600)로 —
+#     장비 밖(USB·PC)에 둔다(기준 D4, docs/operations.md 「백업·복원」). 기록(records/)은 넣지 않음. 비밀(사용자 파일·토큰·TLS 키)이 들어 있다
+#   sudo bash install.sh --restore FILE [--prefix DIR]                 서비스를 멈추고 설정·상태를 FILE 로 바꾼 뒤 다시 띄워 건강 확인
 #
 # 놓는 곳(기본 PREFIX=/opt/<제품 이름>):
 #   PREFIX/releases/<버전>/   이 묶음(읽기 전용, root 소유)          PREFIX/current → 쓰는 버전(링크)
@@ -20,7 +23,7 @@ NAME="$(cat "$HERE/PRODUCT_NAME")"
 VERSION="$(cat "$HERE/VERSION")"
 PREFIX="/opt/$NAME"
 OWNER="${SUDO_USER:-}"
-ACTION=install START=1 PURGE=0 TRUST_KEY=""
+ACTION=install START=1 PURGE=0 TRUST_KEY="" ARCHIVE=""
 while (( $# )); do
   case "$1" in
     --prefix) PREFIX="$2"; shift ;;
@@ -31,6 +34,8 @@ while (( $# )); do
     --uninstall) ACTION=uninstall ;;
     --purge) PURGE=1 ;;
     --trust-key) TRUST_KEY="$2"; shift ;;
+    --backup) ACTION=backup; ARCHIVE="$2"; shift ;;
+    --restore) ACTION=restore; ARCHIVE="$2"; shift ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
   shift
@@ -40,6 +45,22 @@ UNIT_FILE="/etc/systemd/system/$UNIT"
 DATA="$PREFIX/data"
 log() { echo "$NAME install: $*"; }
 [[ "$(id -u)" -eq 0 ]] || { echo "run as root: sudo bash $0 $*" >&2; exit 1; }
+# 건강 확인과 자동 되돌리기(아키텍처 기준 O4): 다시 띄운 뒤 /health 가 HEALTH_WAIT 초 안에 200 이 아니면 바로 전 판으로
+HEALTH_WAIT="${WORKSPACE_HEALTH_WAIT:-90}"
+health_ok() {
+  local port i
+  port="$(sed -n 's/^WORKSPACE_REST_PORT=\([0-9][0-9]*\).*/\1/p' "$DATA/config/workspace.env" 2>/dev/null | tail -1)"
+  command -v curl >/dev/null || { log "warning: no curl; health check skipped"; return 0; }
+  for (( i = 0; i < HEALTH_WAIT; i++ )); do  # 보드 안(127.0.0.1)은 평문 그대로(HTTPS 로 넘기지 않음)
+    [[ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://127.0.0.1:${port:-8080}/health")" == 200 ]] && return 0
+    sleep 1
+  done
+  return 1
+}
+
+backup_to() {  # backup_to <파일>: 설정·상태만, root 만 읽게
+  ( umask 077; tar -C "$DATA" -czf "$1" config state )
+}
 
 case "$ACTION" in
   status)
@@ -57,13 +78,32 @@ case "$ACTION" in
     log "rolled back to $prev (previous: $cur)"
     systemctl restart "$UNIT"
     exit 0 ;;
+  backup)
+    [[ -n "$ARCHIVE" && -d "$DATA/config" ]] || { log "nothing to back up ($DATA/config) or no file given"; exit 1; }
+    backup_to "$ARCHIVE"
+    log "backup -> $ARCHIVE ($(du -k "$ARCHIVE" | cut -f1) KiB; keep it off this board — it holds the user file, tokens and TLS key)"
+    exit 0 ;;
+  restore)
+    [[ -f "$ARCHIVE" ]] || { log "no backup file: $ARCHIVE"; exit 1; }
+    # 들어 있는 것이 config/·state/ 아래뿐이어야 한다(절대 경로·.. 거절)
+    bad="$(tar -tzf "$ARCHIVE" | grep -vE '^(config|state)(/|$)' | head -1 || true)"  # 다른 경로가 없으면 grep 이 1 — 빈 값이 정상
+    [[ -z "$bad" ]] && ! tar -tzf "$ARCHIVE" | grep -q '\.\./' || { log "backup refused: unexpected path ${bad:-..}"; exit 1; }
+    systemctl stop "$UNIT"
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    for d in config state; do [[ -e "$DATA/$d" ]] && mv "$DATA/$d" "$DATA/$d.before-restore-$stamp"; done
+    tar -C "$DATA" -xzf "$ARCHIVE"
+    chown -R "$(stat -c %u "$DATA"):$(stat -c %g "$DATA")" "$DATA/config" "$DATA/state"
+    systemctl start "$UNIT"
+    if health_ok; then log "restored from $ARCHIVE (health ok; the replaced files are *.before-restore-$stamp)"; exit 0; fi
+    log "error: not healthy after restore; the replaced files are $DATA/*.before-restore-$stamp"
+    exit 1 ;;
   uninstall)
     systemctl disable --now "$UNIT" 2>/dev/null || true  # 이미 지운 서비스여도 계속 정리
     rm -f "$UNIT_FILE" "/etc/systemd/system.conf.d/$NAME-watchdog.conf"
     systemctl daemon-reexec
     systemctl daemon-reload
     rm -rf "$PREFIX/releases" "$PREFIX/current" "$PREFIX/previous"
-    if (( PURGE )); then rm -rf "$DATA"; rm -f "$PREFIX/release.pub" "$PREFIX/first-account.txt"; rmdir "$PREFIX" 2>/dev/null || true; log "removed with data"  # rmdir: 다른 판이 남아 있으면 폴더는 둔다
+    if (( PURGE )); then rm -rf "$DATA" "$PREFIX/backups"; rm -f "$PREFIX/release.pub" "$PREFIX/first-account.txt"; rmdir "$PREFIX" 2>/dev/null || true; log "removed with data"  # rmdir: 다른 판이 남아 있으면 폴더는 둔다
     else log "removed (data kept: $DATA)"; fi
     exit 0 ;;
 esac
@@ -81,6 +121,13 @@ POWER_MODE="$(cat "$HERE/PRODUCT_POWER_MODE" 2>/dev/null || echo keep)"
 if [[ "$POWER_MODE" != keep ]]; then  # 설치 전에: 이 장비에 없는 모드면 아무것도 바꾸지 않고 멈춘다
   bash "$HERE/install/bin/workspace-power-mode" --check "$POWER_MODE" \
     || { log "power mode $POWER_MODE is not available on this device (bundle built for another module?)"; exit 1; }
+fi
+
+# 갱신 전 설정·상태 스냅숏(장비 안 — 갱신이 설정을 망쳤을 때 --restore 로). 장비 밖 백업은 --backup(사람이 옮김). 최근 5개
+if [[ -d "$DATA/config" ]]; then
+  mkdir -p "$PREFIX/backups" && chmod 700 "$PREFIX/backups"
+  backup_to "$PREFIX/backups/before-$VERSION.tar.gz"
+  ls -1t "$PREFIX/backups"/before-*.tar.gz | tail -n +6 | xargs -r rm -f
 fi
 
 REL="$PREFIX/releases/$VERSION"
@@ -102,6 +149,35 @@ done
 ENV_FILE="$DATA/config/workspace.env"
 touch "$ENV_FILE"
 grep -q '^WORKSPACE_UI=' "$ENV_FILE" || printf 'WORKSPACE_UI=%s\n' "$(cat "$REL/PRODUCT_UI")" >> "$ENV_FILE"
+# 포트(기준 C14): 묶음이 선언한 포트를 처음 한 번 넣는다. 이 보드의 다른 제품이 같은 포트를 쓰면 설치를 멈춘다
+while IFS= read -r kv; do
+  [[ -n "$kv" ]] && ! grep -q "^${kv%%=*}=" "$ENV_FILE" && echo "$kv" >> "$ENV_FILE"
+done < <(cat "$REL/PRODUCT_PORTS" 2>/dev/null)
+ports_of() {  # ports_of <workspace.env> → "REST HTTPS"(기본 8080 8443)
+  local r h
+  r="$(sed -n 's/^WORKSPACE_REST_PORT=\([0-9][0-9]*\).*/\1/p' "$1" 2>/dev/null | tail -1)"
+  h="$(sed -n 's/^WORKSPACE_HTTPS_PORT=\([0-9][0-9]*\).*/\1/p' "$1" 2>/dev/null | tail -1)"
+  echo "${r:-8080} ${h:-8443}"
+}
+MY_PORTS="$(ports_of "$ENV_FILE")"
+for u in /etc/systemd/system/*.service; do
+  [[ -f "$u" && "$u" != "$UNIT_FILE" ]] && grep -q '^Environment=WORKSPACE_PRODUCT=1' "$u" || continue
+  odata="$(sed -n 's/^Environment=WORKSPACE_DATA=//p' "$u" | head -1)"
+  [[ -n "$odata" && "$odata" != "$DATA" ]] || continue
+  for p in $MY_PORTS; do
+    for q in $(ports_of "$odata/config/workspace.env"); do
+      if [[ "$p" == "$q" ]]; then
+        log "error: port $p is already used by $(basename "$u" .service) on this board; give this product other ports (product.json ports, or WORKSPACE_REST_PORT / WORKSPACE_HTTPS_PORT in $ENV_FILE)"
+        exit 1
+      fi
+    done
+  done
+done
+if ! systemctl is-active "$UNIT" >/dev/null 2>&1 && command -v ss >/dev/null; then  # 처음 띄울 때: 이미 다른 프로그램이 듣는 포트
+  for p in $MY_PORTS; do
+    [[ -z "$(ss -ltnH "sport = :$p" 2>/dev/null)" ]] || { log "error: port $p is already in use on this board (ss -ltnp 'sport = :$p')"; exit 1; }
+  done
+fi
 chmod 600 "$ENV_FILE"
 chown -R "$(id -u "$OWNER"):$(id -g "$OWNER")" "$DATA"
 
@@ -186,5 +262,24 @@ printf '[Manager]\nRuntimeWatchdogSec=60\nRebootWatchdogSec=5min\n' > "$WD_CONF"
 systemctl daemon-reexec  # system.conf 를 다시 읽는다(서비스는 그대로)
 systemctl daemon-reload
 systemctl enable "$UNIT" >/dev/null
-if (( START )); then systemctl restart "$UNIT"; log "started $UNIT"; else log "installed (not started): systemctl start $UNIT"; fi
+if (( START )); then
+  systemctl restart "$UNIT"
+  if health_ok; then
+    log "started $UNIT (health ok)"
+  else
+    prev="$(cat "$PREFIX/previous" 2>/dev/null || true)"
+    if [[ -n "$prev" && -d "$PREFIX/releases/$prev" ]]; then
+      log "error: $VERSION did not become healthy in ${HEALTH_WAIT}s; rolling back to $prev"
+      ln -sfn "releases/$prev" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
+      echo "$VERSION" > "$PREFIX/previous"
+      systemctl restart "$UNIT"
+      if health_ok; then log "rolled back to $prev (health ok)"; else log "error: $prev is not healthy either"; fi
+    else
+      log "error: $VERSION did not become healthy in ${HEALTH_WAIT}s and there is no previous release"
+    fi
+    exit 1
+  fi
+else
+  log "installed (not started): systemctl start $UNIT"
+fi
 log "done: $NAME $VERSION (rollback: sudo bash $REL/install.sh --rollback --prefix $PREFIX)"
