@@ -1,6 +1,7 @@
 # 모듈 status: ① 코어 status_core(건강 판정 엔진. libworker 모름) ② 모듈 status_module(호스트에 붙임: 구독·발행·명령)
 add_library(status_core STATIC core/src/health.cpp)
-target_include_directories(status_core PUBLIC core/include ${CMAKE_CURRENT_SOURCE_DIR}/../libworker/third_party)
+target_include_directories(status_core PUBLIC core/include)
+target_link_libraries(status_core PUBLIC worker_json)  # JSON 헤더만(libworker 를 모름)
 target_compile_features(status_core PUBLIC cxx_std_17)
 target_compile_options(status_core PRIVATE -Wall -Wextra -Wpedantic)
 

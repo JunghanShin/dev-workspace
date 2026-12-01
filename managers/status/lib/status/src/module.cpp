@@ -9,20 +9,14 @@
 #include <stdexcept>
 
 #include "worker/config.hpp"
+#include "worker/clock.hpp"
 
 namespace status {
 
 namespace {
 
-int64_t mono_ns() {
-    timespec ts{};
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
-}
-
-double unix_s() {
-    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
+using worker::mono_ns;  // 시계는 worker/clock.hpp 하나
+using worker::unix_s;
 
 std::string read_boot_id() {
     std::ifstream f("/proc/sys/kernel/random/boot_id");
