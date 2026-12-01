@@ -365,6 +365,59 @@ def stage_tree(product, info, stage, version):
                 f.write("%s=%d\n" % (env, ports[key]))
 
 
+# ---- 공급망(기준 O11·O12): 구성 요소 목록(SBOM)과 실행 파일 해시 ------------------------------------------------
+THIRD_PARTY = [  # 사본으로 넣은 바깥 라이브러리 — 판을 바꾸면 여기와 docs/supply-chain.md 를 함께
+    {"name": "nlohmann-json", "version": "3.11.3", "license": "MIT", "path": "workers/_template/lib/libworker/third_party/nlohmann"},
+    {"name": "cpp-httplib", "version": "0.18.3", "license": "MIT", "path": "gateway/lib/third_party/httplib"},
+]
+
+
+def _release_hashes(stage):
+    """확정본 BUILD 의 sha256(시험한 바이트, 심볼 있음) — 이름 → 해시"""
+    out = {}
+    for build in glob.glob(os.path.join(stage, "**", "bin", "BUILD"), recursive=True):
+        rel_dir = os.path.relpath(os.path.dirname(build), stage)
+        for line in open(build, encoding="utf-8"):
+            m = re.match(r"^\s+([0-9a-f]{64})\s+(\S+)$", line)
+            if m:
+                out[os.path.join(rel_dir, m.group(2))] = m.group(1)
+    return out
+
+
+def binaries_and_sbom(stage, product, version, commit):
+    """MANIFEST 의 binaries(넣은 바이트 해시 + 확정본 해시)와 SBOM.json(CycloneDX 1.5). 넣은 바이트 = strip(확정본)"""
+    import hashlib
+    release = _release_hashes(stage)
+    bins = {}
+    for root, _dirs, names in os.walk(stage):
+        if os.path.basename(root) != "bin":
+            continue
+        for n in names:
+            f = os.path.join(root, n)
+            if n == "BUILD" or not os.access(f, os.X_OK) or open(f, "rb").read(4) != b"\x7fELF":
+                continue
+            rel = os.path.relpath(f, stage)
+            bins[rel] = {"sha256": hashlib.sha256(open(f, "rb").read()).hexdigest(), "release_sha256": release.get(rel)}
+    comps = [{"type": "library", "name": t["name"], "version": t["version"], "licenses": [{"license": {"id": t["license"]}}]}
+             for t in THIRD_PARTY]
+    for rel, b in sorted(bins.items()):
+        comps.append({"type": "application", "name": rel, "version": version, "hashes": [{"alg": "SHA-256", "content": b["sha256"]}]})
+    mm = re.search(r"^VERSION=(\S+)", open(os.path.join(ROOT, "install", "install_mediamtx.sh"), encoding="utf-8").read(), re.M)
+    if mm:
+        comps.append({"type": "application", "name": "mediamtx", "version": mm.group(1), "licenses": [{"license": {"id": "MIT"}}],
+                      "description": "installed separately (install/install_mediamtx.sh, sha256 pinned)"})
+    comps.append({"type": "application", "name": "nginx", "version": "system package", "licenses": [{"license": {"id": "BSD-2-Clause"}}],
+                  "description": "board OS package (front web server)"})
+    sbom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+            "metadata": {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                         "component": {"type": "application", "name": product["name"], "version": version,
+                                       "properties": [{"name": "commit", "value": commit}]}},
+            "components": comps}
+    with open(os.path.join(stage, "SBOM.json"), "w", encoding="utf-8") as f:
+        json.dump(sbom, f, indent=2, ensure_ascii=False)
+    return bins
+
+
 def compile_apps(stage, version, runner):
     """aarch64(이 보드 또는 ssh 보드)의 임시 폴더에서 Nuitka로 컴파일·심볼 제거하고 결과만 가져온다. 진행률 15~92"""
     remote = "/tmp/workspace-product-%s" % version
@@ -382,7 +435,7 @@ def compile_apps(stage, version, runner):
 R=%(remote)s; DEPS=%(deps)s
 mkdir -p "$DEPS"
 if [ ! -x "$DEPS/bin/nuitka" ]; then
-  %(fetch)s  python3 -m pip install -q --target "$DEPS" nuitka patchelf ordered-set
+  %(fetch)s  python3 -m pip install -q --target "$DEPS" nuitka==4.4 patchelf==0.19.3.0 ordered-set==4.1.0
 fi
 export PYTHONPATH="$DEPS" PATH="$DEPS/bin:$PATH"
 cd "$R/src"
@@ -524,7 +577,8 @@ def build(a):
                     "config_write": bool(product.get("config_write")), "power_mode": product.get("power_mode") or "keep",
                     "login": login_of(product), "workers": info,
                     "compiled": not a.skip_compile, "stripped": not a.skip_compile,
-                    "note": "worker binaries are stripped; workspace/bin/BUILD sha256 refers to the unstripped release"}
+                    "note": "binaries[].sha256 = shipped bytes (stripped when compiled); release_sha256 = the tested release (BUILD)",
+                    "binaries": binaries_and_sbom(stage, product, version, commit)}
         json.dump(manifest, open(os.path.join(stage, "MANIFEST.json"), "w", encoding="utf-8"), indent=2, ensure_ascii=False)
         key = signing_key()
         write_public_key(stage, key)
