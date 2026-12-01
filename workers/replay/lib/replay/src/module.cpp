@@ -219,6 +219,11 @@ void Module::run_play(worker::WorkerThread& t, PlayJob& job) {
     Record rec;
     framebus::Producer& bus = *job.bus;
     auto stopping = [&] { return t.stopping() || play_cancel_.load(); };
+    // 받는 쪽이 붙을 때까지 최대 2 s 기다린 뒤 시작(붙기 전에 낸 첫 프레임을 잃지 않게). 없으면 그냥 시작
+    for (const auto until = Clock::now() + 2s; !stopping() && bus.stats().consumers == 0 && Clock::now() < until;) {
+        t.beat();
+        std::this_thread::sleep_for(10ms);
+    }
     for (;;) {
         bool first = true;
         int64_t ts0 = 0;

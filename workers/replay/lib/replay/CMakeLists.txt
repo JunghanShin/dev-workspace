@@ -3,7 +3,7 @@
 #   replay      : ② 모듈(include/, src/). 녹화 스레드(replay.rec)·재생 스레드(replay.play), 명령·상태·지표
 add_library(replay_core STATIC core/src/recording.cpp)
 target_include_directories(replay_core PUBLIC core/include)
-target_include_directories(replay_core SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../libworker/third_party)
+target_link_libraries(replay_core PUBLIC worker_json)  # JSON 헤더만(libworker 를 모름)
 target_compile_features(replay_core PUBLIC cxx_std_17)
 target_compile_options(replay_core PRIVATE -Wall -Wextra -Wpedantic)
 

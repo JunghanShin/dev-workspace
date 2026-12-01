@@ -53,7 +53,7 @@
 | `get_status` | — | 3.2 | — | — |
 | `replay.record_start` | `source`(워커 id) 또는 `socket`, `name`, `seconds`? | `{recording, socket, seconds}` | `bad_request`(이름·인자, 같은 이름), `busy`(녹화 중), `unavailable`(폴더 가득) | 파일 저장 |
 | `replay.record_stop` | — | `{stopped, frames}` | — | — |
-| `replay.play_start` | `name`, `speed`=1 (0,100], `loop`=false | `{playing, frames, speed, loop, socket}` | `bad_request`(녹화 없음, 배속), `busy`(재생 중), `unavailable`(데이터 버스) | — |
+| `replay.play_start` | `name`, `speed`=1 (0,100], `loop`=false | `{playing, frames, speed, loop, socket}` | `bad_request`(녹화 없음, 배속), `busy`(재생 중), `unavailable`(데이터 버스) | 받는 쪽이 붙을 때까지 최대 2 s 기다린 뒤 시작(첫 프레임을 잃지 않게) |
 | `replay.play_stop` | — | `{stopped}` | — | — |
 | `replay.list` | — | `{recordings[], total_mb, max_total_mb, dir}` | — | — |
 | `replay.delete` | `name` | `{deleted}` | `busy`(사용 중), `bad_request`(없음) | 파일 삭제 |
