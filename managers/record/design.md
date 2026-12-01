@@ -5,11 +5,11 @@
 | 상태 | 확정(2026-11-24). 구현은 4장 순서대로 |
 | 대상 | 정해진 주제·이벤트·명령을 같은 시간축으로 파일에 기록하고, 시간 범위로 찾는다 |
 | 실행 파일 | `bin/record-manager`(C++, libworker 호스트 + 모듈 `record`). 소스 `src/`, `lib/record/` |
-| 바탕 | `docs/managers.md`(매니저 공통 틀), design.md 6.9(지금 `workspace-logger`), 공통 정의 `common.json`(이벤트·스트림·시각) |
+| 바탕 | `docs/managers.md`(매니저 공통 틀), design.md 6.9(기록), 공통 정의 `common.json`(이벤트·스트림·시각) |
 
 매니저 공통 틀(`docs/managers.md`)을 따른다. 플랫폼 부품(`managers/record/`)이고, process-manager가 기본 탑재로 늘 띄운다.
 
-**지금 `workspace-logger`를 흡수한다.** 지금 기록은 Python `workspace-logger`(시작 셸이 따로 띄움, 죽어도 다시 안 켬)가 process-manager 상태만 남긴다. record-manager가 같은 파일·같은 형식으로 그것을 이어받고, 역할 주제·이벤트를 더한다. 그러면 상주 Python이 사라지고(원칙 10), 기록이 한 곳·한 시간축이 되며, 죽으면 process-manager가 다시 켠다. 게이트웨이 `/history`는 그대로 파일을 읽는다.
+**옛 `workspace-logger`와 같은 파일·같은 형식에 역할 주제·이벤트를 더해 쓴다.** 상주 Python이 없고(원칙 10), 기록이 한 곳·한 시간축이며, 죽으면 process-manager가 다시 켠다. 게이트웨이 `/history`는 그대로 파일을 읽는다.
 
 ## 1. 실행 구조
 
@@ -30,9 +30,9 @@
 
 ### 2.1 무엇을 기록하나
 
-| 종류(`type`) | 출처 | 언제 | 지금 logger |
+| 종류(`type`) | 출처 | 언제 | 옛 logger와 |
 |---|---|---|---|
-| `worker` | process-manager `workers` | 상태가 바뀌면 바로, 아니면 실행 중 5 s·실행 중이 아니면 60 s(`retention.md`, 0.84 전에는 1 s) | 간격만 다름 |
+| `worker` | process-manager `workers` | 상태가 바뀌면 바로, 아니면 실행 중 5 s·실행 중이 아니면 60 s(`retention.md`) | 간격만 다름 |
 | `removed` | process-manager | 워커가 빠질 때 | 같음 |
 | `command` | process-manager `commands` | 올 때마다 | 같음 |
 | `system` | process-manager `system` | 올 때마다 | 같음 |
@@ -69,7 +69,7 @@
 | `keep_days`, `min_free_mb` | 이보다 오래된 파일 지움 · 디스크 빈 곳이 이 아래면 오래된 것부터 지움(0 = 안 봄). 새 파일을 열 때와 10분마다 | 14, 4096 |
 | `fsync_s` | 디스크에 확실히 쓰는 간격 | 5 |
 
-- 예전 환경 변수(`WORKSPACE_LOGGER_*`)는 4단계에서 지움(0.65). 값은 이 설정 칸으로만 받는다(프로필 `managers/record` 프리셋)
+- 환경 변수(`WORKSPACE_LOGGER_*`)는 읽지 않는다. 값은 이 설정 칸으로만 받는다(프로필 `managers/record` 프리셋)
 - 규칙은 설정 스키마로 검사(design.md 6.10). 프로젝트는 프로필로 덮어쓴다
 
 ### 2.3 기록 줄
@@ -79,8 +79,8 @@
 {"t": "...", "t_mono_ns": 123456790000, "type": "event", "src": "cam1", "v": {"severity": "warning", "code": "link_down"}}
 ```
 
-- `t`: 사람이 읽는 시각(지금 logger와 같음). `t_mono_ns`: 같은 시간축(보드 CLOCK_MONOTONIC, 공통 정의). 주제 값에 `t_mono_ns`가 있으면 그것(잰 시각), 없으면 받은 시각
-- 파일: `<데이터>/records/{처음 쓴 시각}_{boot_id 8자}.jsonl`(지금과 같음). 같은 부팅이면 이어 씀
+- `t`: 사람이 읽는 시각(옛 logger와 같음). `t_mono_ns`: 같은 시간축(보드 CLOCK_MONOTONIC, 공통 정의). 주제 값에 `t_mono_ns`가 있으면 그것(잰 시각), 없으면 받은 시각
+- 파일: `<데이터>/records/{처음 쓴 시각}_{boot_id 8자}.jsonl`(옛 logger와 같음). 같은 부팅이면 이어 씀
 
 ### 2.4 찾기
 
@@ -92,28 +92,28 @@
 
 - 답: `{"lines": [...], "more": true|false}`. `limit` 최대 5000, 그보다 많으면 `more`
 - 지금 부팅 파일만 `t_mono_ns`로 찾는다(부팅이 바뀌면 시계가 0부터라). 지난 부팅은 `t`(사람 시각)로 `since`·`until`
-- 내보내기(파일로 잘라 받기)는 다음 판
+- 내보내기(파일로 잘라 받기)는 없다
 
 ## 3. 인터페이스 명세 (ICD)
 
 | 무엇 | 내용 |
 |---|---|
-| 입력 | process-manager Manager API 구독(매니저 읽기 소켓 `manager-record-manager.sock`, 0.66. 설정·환경 변수가 없을 때만 예전 `manager-logger.sock`, libworker `ManagerSubscription`). `io.json` `uses`: 모든 스트림(`many: true`, 정의는 가리지 않음: 내용은 해석하지 않고 그대로 기록) |
+| 입력 | process-manager Manager API 구독(매니저 읽기 소켓 `manager-record-manager.sock`. 설정·환경 변수가 없을 때만 예전 `manager-logger.sock`, libworker `ManagerSubscription`). `io.json` `uses`: 모든 스트림(`many: true`, 정의는 가리지 않음: 내용은 해석하지 않고 그대로 기록) |
 | 명령 | `record.find`(읽기), `get_status` |
 | 주제 | `record`: `{"file": "<지금 파일>", "lines": n, "bytes": n, "drops": n, "disk_free_mb": n}` 1 s |
 | 이벤트 | `disk_low`(warning, 남은 공간 < 5%), `write_failed`(error), `pm_lost`(warning, process-manager 구독이 끊김) |
-| 지표 | `record_lines`, `record_bytes`, `record_drops`, `record_files`, `record_write_errors`, `record_pm_link`, `record_disk_free_mb`, `record_finds`(모듈 접두어 `record_`, 구독 수는 3단계에서) |
+| 지표 | `record_lines`, `record_bytes`, `record_drops`, `record_files`, `record_write_errors`, `record_pm_link`, `record_disk_free_mb`, `record_finds`(모듈 접두어 `record_`) |
 
-## 4. 옮기는 순서
+## 4. 구현과 확인
 
-1. record-manager가 `worker`·`removed`·`command`·`system`·`logger` 종류를 지금 logger와 같은 모양으로 씀. PC에서 둘을 나란히 돌려 줄을 비교(시험) — **됨(2026-11-24)**: `test_compare.py`(시각만 빼고 글자 그대로 같음), 단위·통합 시험·TSan
-2. 시작 셸이 logger를 띄우지 않음. 게이트웨이 `/history` 시험 그대로 통과 확인 — **됨(2026-11-24, 0.63)**: 기본 탑재(`worker-types.json`, `kind: manager`, `stop_order: 2`), process-manager 수락 시험 `test_managers`. 보드 확인(2026-11-24): 떠 있음(RSS 3.6 MB, 스레드 4), 같은 파일에 이어 씀, `/history` 그대로. 끌 때 순서는 다음 재시작 때
-3. `topic`·`event` 종류 추가(`many` 입력 구현과 함께, process-manager 쪽) — **됨(2026-11-24, 0.64)**: `io.json` `uses.streams`(`from: "*"`, `many`), 구독 스레드 `rs.<id>`, 규칙 `topics`·`exclude`. 단위·통합 시험(가짜 워커 스트림, 목록에서 빠지면 구독 끊음) 보드 확인(2026-11-24): 끌 때 순서(워커 → record, `stop` 맨 끝), 구독 5(스트림 내는 2 연결), 주제 1 s 솎기, 이벤트 중복 없음
-4. Python logger 삭제, 환경 변수 정리, 보드 확인 — **됨(2026-11-24, 0.65)**: `logger/workspace_logger/` 삭제, 비교 시험은 지우기 전에 저장한 정답 줄(`test/logger_expected.jsonl`)과 맞댐 보드 확인(2026-11-24): Python logger 없음, 기록 그대로, 끌 때 `stop` 맨 끝, 데이터 폴더의 옛 변수 3개는 "ignored"만
+- 기록 줄 `worker`·`removed`·`command`·`system`·`logger`는 옛 workspace-logger와 같은 모양(시각만 빼고 글자 그대로). `test_compare.py`가 저장한 정답 줄(`test/logger_expected.jsonl`)과 맞댄다. 단위·통합 시험·TSan
+- 기본 탑재(`worker-types.json`, `kind: manager`, `stop_order: 2`), process-manager 수락 시험 `test_managers`. 게이트웨이 `/history` 그대로
+- `topic`·`event` 줄: `io.json` `uses.streams`(`from: "*"`, `many`), 구독 스레드 `rs.<id>`, 규칙 `topics`·`exclude`. 단위·통합 시험(가짜 워커 스트림, 목록에서 빠지면 구독 끊음)
+- 보드 확인: RSS 3.6 MB·스레드 4, 같은 파일에 이어 씀, 끌 때 `stop` 맨 끝(워커 → record), 주제 1 s 솎기, 이벤트 중복 없음, 데이터 폴더에 남은 `WORKSPACE_LOGGER_*`는 "ignored"만
 
 ## 5. 끝날 때
 
-워크스페이스를 내릴 때 마지막까지 기록해야 한다(지금은 시작 셸이 Manager 다음에 logger를 내림). process-manager가 끌 때 순서를 **워커 → 다른 매니저 → record**로 한다. record는 끝나기 전에 쓰기 큐를 비우고 fsync한다.
+워크스페이스를 내릴 때 마지막까지 기록해야 한다. process-manager가 끌 때 순서를 **워커 → 다른 매니저 → record**로 한다. record는 끝나기 전에 쓰기 큐를 비우고 fsync한다.
 
 ## 6. 시험
 
@@ -121,7 +121,7 @@
 |---|---|
 | 코어 | 단위 시험: 거르기·솎기·`kf`·이벤트 모두·줄 모양(가짜 시계·가짜 입력) |
 | 쓰기 | 파일 나누기·지우기·느린 디스크(가짜 지연)·가득 참(버림 지표) |
-| 지금 logger와 같음 | 같은 process-manager 구독을 둘이 받아 종류별 줄 비교 |
+| 옛 logger와 같음 | 저장한 정답 줄과 종류별 줄 비교(`test_compare.py`) |
 | `/history` | 게이트웨이 수락 시험 그대로 |
 | 찾기 | 범위·조건·`limit`·`more`, 찾는 동안 기록이 막히지 않음 |
 | 동시성 | TSan |
@@ -133,6 +133,6 @@
 | 1 | logger 흡수 | record-manager가 `workspace-logger`를 대신함(같은 파일·형식, Python 삭제) |
 | 2 | 기본 기록 대상 | 모든 주제 1 s에 하나 + 이벤트·명령 모두 |
 | 3 | 파일 형식 | jsonl 유지(지금 `/history`가 그대로 읽음). 내장 DB 등은 나중 |
-| 4 | 찾기 첫 판 | 명령 `record.find`(최대 5000줄). 내보내기는 다음 판 |
+| 4 | 찾기 | 명령 `record.find`(최대 5000줄). 내보내기는 없음 |
 | 5 | 끝날 때 순서 | process-manager가 워커 → 다른 매니저 → record 순서로 끔 |
 | 6 | 영상 | 기록하지 않음(지금처럼 replay 워커). record는 텔레메트리·이벤트만 |
