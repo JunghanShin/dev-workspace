@@ -38,64 +38,10 @@
 
 import { t as tr, addTexts } from "/i18n.js";
 import { checkObject, optVal } from "/config_check.js";
-const SVG = "http://www.w3.org/2000/svg";
+import { ICONS } from "/icons.js";
 
-// 24x24, 선 굵기는 CSS(.icon)에서. 선(path d) 또는 [태그, 속성] 목록
-export const ICONS = {
-  up: "M6 15l6-6 6 6",
-  down: "M6 9l6 6 6-6",
-  left: "M15 6l-6 6 6 6",
-  right: "M9 6l6 6-6 6",
-  center: [["circle", { cx: 12, cy: 12, r: 3 }], ["path", { d: "M12 2v4M12 18v4M2 12h4M18 12h4" }]],
-  lookDown: "M12 4v11M7 10l5 5 5-5M5 20h14",
-  angle: "M4 19h16M4 19L15 6M9.5 19a6 6 0 0 0-1.6-4.2",
-  zoomIn: [["circle", { cx: 10, cy: 10, r: 6 }], ["path", { d: "M20 20l-5.5-5.5M7.5 10h5M10 7.5v5" }]],
-  zoomOut: [["circle", { cx: 10, cy: 10, r: 6 }], ["path", { d: "M20 20l-5.5-5.5M7.5 10h5" }]],
-  focus: [["circle", { cx: 12, cy: 12, r: 3 }], ["path", { d: "M4 8V5h3M17 4h3v4M20 16v3h-3M7 20H4v-3" }]],
-  near: [["circle", { cx: 12, cy: 9, r: 3.5 }], ["path", { d: "M12 12.5V20M8 17c2 0 4 1 4 3M16 17c-2 0-4 1-4 3" }]],
-  far: "M3 19l6-9 4 5 3-3.5 5 7.5z",
-  lock: [["rect", { x: 5.5, y: 11, width: 13, height: 9, rx: 2 }], ["path", { d: "M8.5 11V8a3.5 3.5 0 0 1 7 0v3" }]],
-  follow: [["circle", { cx: 6, cy: 18, r: 2 }], ["circle", { cx: 18, cy: 6, r: 2 }], ["path", { d: "M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6" }]],
-  eye: [["path", { d: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" }], ["circle", { cx: 12, cy: 12, r: 3 }]],
-  camera: [["path", { d: "M4 8h3l2-3h6l2 3h3v11H4z" }], ["circle", { cx: 12, cy: 13, r: 3.5 }]],
-  record: [["circle", { cx: 12, cy: 12, r: 6, fill: "currentColor" }]],
-  recordStop: [["rect", { x: 7, y: 7, width: 10, height: 10, rx: 1.5, fill: "currentColor" }]],
-  info: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M12 11v5.5M12 7.5h.01" }]],
-  sliders: [["path", { d: "M4 7h16M4 12h16M4 17h16" }], ["circle", { cx: 15, cy: 7, r: 2, fill: "var(--panel)" }],
-    ["circle", { cx: 8, cy: 12, r: 2, fill: "var(--panel)" }], ["circle", { cx: 17, cy: 17, r: 2, fill: "var(--panel)" }]],
-  tool: "M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17v3h3l5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z",
-  play: "M8 5l11 7-11 7z",
-  plus: "M12 5v14M5 12h14",
-  undo: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
-  stop: [["rect", { x: 6, y: 6, width: 12, height: 12, rx: 1.5 }]],
-  power: "M12 3v8M6.5 6.5a8 8 0 1 0 11 0",
-  video: "M4 7h11v10H4zM15 10.5l5-3v9l-5-3",
-  videoOff: "M4 7h11v10H4zM15 10.5l5-3v9l-5-3M3 3l18 18",
-  close: "M6 6l12 12M18 6L6 18",
-  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
-  broadcast: [["circle", { cx: 12, cy: 12, r: 2 }], ["path", { d: "M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8" }]],
-  check: "M5 12.5l4.5 4.5L19 7.5",
-  alert: "M12 4l9 16H3zM12 10v4.5M12 17.5h.01",
-  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
-  external: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
-  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
-  clock: [["circle", { cx: 12, cy: 12, r: 8.5 }], ["path", { d: "M12 7.5V12l3 2" }]],
-  chart: "M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3",
-  log: "M6 3h9l4 4v14H6zM9 9h3M9 13h7M9 17h7",
-  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
-  pin: [["path", { d: "M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z" }], ["circle", { cx: 12, cy: 10, r: 2 }]],
-  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
-  gimbal: [["circle", { cx: 12, cy: 13, r: 4.5 }], ["circle", { cx: 12, cy: 13, r: 1.5 }], ["path", { d: "M7 4h10M12 4v4.5M5 21h14" }]],
-  wrench: "M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17v3h3l5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z",
-  search: [["circle", { cx: 11, cy: 11, r: 6 }], ["path", { d: "M20 20l-4.5-4.5" }]],
-  overlay: [["rect", { x: 3, y: 5, width: 18, height: 14, rx: 2 }], ["path", { d: "M6 16h6M12 9v3l2 1" }]],
-  cpu: [["rect", { x: 7, y: 7, width: 10, height: 10, rx: 1.5 }], ["path", { d: "M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" }]],
-  // 통신 방향(이벤트·로그): 송신 위쪽 화살표, 수신 아래쪽 화살표
-  tx: "M12 19V5M6 11l6-6 6 6",
-  rx: "M12 5v14M6 13l6 6 6-6",
-  send: "M4 12l16-8-6 16-3-7z M11 13l9-9",
-  message: "M4 5h16v11H9l-5 4z",
-};
+export { ICONS };
+const SVG = "http://www.w3.org/2000/svg";
 
 export function icon(name, size) {
   const svg = document.createElementNS(SVG, "svg");
@@ -127,7 +73,9 @@ function el(tag, cls, ...children) {
 export function iconButton({ icon: name, title, onClick, kind = "", size = "", label } = {}) {
   const b = el("button", ["ib", kind, size].filter(Boolean).join(" "), icon(name), label ? el("span", "ib-label", label) : null);
   b.type = "button";
-  if (title) { b.title = title; b.setAttribute("aria-label", title); }
+  // 이름(기준 I7): 보이는 글자(label)가 없으면 title 을 접근 이름으로도. 나중에 바꿀 때는 setName(둘이 어긋나지 않게)
+  b.setName = (t) => { b.title = t; if (!label) b.setAttribute("aria-label", t); };
+  if (title) b.setName(title);
   if (onClick) b.addEventListener("click", onClick);
   b.setOn = (on) => b.classList.toggle("on", !!on);
   return b;
@@ -333,6 +281,7 @@ export function panelTabs(tabs, { initial, onChange } = {}) {
   let cur = list.some((t) => t.id === want) ? want : initial || (list[0] && list[0].id);
   const links = {};
   const strip = el("div", "tabs");
+  strip.setAttribute("role", "tablist");  // 탭(role=tab)은 tablist 안에(기준 I7)
   for (const t of list) {
     const a = el("a", "tab", t.label);
     a.href = "#";
@@ -361,9 +310,19 @@ export function panelTabs(tabs, { initial, onChange } = {}) {
   return root;
 }
 
+// 칸 이름을 입력에 잇는다(기준 I7: 화면 읽기 프로그램이 "이름 없는 입력"으로 읽지 않게) — 입력이거나 안에 입력이 있으면
+let frmSeq = 0;
 export function formRows(rows) {
-  return el("div", "frm", ...rows.flatMap(([label, input, unit]) =>
-    [el("label", "frm-k", label), el("div", "frm-v", input, unit ? el("span", "frm-u", unit) : null)]));
+  return el("div", "frm", ...rows.flatMap(([label, input, unit]) => {
+    const k = el("label", "frm-k", label);
+    const ctl = input && input.nodeType === 1
+      ? (/^(INPUT|SELECT|TEXTAREA)$/.test(input.tagName) ? input : input.querySelector("input, select, textarea")) : null;
+    if (ctl) {
+      if (!ctl.id) ctl.id = "frm-" + (++frmSeq);
+      k.htmlFor = ctl.id;
+    }
+    return [k, el("div", "frm-v", input, unit ? el("span", "frm-u", unit) : null)];
+  }));
 }
 
 export function block(title, ...children) {
@@ -481,7 +440,7 @@ export function workerControls(ctx, id, { startLabel = tr("kit.026"), stopLabel 
     return none;
   }
   const auto = iconButton({ icon: "power", title: tr("kit.003") });
-  const run = iconButton({ icon: "play" });
+  const run = iconButton({ icon: "play", title: startLabel });
   // 가짜 장치 모드(워커 상태 sim, design.md 6.6.8): 실기와 헷갈리지 않게 머리에 "가상"
   const sim = el("span", "sim-badge", tr("kit.028"));
   sim.title = tr("kit.029");
@@ -492,14 +451,14 @@ export function workerControls(ctx, id, { startLabel = tr("kit.026"), stopLabel 
     sim.hidden = !(w.sim && w.actual_state === "running");
     const running = w.desired_state === "running";
     run.replaceChildren(icon(running ? "stop" : "play"));
-    run.title = running ? stopLabel : startLabel;
+    run.setName(running ? stopLabel : startLabel);
     run.className = "ib " + (running ? "danger" : "primary");
     run.onclick = () => ctx.act(running ? tr("kit.008") : tr("kit.030"), () => ctx.api("POST", `/workers/${id}/${running ? "stop" : "start"}`));
     run.disabled = !DEV;
-    if (!DEV) run.title = (running ? stopLabel : startLabel) + ": " + DEV_ONLY_TITLE;
+    if (!DEV) run.setName((running ? stopLabel : startLabel) + ": " + DEV_ONLY_TITLE);
     auto.setOn(!!w.autostart);
     auto.disabled = !DEV;
-    auto.title = w.autostart ? tr("kit.031") : tr("kit.032");
+    auto.setName(w.autostart ? tr("kit.031") : tr("kit.032"));
     auto.onclick = () => ctx.act(tr("kit.005"), () => ctx.api("PUT", `/workers/${id}/autostart`, { autostart: !w.autostart }));
   };
   return box;

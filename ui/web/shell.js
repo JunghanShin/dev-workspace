@@ -56,22 +56,40 @@ function showLogin(message) {
   nav.textContent = "";
   const name = h("input", { type: "text", autocomplete: "username", placeholder: tr("shell.004") });
   const pass = h("input", { type: "password", autocomplete: "current-password", placeholder: tr("shell.005") });
+  // 다중 인증을 고른 계정(서버가 otp_required): 코드 칸을 보이고 다시
+  const otp = h("input", { type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: "6",
+    placeholder: tr("shell.036"), "aria-label": tr("shell.036") });
+  const otpRow = ui.formRows([[tr("shell.036"), otp]]);
+  let needOtp = false;
+  otpRow.style.display = "none";
   const note = h("div", { class: "hint", style: "margin-top:8px" }, message || tr("shell.006"));
   const submit = async () => {
     if (!name.value || !pass.value) { note.textContent = tr("shell.007"); return; }
     let r;
     try {
+      const body = { name: name.value.trim(), password: pass.value };
+      if (needOtp && otp.value) body.otp = otp.value.trim();
       r = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.value.trim(), password: pass.value }) });
+        body: JSON.stringify(body) });
     } catch { note.textContent = tr("shell.008"); return; }
     if (r.ok) { location.reload(); return; }
-    pass.value = "";
+    let code = "";
+    try { code = ((await r.json()).error || {}).code || ""; } catch { /* 빈 답 */ }
+    if (code === "otp_required") {
+      needOtp = true;
+      otpRow.style.display = "";
+      note.textContent = tr("shell.037");
+      otp.focus();
+      return;
+    }
+    otp.value = "";
+    if (!needOtp) pass.value = "";
     note.textContent = r.status === 429 ? tr("shell.009")
-      : r.status === 401 ? tr("shell.010") : tr("shell.011", r.status);
+      : r.status === 401 ? (needOtp ? tr("shell.038") : tr("shell.010")) : tr("shell.011", r.status);
   };
-  for (const i of [name, pass]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
+  for (const i of [name, pass, otp]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   main.replaceChildren(h("div", { style: "max-width:380px; margin:60px auto" },
-    ui.card(tr("shell.012"), ui.formRows([[tr("shell.004"), name], [tr("shell.005"), pass]]), note,
+    ui.card(tr("shell.012"), ui.formRows([[tr("shell.004"), name], [tr("shell.005"), pass]]), otpRow, note,
       h("div", { class: "btnrow", style: "margin-top:12px; justify-content:flex-end" },
         ui.iconButton({ icon: "lock", label: tr("shell.012"), kind: "primary", onClick: submit })))));
   name.focus();
