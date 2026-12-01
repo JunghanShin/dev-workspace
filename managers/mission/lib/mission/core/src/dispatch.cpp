@@ -1,5 +1,6 @@
 #include "mission/dispatch.hpp"
 
+#include <cstdio>
 #include <stdexcept>
 
 namespace mission {
@@ -324,6 +325,20 @@ Json Dispatcher::snapshot(int64_t now_ns) const {
         q[k] = e;
     }
     return q;
+}
+
+std::string audit_line(const std::string& origin, const std::string& target, const std::string& cmd, const Json& response,
+                       double ms) {
+    std::string code = "error";
+    if (response.is_object() && response.value("ok", false)) {
+        code = "ok";
+    } else if (response.is_object() && response.contains("error") && response["error"].is_object() &&
+               response["error"].contains("code") && response["error"]["code"].is_string()) {
+        code = response["error"]["code"].get<std::string>();
+    }
+    char t[32];
+    std::snprintf(t, sizeof t, "%.0f", ms);
+    return "command " + target + "." + cmd + " from " + (origin.empty() ? "-" : origin) + ": " + code + " (" + t + " ms)";
 }
 
 }  // namespace mission

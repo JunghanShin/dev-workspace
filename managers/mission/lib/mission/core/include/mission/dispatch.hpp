@@ -131,4 +131,9 @@ private:
     int64_t last_now_ = 0;
 };
 
+// 감사 줄(기준 S6): mission 이 받은 명령 하나의 결과 — 누가(origin)·무엇(target.cmd)·결과 코드·걸린 ms.
+// 모듈이 시스템 저널(syslog, 앱 계정이 지우지 못함)과 워커 로그에 남긴다. 인자 값은 넣지 않는다(비밀이 있을 수 있음)
+std::string audit_line(const std::string& origin, const std::string& target, const std::string& cmd, const Json& response,
+                       double ms);
+
 }  // namespace mission

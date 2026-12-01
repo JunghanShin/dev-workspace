@@ -1,5 +1,7 @@
 #include <sys/stat.h>
+#include <syslog.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include "mission/module.hpp"
@@ -58,6 +60,7 @@ void Module::configure(const worker::Json& config) {
 }
 
 void Module::start(worker::Host& host) {
+    ::openlog("mission-manager", LOG_PID, LOG_USER);  // 감사 줄을 시스템 저널로(앱 계정은 지우지 못한다)
     if (const char* pf = std::getenv("WORKSPACE_PEERS_FILE"); pf && *pf) peers_file_ = pf;
     host_ = &host;
     disp_ = std::make_unique<Dispatcher>(s_.queue, static_cast<int64_t>(s_.total_timeout_ms) * 1000000);
@@ -285,6 +288,16 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
     r.cmd = args["cmd"].get<std::string>();
     r.args = args.contains("args") && args["args"].is_object() ? args["args"] : Json::object();
     r.origin = host_ ? host_->current_from() : "";
+    {  // 감사(기준 S6): 이 명령의 답(거절·시간 초과 포함)이 나갈 때 한 줄 — 시스템 저널과 워커 로그
+        const auto t0 = std::chrono::steady_clock::now();
+        reply = [inner = std::move(reply), origin = r.origin, target = r.target, cmd = r.cmd, t0](const Json& resp) {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const std::string line = audit_line(origin, target, cmd, resp, ms);
+            ::syslog(LOG_INFO, "%s", line.c_str());
+            std::fprintf(stderr, "mission: %s\n", line.c_str());
+            inner(resp);
+        };
+    }
     if (r.target == (host_ ? host_->id() : "")) {
         reply(worker::error_reply("bad_request", "mission cannot send to itself"));
         return true;

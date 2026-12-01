@@ -218,7 +218,18 @@ static void test_conditions() {
     CHECK(mission::conditions_from_config(Json()).empty());
 }
 
+// 감사 줄(기준 S6): 결과 코드까지, 인자 값은 없음
+static void test_audit_line() {
+    using mission::Json;
+    const Json ok = {{"ok", true}, {"data", {{"secret", "x"}}}};
+    const Json no = {{"ok", false}, {"error", {{"code", "forbidden"}, {"message", "m"}}}};
+    CHECK(mission::audit_line("remote:ops", "cam", "zoom", ok, 12.4) == "command cam.zoom from remote:ops: ok (12 ms)");
+    CHECK(mission::audit_line("", "cam", "reset", no, 1) == "command cam.reset from -: forbidden (1 ms)");
+    CHECK(mission::audit_line("screen", "cam", "zoom", ok, 3).find("secret") == std::string::npos);
+}
+
 int main() {
+    test_audit_line();
     test_priority();
     test_hold();
     test_conditions();
