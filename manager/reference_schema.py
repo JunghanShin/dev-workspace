@@ -93,12 +93,20 @@ def _same(a, b):
 
 def _num(f, v, path, errs, integer):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or (integer and not float(v).is_integer()):
-        errs[path] = "정수여야 합니다" if integer else "숫자여야 합니다"
+        errs[path] = _msg("srv.schema.int", "must be an integer") if integer else _msg("srv.schema.num", "must be a number")
         return
     lo, hi = f.get("min"), f.get("max")
     if lo is not None and v < lo or hi is not None and v > hi:
-        errs[path] = "%s ~ %s 사이여야 합니다" % (_fmt(lo), _fmt(hi)) if lo is not None and hi is not None \
-            else ("%s 이상이어야 합니다" % _fmt(lo) if lo is not None else "%s 이하여야 합니다" % _fmt(hi))
+        errs[path] = _msg("srv.schema.between", "must be between {0} and {1}", _fmt(lo), _fmt(hi)) if lo is not None and hi is not None \
+            else (_msg("srv.schema.min", "must be at least {0}", _fmt(lo)) if lo is not None else _msg("srv.schema.max", "must be at most {0}", _fmt(hi)))
+
+
+def _msg(id_, english, *args):
+    """화면에 갈 오류 하나(C++ schema.cpp msg 와 같은 모양): 언어팩 아이디 + 채울 값 + 영어 설명"""
+    text = english
+    for i, a in enumerate(args):
+        text = text.replace("{%d}" % i, str(a))
+    return {"id": id_, "args": [str(a) for a in args], "message": text}
 
 
 def _fmt(x):
@@ -107,31 +115,31 @@ def _fmt(x):
 
 def _string(f, v, path, errs):
     if not isinstance(v, str):
-        errs[path] = "글자여야 합니다"
+        errs[path] = _msg("srv.schema.text", "must be text")
         return
     fmt = f.get("format")
     if fmt == "ipv4":
         try:
             ipaddress.IPv4Address(v)
         except ValueError:
-            errs[path] = "IPv4 주소여야 합니다(예: 192.168.1.10)"
+            errs[path] = _msg("srv.schema.ipv4", "must be an IPv4 address (e.g. 192.168.1.10)")
             return
     elif fmt == "host_port":
         host, _, port = v.rpartition(":")
         if not host or not port.isdigit() or not 1 <= int(port) <= 65535 or not _HOST_RE.match(host):
-            errs[path] = "호스트:포트 형식이어야 합니다(예: 127.0.0.1:9000)"
+            errs[path] = _msg("srv.schema.host_port", "must be host:port (e.g. 127.0.0.1:9000)")
             return
     elif fmt == "stream_url":
         if not _URL_RE.match(v):
-            errs[path] = "rtsp://호스트:포트/경로 같은 주소여야 합니다"
+            errs[path] = _msg("srv.schema.stream_url", "must be an address like rtsp://host:port/path")
             return
     elif fmt == "worker_id":
         if v and not _WORKER_ID_RE.match(v):  # 빈 값 = 상대 없음(꺼짐)
-            errs[path] = "워커 id여야 합니다(영문 소문자·숫자·-·_)"
+            errs[path] = _msg("srv.schema.worker_id", "must be a worker id (lowercase letters, digits, - and _)")
             return
     pat = f.get("pattern")
     if pat and not re.search(pat, v):
-        errs[path] = "형식이 맞지 않습니다"
+        errs[path] = _msg("srv.schema.pattern", "does not match the format")
 
 
 def _check_value(f, v, path):
@@ -146,39 +154,39 @@ def _check_value(f, v, path):
         _num(f, v, path, errs, False)
     elif t == "bool":
         if not isinstance(v, bool):
-            errs[path] = "켜기·끄기(true/false)여야 합니다"
+            errs[path] = _msg("srv.schema.bool", "must be on or off (true/false)")
     elif t == "enum":
         if not any(_same(v, o) for o in _options(f)):
-            errs[path] = "선택지 중 하나여야 합니다: %s" % ", ".join(str(o) for o in _options(f))
+            errs[path] = _msg("srv.schema.enum", "must be one of: {0}", ", ".join(str(o) for o in _options(f)))
     elif t == "list":
         if not isinstance(v, list):
-            errs[path] = "목록이어야 합니다"
+            errs[path] = _msg("srv.schema.list", "must be a list")
             return errs
         item_key, seen = f.get("item_key"), set()
         for i, item in enumerate(v):
             p = "%s[%d]" % (path, i)
             if not isinstance(item, dict):
-                errs[p] = "항목은 객체여야 합니다"
+                errs[p] = _msg("srv.schema.item_object", "items must be objects")
                 continue
             errs.update(check_object(f.get("fields") or (), item, p + "."))
             if item_key and isinstance(item.get(item_key), str):
                 if item[item_key] in seen:
-                    errs["%s.%s" % (p, item_key)] = "같은 값이 이미 있습니다: %s" % item[item_key]
+                    errs["%s.%s" % (p, item_key)] = _msg("srv.schema.duplicate", "this value is already used: {0}", item[item_key])
                 seen.add(item[item_key])
     elif t == "map":
         if not isinstance(v, dict):
-            errs[path] = "키·값 목록이어야 합니다"
+            errs[path] = _msg("srv.schema.map", "must be a key-value list")
             return errs
         vt = f.get("value_type", "string")
         kp = f.get("key_pattern")
         for k, x in v.items():
             p = "%s.%s" % (path, k)
             if kp and not re.search(kp, k):
-                errs[p] = "이름 형식이 맞지 않습니다: %s" % k
+                errs[p] = _msg("srv.schema.key", "name format is wrong: {0}", k)
             elif vt in ("int", "number"):
                 _num(f, x, p, errs, vt == "int")
             elif not isinstance(x, str):
-                errs[p] = "글자여야 합니다"
+                errs[p] = _msg("srv.schema.text", "must be text")
     return errs
 
 
@@ -190,7 +198,7 @@ def check_object(fields, obj, prefix=""):
         path = prefix + k
         if k not in obj or obj[k] is None:
             if f.get("required"):
-                errs[path] = "비울 수 없습니다"
+                errs[path] = _msg("srv.schema.required", "cannot be empty")
             continue
         errs.update(_check_value(f, obj[k], path))
     return errs
@@ -233,7 +241,7 @@ def check_config(schema, config):
         if sub is None:
             sub = {}
         if not isinstance(sub, dict):
-            errs[section] = "객체여야 합니다"
+            errs[section] = _msg("srv.schema.object", "must be an object")
             continue
         errs.update(check_object(fields, sub, section + "."))
     return errs

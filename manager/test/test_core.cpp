@@ -306,9 +306,9 @@ TEST(schema_scalar_errors) {
         "video_bitrate_kbps": 1.5, "time_sync": "yes", "video_codec": "mjpeg"}})"));
     CHECK_EQ(keys(e), (std::set<std::string>{"siyi.camera_ip", "siyi.center_pitch", "siyi.video_bitrate_kbps",
                                              "siyi.time_sync", "siyi.video_codec"}));
-    CHECK_EQ(e["siyi.center_pitch"], Json("-90 ~ 90 사이여야 합니다"));
-    CHECK_EQ(e["siyi.video_codec"], Json("선택지 중 하나여야 합니다: h264, h265"));
-    CHECK_EQ(e["siyi.video_bitrate_kbps"], Json("정수여야 합니다"));
+    CHECK_EQ(e["siyi.center_pitch"], J(R"({"id": "srv.schema.between", "args": ["-90", "90"], "message": "must be between -90 and 90"})"));
+    CHECK_EQ(e["siyi.video_codec"], J(R"({"id": "srv.schema.enum", "args": ["h264, h265"], "message": "must be one of: h264, h265"})"));
+    CHECK_EQ(e["siyi.video_bitrate_kbps"], J(R"({"id": "srv.schema.int", "args": [], "message": "must be an integer"})"));
 }
 
 TEST(schema_enum_numeric_and_bool) {
@@ -325,8 +325,8 @@ TEST(schema_list_items) {
         {"url": "rtsp://a:1/b", "bitrate_kbps": 10}]}})"));
     CHECK_EQ(keys(e), (std::set<std::string>{"stream.streams[1].name", "stream.streams[1].url",
                                              "stream.streams[2].name", "stream.streams[2].bitrate_kbps"}));
-    CHECK_EQ(e["stream.streams[1].name"], Json("같은 값이 이미 있습니다: main"));
-    CHECK_EQ(e["stream.streams[2].name"], Json("비울 수 없습니다"));
+    CHECK_EQ(e["stream.streams[1].name"], J(R"({"id": "srv.schema.duplicate", "args": ["main"], "message": "this value is already used: main"})"));
+    CHECK_EQ(e["stream.streams[2].name"], J(R"({"id": "srv.schema.required", "args": [], "message": "cannot be empty"})"));
 }
 
 TEST(schema_map) {
@@ -709,16 +709,16 @@ TEST(write_ops_and_errors) {
     Rig r(workers);
     auto e = api_error_of([&] { r.sup->set_config(Json("w"), J(R"({"mod": {"level": 11}})"), true); });
     CHECK_EQ(e.code, std::string("bad_request"));
-    CHECK_EQ(e.message, std::string("설정 값이 맞지 않습니다: mod.level: 0 ~ 10 사이여야 합니다"));
-    CHECK(pm::py_eq(e.fields, J(R"({"mod.level": "0 ~ 10 사이여야 합니다"})")));
+    CHECK_EQ(e.message, std::string("config values are invalid: mod.level: must be between 0 and 10"));
+    CHECK(pm::py_eq(e.fields, J(R"({"mod.level": {"id": "srv.schema.between", "args": ["0", "10"], "message": "must be between 0 and 10"}})")));
     e = api_error_of([&] { r.sup->get(Json("nope")); });
     CHECK_EQ(e.message, std::string("unknown worker id 'nope'"));
     e = api_error_of([&] { r.sup->get(Json()); });
     CHECK_EQ(e.message, std::string("unknown worker id None"));
-    // 저장: 프리셋 파일 생성(label 기본), 버전 +1
+    // 저장: 프리셋 파일 생성(label 은 이름 그대로 — 사람 글을 저장하지 않음, 화면이 언어팩 글로), 버전 +1
     Json d = r.run(r.sup->set_config(Json("w"), J(R"({"mod": {"level": 3}})"), true));
     CHECK_EQ(d["config_version"], Json(2));
-    CHECK(pm::py_eq(load(r.dir + "/ws/w/presets/default.json"), J(R"({"label": "기본", "config": {"mod": {"level": 3}}})")));
+    CHECK(pm::py_eq(load(r.dir + "/ws/w/presets/default.json"), J(R"({"label": "default", "config": {"mod": {"level": 3}}})")));
     // 새 이름으로 저장 → 사용 중
     d = r.run(r.sup->save_preset(Json("w"), J(R"({"name": "out", "label": "야외"})")));
     CHECK_EQ(d["preset"], Json("out"));

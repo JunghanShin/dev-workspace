@@ -58,7 +58,7 @@ bool read_secret(const char* prompt, std::string& out) {
 
 bool ask_password(std::string& pw, std::string& err) {
     std::string again;
-    if (!read_secret("비밀번호: ", pw) || !read_secret("비밀번호 다시: ", again)) {
+    if (!read_secret("password: ", pw) || !read_secret("password again: ", again)) {
         err = "password not given";
         return false;
     }
@@ -87,7 +87,7 @@ std::string hash_new(const std::string& pw) {
     const double t0 = mono_now();
     const uint32_t it = iterations();
     const std::string h = make_password_hash(pw, random_bytes(kSaltBytes), it);
-    std::fprintf(stderr, "PBKDF2-HMAC-SHA256 %u회: %.0f ms\n", it, (mono_now() - t0) * 1000);
+    std::fprintf(stderr, "PBKDF2-HMAC-SHA256 %u rounds: %.0f ms\n", it, (mono_now() - t0) * 1000);
     return h;
 }
 

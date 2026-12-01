@@ -8,6 +8,7 @@
 // 실시간 값은 ctx.stream(id, hz, onLine) → 끊기 함수(streams.js: 화면 하나에 스트림 연결 하나, docs/stream-mux.md).
 // mount에서 부르고 unmount에서 돌려받은 함수를 부른다(빠뜨려도 셸이 패널을 내릴 때 끊는다).
 
+import { t as tr, addPanelPack } from "/i18n.js";
 import * as ui from "/kit.js";
 import * as sys from "/system.js";
 import * as streams from "/streams.js";
@@ -28,7 +29,7 @@ let refreshMs = 1000;
 // 신분 확인(게이트웨이 GET /api/auth/me, docs/gateway.md 3장): {auth: "on"|"off", name, role, mode}.
 // auth on인데 세션이 없으면 로그인 창을 먼저 띄운다. 이 엔드포인트가 없는 REST(Python 판)면 auth "none"
 let auth = null;
-const ROLE_KO = { viewer: "보기", operator: "조작", maintainer: "관리" };
+const ROLE_KO = { viewer: tr("shell.001"), operator: tr("shell.002"), maintainer: tr("shell.003") };
 
 async function loadAuth() {
   let r;
@@ -53,26 +54,26 @@ function sessionLost(r) {
 
 function showLogin(message) {
   nav.textContent = "";
-  const name = h("input", { type: "text", autocomplete: "username", placeholder: "이름" });
-  const pass = h("input", { type: "password", autocomplete: "current-password", placeholder: "비밀번호" });
-  const note = h("div", { class: "hint", style: "margin-top:8px" }, message || "이 보드는 로그인해야 쓸 수 있습니다");
+  const name = h("input", { type: "text", autocomplete: "username", placeholder: tr("shell.004") });
+  const pass = h("input", { type: "password", autocomplete: "current-password", placeholder: tr("shell.005") });
+  const note = h("div", { class: "hint", style: "margin-top:8px" }, message || tr("shell.006"));
   const submit = async () => {
-    if (!name.value || !pass.value) { note.textContent = "이름과 비밀번호를 넣으세요"; return; }
+    if (!name.value || !pass.value) { note.textContent = tr("shell.007"); return; }
     let r;
     try {
       r = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.value.trim(), password: pass.value }) });
-    } catch { note.textContent = "보드 응답 없음"; return; }
+    } catch { note.textContent = tr("shell.008"); return; }
     if (r.ok) { location.reload(); return; }
     pass.value = "";
-    note.textContent = r.status === 429 ? "여러 번 틀려 잠시 막혔습니다. 30초 뒤에 다시 하세요"
-      : r.status === 401 ? "이름 또는 비밀번호가 틀립니다" : `로그인 실패 (${r.status})`;
+    note.textContent = r.status === 429 ? tr("shell.009")
+      : r.status === 401 ? tr("shell.010") : tr("shell.011", r.status);
   };
   for (const i of [name, pass]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
   main.replaceChildren(h("div", { style: "max-width:380px; margin:60px auto" },
-    ui.card("로그인", ui.formRows([["이름", name], ["비밀번호", pass]]), note,
+    ui.card(tr("shell.012"), ui.formRows([[tr("shell.004"), name], [tr("shell.005"), pass]]), note,
       h("div", { class: "btnrow", style: "margin-top:12px; justify-content:flex-end" },
-        ui.iconButton({ icon: "lock", label: "로그인", kind: "primary", onClick: submit })))));
+        ui.iconButton({ icon: "lock", label: tr("shell.012"), kind: "primary", onClick: submit })))));
   name.focus();
 }
 
@@ -92,10 +93,10 @@ function renderWho() {
   whoEl.replaceChildren();
   if (!auth || auth.auth === "none") return;
   // 배지 원칙(ui/README.md): 워크스페이스는 늘 개발·로그인 없음이라 따로 알리지 않는다. 운용 미리보기만 알림
-  if (auth.mode === "operation" && !(state.ui && state.ui.product)) modeEl.appendChild(ui.pill("lock", "운용 미리보기", "warn"));
+  if (auth.mode === "operation" && !(state.ui && state.ui.product)) modeEl.appendChild(ui.pill("lock", tr("shell.013"), "warn"));
   if (auth.auth === "on" && auth.name) {  // 로그인을 넣은 제품: 누구인지 글자로 + 로그아웃
     whoEl.append(h("span", { class: "muted" }, `${auth.name} · ${ROLE_KO[auth.role] || auth.role}`),
-      ui.iconButton({ icon: "power", title: "로그아웃", onClick: logout }));
+      ui.iconButton({ icon: "power", title: tr("shell.014"), onClick: logout }));
   }
 }
 
@@ -114,7 +115,7 @@ function needToken(r) {
   if (sessionLost(r)) return true;
   if (r.status !== 401 || askedToken) return false;
   askedToken = true;
-  const t = window.prompt("이 보드는 접근 토큰이 필요합니다. 토큰을 입력하세요");
+  const t = window.prompt(tr("shell.015"));
   if (t) {
     document.cookie = `workspace_token=${encodeURIComponent(t.trim())}; path=/; SameSite=Strict`;
     location.reload();
@@ -166,7 +167,7 @@ async function api(method, path, body, opts = {}) {
   if (m && body && typeof body.cmd === "string") {
     const text = await confirmText(decodeURIComponent(m[1]), body.cmd);
     if (text && !window.confirm(`${text}\n\n(${decodeURIComponent(m[1])} · ${body.cmd})`)) {
-      const err = new Error("취소함");
+      const err = new Error(tr("shell.016"));
       err.cancelled = true;
       throw err;
     }
@@ -198,7 +199,7 @@ async function api(method, path, body, opts = {}) {
   if (adv) {
     let m = adv;
     try { m = JSON.parse(adv).message || adv; } catch { /* 그대로 */ }
-    toast("운용이었으면 막힘: " + m, "warn");
+    toast(tr("shell.017") + m, "warn");
   }
   const text = await r.text();
   let data = null;
@@ -210,7 +211,10 @@ async function api(method, path, body, opts = {}) {
       err.detail = data.error;
       throw err;
     }
-    const err = new Error((data && data.error && (data.error.message || data.error.code)) || r.status);
+    // 화면 글은 오류 코드의 언어팩 글(err.<code>), 서버의 영어 설명은 뒤에 붙여 자세히(아이디가 없는 서버 글, I6)
+    const e0 = data && data.error;
+    const head = e0 && e0.code && tr.has("err." + e0.code) ? tr("err." + e0.code) : "";
+    const err = new Error((head && e0.message ? head + ": " + e0.message : head || (e0 && (e0.message || e0.code))) || r.status);
     err.status = r.status;
     err.detail = data && data.error;  // 설정 검사 오류는 detail.fields {경로: 메시지}
     throw err;
@@ -261,8 +265,8 @@ function toast(msg, kind = "") {
 
 // 명령 실행 + 결과 알림. 성공하면 바로 상태를 다시 읽는다
 async function act(label, fn) {
-  try { await fn(); toast(label + " 완료", "ok"); poll(); refreshAuth(); }
-  catch (e) { if (!e.cancelled) toast(label + " 실패: " + e.message, "bad"); }  // 두 번 확인에서 취소: 알림 없음
+  try { await fn(); toast(label + tr("shell.018"), "ok"); poll(); refreshAuth(); }
+  catch (e) { if (!e.cancelled) toast(label + tr("shell.019") + e.message, "bad"); }  // 두 번 확인에서 취소: 알림 없음
 }
 
 function h(tag, attrs = {}, ...children) {
@@ -355,11 +359,11 @@ async function pollUi() {
 let topPills = null;
 function renderTop() {
   if (!topPills) {
-    topPills = { link: ui.pill("link", "연결 확인 중", "idle") };
+    topPills = { link: ui.pill("link", tr("shell.020"), "idle") };
     document.getElementById("link").replaceChildren(topPills.link);
   }
-  if (state.connected) topPills.link.set("check", "보드 연결됨", "ok");  // 정상이면 숨김(shell.css 배지 원칙)
-  else topPills.link.set("alert", "보드 응답 없음", "bad");
+  if (state.connected) topPills.link.set("check", tr("shell.021"), "ok");  // 정상이면 숨김(shell.css 배지 원칙)
+  else topPills.link.set("alert", tr("shell.008"), "bad");
   const d = new Date();
   document.getElementById("clock").textContent = [d.getHours(), d.getMinutes(), d.getSeconds()]
     .map((n) => String(n).padStart(2, "0")).join(":");
@@ -374,27 +378,27 @@ function renderHealth() {
   const s = sys.get("system");
   if (!s) { if (healthEls) { box.replaceChildren(); healthEls = null; } return; }
   if (!healthEls) {
-    healthEls = { main: ui.pill("info", "상태 모름", "idle"), faults: ui.pill("alert", "", "warn") };
+    healthEls = { main: ui.pill("info", tr("shell.022"), "idle"), faults: ui.pill("alert", "", "warn") };
     const a = h("a", { href: panels.some((p) => p.id === "workspace") ? "#/workspace/overview" : null, class: "health-band", title: "" }, healthEls.main, healthEls.faults);
     healthEls.link = a;
     box.replaceChildren(a);
   }
   const t = state.connected && s.state === "running" && s.up ? s.topic : null;
   if (!t) {
-    healthEls.main.set("info", "상태 모름", "idle");
-    healthEls.link.title = s.state !== "running" ? `${s.worker} ${s.state || "꺼짐"}` : "스트림 기다리는 중";
+    healthEls.main.set("info", tr("shell.022"), "idle");
+    healthEls.link.title = s.state !== "running" ? `${s.worker} ${s.state || tr("shell.023")}` : tr("shell.024");
   } else {
     const [icon, text, kind] = sys.HEALTH[t.health] || ["info", t.health, "idle"];
     const n = (t.reasons || []).length;
     healthEls.main.set(icon, text + (t.health !== "ok" && n ? ` · ${n}` : ""), kind);
-    healthEls.link.title = (t.reasons || []).join("\n") || "모든 워커 정상";
+    healthEls.link.title = (t.reasons || []).join("\n") || tr("shell.025");
   }
   const f = sys.get("fault");
   const ft = f && f.up ? f.topic : null;
   const count = ft && ft.active ? Object.keys(ft.active).length : 0;
   if (count) {
     const [, kind] = sys.SEVERITY[ft.worst] || ["", "warn"];
-    healthEls.faults.set("alert", `이상 ${count}`, kind);
+    healthEls.faults.set("alert", tr("shell.026", count), kind);
     healthEls.faults.style.display = "";
   } else {
     healthEls.faults.style.display = "none";
@@ -405,16 +409,17 @@ function renderHealth() {
 
 // 자동 상태 화면(panels/auto): 자기 화면이 없는 워커를 워커 계약(io/self.json)대로 그린다. panel.json이 없어
 // 공용 목록에는 안 나오고, 여기서 그런 워커마다 항목을 만든다. 기본 탑재 워커(시스템 모니터 등)는 뺀다
-const AUTO_PANEL = { id: "auto", title: "상태(자동)", group: "페이로드", icon: "list" };
+const AUTO_PANEL = { id: "auto", title: "shell.auto.title", group: "payload", icon: "list" };
 
 // 왼쪽 목록(ui/workspace-screen.md): 맨 위(묶음 제목 없음) = 공용 패널(시스템 모니터, 워크스페이스), 묶음 "페이로드" =
 // 워커 패널(들어간 모듈)과 자동 화면, "개발 도구" = 개발할 때만 쓰는 워커 패널. 묶음은 이 셋뿐(panel.json group)
-const GROUPS = ["", "페이로드", "개발 도구"];
+// 묶음은 코드(panel.json group: "" | "payload" | "dev"), 보이는 이름은 언어팩 shell.group.<코드>. 제목(panel.json title)도 아이디
+const GROUPS = ["", "payload", "dev"];
 function groupOf(p) {
-  if (p.id === "auto") return "페이로드";
+  if (p.id === "auto") return "payload";
   if (GROUPS.includes(p.group || "")) return p.group || "";
-  console.warn(`panel ${p.id}: group "${p.group}" is not one of 페이로드, 개발 도구; using 페이로드`);
-  return "페이로드";
+  console.warn(tr("shell.030", p.id, p.group));
+  return "payload";
 }
 
 function navItems() {
@@ -424,16 +429,16 @@ function navItems() {
     if (p.worker_types) {
       for (const w of state.workers.filter((w) => p.worker_types.includes(w.type))) {
         covered.add(w.id);
-        items.push({ key: `${p.id}/${w.id}`, panel: p, workerId: w.id, label: w.id, sub: p.title,
+        items.push({ key: `${p.id}/${w.id}`, panel: p, workerId: w.id, label: w.id, sub: tr(p.title),
                      dot: w.actual_state, icon: p.icon });
       }
     } else {
-      items.push({ key: p.id, panel: p, label: p.title, icon: p.icon });
+      items.push({ key: p.id, panel: p, label: tr(p.title), icon: p.icon });
     }
   }
   for (const w of state.workers) {
     if (covered.has(w.id) || w.builtin) continue;
-    items.push({ key: `auto/${w.id}`, panel: AUTO_PANEL, workerId: w.id, label: w.id, sub: AUTO_PANEL.title,
+    items.push({ key: `auto/${w.id}`, panel: AUTO_PANEL, workerId: w.id, label: w.id, sub: tr(AUTO_PANEL.title),
                  dot: w.actual_state, icon: AUTO_PANEL.icon });
   }
   // 묶음 순서대로(같은 묶음 안은 panel.json order 순서 그대로, sort는 안정 정렬)
@@ -452,7 +457,7 @@ function renderNav() {
   let group = null;
   for (const it of items) {
     const g = it.group;
-    if (g !== group) { if (g) nav.appendChild(h("div", { class: "group" }, g)); group = g; }
+    if (g !== group) { if (g) nav.appendChild(h("div", { class: "group" }, tr("shell.group." + g))); group = g; }
     // 항목: 아이콘(panel.json icon) + 이름(워커면 id, 아래에 패널 이름) + 워커 상태 점
     nav.appendChild(h("a", { href: "#/" + it.key, class: current && current.key === it.key ? "active" : "" },
       h("span", { class: "nav-i" }, ui.icon(it.icon || "info")),
@@ -484,14 +489,14 @@ async function route() {
   current = null;
   if (!it) {
     // 워커 패널인데 아직 워커 목록이 없으면(보드 연결 전) poll()이 다시 시도한다
-    main.replaceChildren(h("div", { class: "empty" }, state.connected ? "없는 항목" : "보드 연결 대기 중"));
+    main.replaceChildren(h("div", { class: "empty" }, state.connected ? tr("shell.031") : tr("shell.032")));
     renderNav();
     return;
   }
   let mod;
   try { mod = await loadModule(it.panel.id); }
   catch (e) {
-    if (seq === routeSeq) main.replaceChildren(h("div", { class: "empty err" }, `패널 ${it.panel.id} 불러오기 실패: ${e.message}`));
+    if (seq === routeSeq) main.replaceChildren(h("div", { class: "empty err" }, tr("shell.033", it.panel.id, e.message)));
     return;
   }
   if (seq !== routeSeq) return;
@@ -510,7 +515,7 @@ async function route() {
   navSig = "";
   renderNav();
   try { mod.mount(el, ctx); if (mod.update) mod.update(state, ctx); }
-  catch (e) { el.appendChild(h("div", { class: "empty err" }, "패널 오류: " + e.message)); console.error(e); }
+  catch (e) { el.appendChild(h("div", { class: "empty err" }, tr("shell.034") + e.message)); console.error(e); }
 }
 
 async function start() {
@@ -518,7 +523,7 @@ async function start() {
   if (a === "login") { showLogin(); return; }
   if (a === "unavailable") {
     main.replaceChildren(h("div", { class: "empty err" },
-      "이 보드에는 사용자가 없어 접속할 수 없습니다. 보드에서 gateway user add로 사용자를 만드세요"));
+      tr("shell.035")));
     return;
   }
   state.auth = auth;
@@ -530,6 +535,7 @@ async function start() {
   const pr = await fetch("/api/panels");
   if (needToken(pr)) return;  // 토큰을 넣으면 다시 불러온다
   panels = await pr.json();
+  await Promise.all([...panels.map((p) => addPanelPack(p.id)), addPanelPack("auto")]);  // 패널 제목·글 언어팩(목록을 그리기 전에)
   await poll();
   window.addEventListener("hashchange", route);
   await route();

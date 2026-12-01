@@ -73,6 +73,27 @@ std::string policy_name(long long p) {
     }
 }
 
+Json screen_msg(const std::string& id, const std::string& english, const std::vector<std::string>& args) {
+    Json a = Json::array();
+    for (const auto& x : args) a.push_back(x);
+    Json o = Json::object();
+    o["id"] = id;
+    o["args"] = a;
+    o["message"] = english;
+    return o;
+}
+
+Json screen_text(const std::string& s) {
+    if (!s.empty() && s[0] == '{')
+        if (auto j = parse_json(s); j && j->is_object() && j->contains("id")) return *j;
+    return Json(s);  // 옛 빌드 스크립트·바깥 도구의 글은 그대로
+}
+
+std::string english_of(const Json& m) {
+    if (m.is_object()) return m.value("message", m.value("id", ""));
+    return m.is_string() ? m.get<std::string>() : py_str(m);
+}
+
 void BuildState::apply_line(const std::string& line) {
     if (starts_with(line, "##PROGRESS ")) {
         // line.split(" ", 2)
@@ -81,13 +102,13 @@ void BuildState::apply_line(const std::string& line) {
         const std::string pct = line.substr(s1 + 1, s2 == std::string::npos ? std::string::npos : s2 - s1 - 1);
         long long v;
         if (py_int(pct, v)) st["pct"] = v;
-        st["step"] = s2 == std::string::npos ? "" : line.substr(s2 + 1);
-        log.push_back("\xC2\xB7 " + st["step"].get<std::string>());  // "· "
+        st["step"] = screen_text(s2 == std::string::npos ? "" : line.substr(s2 + 1));
+        log.push_back("\xC2\xB7 " + english_of(st["step"]));  // "· " — 로그는 영어 한 벌
     } else if (starts_with(line, "##RESULT ")) {
         auto j = parse_json(line.substr(9));
         if (j) st["result"] = *j;
     } else if (starts_with(line, "##ERROR ")) {
-        st["error"] = line.substr(8);
+        st["error"] = screen_text(line.substr(8));
     } else if (!strip(line).empty()) {
         log.push_back(line);
     }
@@ -102,7 +123,8 @@ void BuildState::finish(int code, double now) {
         st["state"] = "done";
     } else {
         st["state"] = "failed";
-        if (!st.contains("error") || !py_truthy(st["error"])) st["error"] = "exit " + std::to_string(code);
+        if (!st.contains("error") || !py_truthy(st["error"]))
+            st["error"] = screen_msg("srv.build.exit", "exit " + std::to_string(code), {std::to_string(code)});
     }
 }
 

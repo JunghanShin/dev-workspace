@@ -7,6 +7,7 @@
 //   get(role) → null(설치 안 됨) | {worker, state: "running"|…, up, got, topic, events}
 //   늘 받는 것은 띠에 쓰는 system·fault 둘. 나머지는 want()한 동안만(패널)
 
+import { t as tr } from "/i18n.js";
 import { subscribe } from "/streams.js";
 
 export const ROLES = ["system", "fault", "mission", "payload", "config"];
@@ -99,16 +100,16 @@ export function record() {
 
 // 띠·패널 공용 글자
 export const HEALTH = {
-  ok: ["check", "정상", "ok"], degraded: ["alert", "주의", "warn"], fault: ["alert", "고장", "bad"],
-  starting: ["refresh", "시작 중", "info"], off: ["stop", "꺼짐", "idle"],
+  ok: ["check", tr("system.001"), "ok"], degraded: ["alert", tr("system.002"), "warn"], fault: ["alert", tr("system.003"), "bad"],
+  starting: ["refresh", tr("system.004"), "info"], off: ["stop", tr("system.005"), "idle"],
 };
-export const SEVERITY = { warning: ["주의", "warn"], error: ["오류", "bad"], critical: ["심각", "bad"], none: ["없음", "ok"] };
+export const SEVERITY = { warning: [tr("system.002"), "warn"], error: [tr("system.006"), "bad"], critical: [tr("system.007"), "bad"], none: [tr("system.008"), "ok"] };
 
 // 매니저 카드의 상태 글자: null(정상 = 주제 있음) 또는 [글자, kind]
 export function feedState(f, what) {
-  if (!f) return [`${what} 설치 안 됨`, "idle"];
-  if (f.state !== "running") return [`${f.worker} 꺼짐 (${f.state || "—"})`, "idle"];
-  if (!f.got) return ["받는 중", "idle"];
-  if (!f.up || !f.topic) return [`${f.worker} 스트림 끊김`, "warn"];
+  if (!f) return [tr("system.009", what), "idle"];
+  if (f.state !== "running") return [tr("system.010", f.worker, f.state || "—"), "idle"];
+  if (!f.got) return [tr("system.011"), "idle"];
+  if (!f.up || !f.topic) return [tr("system.012", f.worker), "warn"];
   return null;
 }

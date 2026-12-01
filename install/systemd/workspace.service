@@ -19,6 +19,8 @@ ExecStart=/bin/bash @WORKSPACE_ROOT@/workspace-start.sh --service
 # 종료 신호는 시작 셸에만 보낸다. 시작 셸이 REST → Manager(워커 정리) → logger 순서로 내린다.
 # TimeoutStopSec 안에 끝나지 않으면 남은 프로세스 전체를 SIGKILL
 KillMode=mixed
+# 워커 격리·상한(아키텍처 기준 C7·C8): 이 서비스의 cgroup 을 맡긴다 — 시작 셸이 shell·m/manager·m/workers 로 나눈다
+Delegate=yes
 TimeoutStopSec=45
 # 오류로 끝나면(Manager 가 죽어 시작 셸이 1 로 끝남) 5 s 뒤 다시. 5분에 5번 넘게 죽으면 멈춘다(개발 보드에서 끝없이 돌지 않게).
 # 게이트웨이·nginx·수집기는 시작 셸이 늘어나는 간격으로 다시 띄운다. workspace-stop.sh 로 멈추면 다시 띄우지 않는다

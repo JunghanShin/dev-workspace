@@ -36,6 +36,7 @@
 //   lastCommand(st)                get_status의 last_command → "명령 · 보낸 곳 · 결과" 글(없으면 "—")
 //   inputRows(w)                   워커 상태 inputs(입력 연결, design.md 6.6.7.4) → kvList 줄 [[입력, "상대 · 방법 · 문제"], ...]
 
+import { t as tr, addTexts } from "/i18n.js";
 const SVG = "http://www.w3.org/2000/svg";
 
 // 24x24, 선 굵기는 CSS(.icon)에서. 선(path d) 또는 [태그, 속성] 목록
@@ -248,7 +249,7 @@ export function segmented(options, onPick) {
 }
 
 export function dialog(title, ...children) {
-  const close = iconButton({ icon: "close", title: "닫기", onClick: () => d.close() });
+  const close = iconButton({ icon: "close", title: tr("kit.001"), onClick: () => d.close() });
   const body = el("div", "dlg-body", ...children);
   const d = el("dialog", "dlg", el("div", "dlg-head", el("span", "dlg-title", title), close), body);
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });  // 바깥을 누르면 닫힘
@@ -281,7 +282,7 @@ export function kvList(rows = []) {
 }
 
 // { title, message } → .setUrl(url) .setMessage(text) .onPoint = (xr, yr) => {}
-export function media({ title = "영상" } = {}) {
+export function media({ title = tr("kit.002") } = {}) {
   const frame = el("iframe");
   frame.setAttribute("allow", "autoplay; fullscreen");
   frame.title = title;
@@ -395,8 +396,8 @@ export function toggleRow(label, hint, onChange) {
 
 // 워커 "보드를 켤 때 자동 시작" 설정 줄. update(state)에서 .update(worker)
 export function autostartRow(ctx, id) {
-  const row = toggleRow("보드를 켤 때 자동 시작", "보드 전원을 켜면 이 워커를 바로 시작합니다",
-    (on) => ctx.act("자동 시작 변경", () => ctx.api("PUT", `/workers/${id}/autostart`, { autostart: on })));
+  const row = toggleRow(tr("kit.003"), tr("kit.004"),
+    (on) => ctx.act(tr("kit.005"), () => ctx.api("PUT", `/workers/${id}/autostart`, { autostart: on })));
   row.update = (w) => {
     if (w && document.activeElement !== row.input) row.set(w.autostart);
     if (row.input) row.input.disabled = !DEV;  // 운용 모드: 바꾸지 못함(개발 모드에서)
@@ -419,8 +420,8 @@ export function tiles(...items) {
 }
 
 const WORKER_STATE = {
-  running: ["check", "실행 중", "ok"], starting: ["refresh", "시작 중", "info"], stopped: ["stop", "정지", "idle"],
-  exited: ["alert", "재시작 대기", "warn"], error: ["alert", "오류", "bad"], disabled: ["stop", "사용 안 함", "idle"],
+  running: ["check", tr("kit.006"), "ok"], starting: ["refresh", tr("kit.007"), "info"], stopped: ["stop", tr("kit.008"), "idle"],
+  exited: ["alert", tr("kit.009"), "warn"], error: ["alert", tr("kit.010"), "bad"], disabled: ["stop", tr("kit.011"), "idle"],
 };
 export function workerPill(state) {
   const p = pill(null, "", "idle");
@@ -439,50 +440,50 @@ export function isProduct() { return PRODUCT; }
 // 운용/개발 모드(워크스페이스 docs/command-path.md 3장): 운용 모드에서는 시작/정지·설정 저장이 막힌다.
 // 셸이 /api/auth/me의 mode로 알려 준다. 모르면(예전 게이트웨이) 막지 않는다
 let DEV = true;
-export const DEV_ONLY_TITLE = "제품(운용)에서는 안 됩니다. 워크스페이스에서 하세요(docs/modes.md)";
+export const DEV_ONLY_TITLE = tr("kit.012");
 export function setMode(mode) { DEV = mode !== "operation"; }
 export function isDevMode() { return DEV; }
 
 // 마지막 명령(get_status 공통 칸 last_command, docs/command-path.md 5장): 누가 무엇을 보냈나
-const FROM_KO = { screen: "화면" };
-const HOW_KO = { declared: "선언", auto: "자동", config: "설정" };
+const FROM_KO = { screen: tr("kit.013") };
+const HOW_KO = { declared: tr("kit.014"), auto: tr("kit.015"), config: tr("kit.016") };
 export function inputRows(w) {
   const ins = (w && w.inputs) || {};
   return Object.keys(ins).sort().map((name) => {
     const x = ins[name];
-    const parts = [x.from || "이어지지 않음", HOW_KO[x.how] || (x.how ? x.how : "")].filter(Boolean);
-    if (x.error) parts.push("문제: " + x.error);
-    else if (!x.how && !x.required) parts.push("필수 아님");
-    return [name + (x.required ? " (필수)" : ""), parts.join(" · ")];
+    const parts = [x.from || tr("kit.017"), HOW_KO[x.how] || (x.how ? x.how : "")].filter(Boolean);
+    if (x.error) parts.push(tr("kit.018") + x.error);
+    else if (!x.how && !x.required) parts.push(tr("kit.019"));
+    return [name + (x.required ? tr("kit.020") : ""), parts.join(" · ")];
   });
 }
 
 export function lastCommand(st) {
   const c = st && st.last_command;
   if (!c) return "—";
-  const from = c.from ? (FROM_KO[c.from] || (c.from.startsWith("remote:") ? "원격 " + c.from.slice(7) : c.from)) : "알 수 없음";
-  const ok = c.ok === true ? "성공" : c.ok === false ? "실패" : "응답 대기";
+  const from = c.from ? (FROM_KO[c.from] || (c.from.startsWith("remote:") ? tr("kit.021") + c.from.slice(7) : c.from)) : tr("kit.022");
+  const ok = c.ok === true ? tr("kit.023") : c.ok === false ? tr("kit.024") : tr("kit.025");
   return `${c.cmd} · ${from} · ${ok}`;
 }
 
 // 워커 설정 창을 여는 버튼(패널 머리·워커 표). 제품 모드면 null(panelHead·h가 null을 건너뜀)
-export function settingsButton(dlg, title = "설정") {
+export function settingsButton(dlg, title = tr("kit.016")) {
   if (PRODUCT) return null;
   return iconButton({ icon: "sliders", title, onClick: () => dlg.show() });
 }
 
 // 워커 머리의 공통 버튼: 자동 시작(전원 아이콘, 켜지면 강조), 시작/정지. 제품 모드면 빈 칸
-export function workerControls(ctx, id, { startLabel = "워커 시작", stopLabel = "워커 정지", autostart = false } = {}) {
+export function workerControls(ctx, id, { startLabel = tr("kit.026"), stopLabel = tr("kit.027"), autostart = false } = {}) {
   if (PRODUCT) {
     const none = el("span", null);
     none.update = () => {};
     return none;
   }
-  const auto = iconButton({ icon: "power", title: "보드를 켤 때 자동 시작" });
+  const auto = iconButton({ icon: "power", title: tr("kit.003") });
   const run = iconButton({ icon: "play" });
   // 가짜 장치 모드(워커 상태 sim, design.md 6.6.8): 실기와 헷갈리지 않게 머리에 "가상"
-  const sim = el("span", "sim-badge", "가상");
-  sim.title = "가짜 장치 모드: 실제 장비가 아니라 가짜 장치(시험용)로 돌고 있음. 설정 창에서 프리셋을 바꾸면 실기로";
+  const sim = el("span", "sim-badge", tr("kit.028"));
+  sim.title = tr("kit.029");
   sim.hidden = true;
   const box = el("span", "seg", sim, autostart ? auto : null, run);
   box.update = (w) => {
@@ -492,13 +493,13 @@ export function workerControls(ctx, id, { startLabel = "워커 시작", stopLabe
     run.replaceChildren(icon(running ? "stop" : "play"));
     run.title = running ? stopLabel : startLabel;
     run.className = "ib " + (running ? "danger" : "primary");
-    run.onclick = () => ctx.act(running ? "정지" : "시작", () => ctx.api("POST", `/workers/${id}/${running ? "stop" : "start"}`));
+    run.onclick = () => ctx.act(running ? tr("kit.008") : tr("kit.030"), () => ctx.api("POST", `/workers/${id}/${running ? "stop" : "start"}`));
     run.disabled = !DEV;
     if (!DEV) run.title = (running ? stopLabel : startLabel) + ": " + DEV_ONLY_TITLE;
     auto.setOn(!!w.autostart);
     auto.disabled = !DEV;
-    auto.title = w.autostart ? "보드를 켤 때 자동 시작: 켜짐" : "보드를 켤 때 자동 시작: 꺼짐";
-    auto.onclick = () => ctx.act("자동 시작 변경", () => ctx.api("PUT", `/workers/${id}/autostart`, { autostart: !w.autostart }));
+    auto.title = w.autostart ? tr("kit.031") : tr("kit.032");
+    auto.onclick = () => ctx.act(tr("kit.005"), () => ctx.api("PUT", `/workers/${id}/autostart`, { autostart: !w.autostart }));
   };
   return box;
 }
@@ -538,31 +539,31 @@ const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1
 const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
 const STREAM_URL_RE = /^(rtsp|rtsps|srt|udp|rtmp):\/\/[^/\s:]+(:\d{1,5})?(\/\S*)?$/;
 const optVal = (o) => (Array.isArray(o) ? o[0] : o);
-const optName = (o) => (Array.isArray(o) ? o[1] : String(o));
+const optName = (o) => (Array.isArray(o) ? tr(String(o[1])) : String(o));  // 선택지 이름은 언어팩 아이디(워커 팩)
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const groupsOf = (schema) => (schema && schema.groups) || [];
 
 function checkNum(f, v, integer) {
-  if (typeof v !== "number" || !Number.isFinite(v) || (integer && !Number.isInteger(v))) return integer ? "정수여야 합니다" : "숫자여야 합니다";
+  if (typeof v !== "number" || !Number.isFinite(v) || (integer && !Number.isInteger(v))) return integer ? tr("kit.033") : tr("kit.034");
   const lo = f.min, hi = f.max;
   if ((lo != null && v < lo) || (hi != null && v > hi)) {
-    if (lo != null && hi != null) return `${lo} ~ ${hi} 사이여야 합니다`;
-    return lo != null ? `${lo} 이상이어야 합니다` : `${hi} 이하여야 합니다`;
+    if (lo != null && hi != null) return tr("kit.035", lo, hi);
+    return lo != null ? tr("kit.036", lo) : tr("kit.037", hi);
   }
   return null;
 }
 
 function checkStr(f, v) {
-  if (typeof v !== "string") return "글자여야 합니다";
-  if (f.format === "ipv4" && !IPV4_RE.test(v)) return "IPv4 주소여야 합니다(예: 192.168.1.10)";
+  if (typeof v !== "string") return tr("kit.038");
+  if (f.format === "ipv4" && !IPV4_RE.test(v)) return tr("kit.039");
   if (f.format === "host_port") {
     const i = v.lastIndexOf(":"), host = v.slice(0, i), port = v.slice(i + 1);
-    if (i <= 0 || !/^\d+$/.test(port) || +port < 1 || +port > 65535 || !HOST_RE.test(host)) return "호스트:포트 형식이어야 합니다(예: 127.0.0.1:9000)";
+    if (i <= 0 || !/^\d+$/.test(port) || +port < 1 || +port > 65535 || !HOST_RE.test(host)) return tr("kit.040");
   }
-  if (f.format === "stream_url" && !STREAM_URL_RE.test(v)) return "rtsp://호스트:포트/경로 같은 주소여야 합니다";
-  if (f.format === "worker_id" && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(v)) return "워커 id여야 합니다(영문 소문자·숫자·-·_)";
-  if (f.pattern && !new RegExp(f.pattern).test(v)) return "형식이 맞지 않습니다";
+  if (f.format === "stream_url" && !STREAM_URL_RE.test(v)) return tr("kit.041");
+  if (f.format === "worker_id" && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(v)) return tr("kit.042");
+  if (f.pattern && !new RegExp(f.pattern).test(v)) return tr("kit.043");
   return null;
 }
 
@@ -570,30 +571,30 @@ function checkValue(f, v, path, errs) {
   let m = null;
   if (f.type === "string") m = checkStr(f, v);
   else if (f.type === "int" || f.type === "number") m = checkNum(f, v, f.type === "int");
-  else if (f.type === "bool") m = typeof v === "boolean" ? null : "켜기·끄기여야 합니다";
-  else if (f.type === "enum") m = (f.options || []).some((o) => optVal(o) === v) ? null : "선택지 중 하나여야 합니다";
+  else if (f.type === "bool") m = typeof v === "boolean" ? null : tr("kit.044");
+  else if (f.type === "enum") m = (f.options || []).some((o) => optVal(o) === v) ? null : tr("kit.045");
   else if (f.type === "list") {
-    if (!Array.isArray(v)) m = "목록이어야 합니다";
+    if (!Array.isArray(v)) m = tr("kit.046");
     else {
       const seen = new Set();
       v.forEach((item, i) => {
         const p = `${path}[${i}]`;
-        if (!item || typeof item !== "object" || Array.isArray(item)) { errs[p] = "항목은 객체여야 합니다"; return; }
+        if (!item || typeof item !== "object" || Array.isArray(item)) { errs[p] = tr("kit.047"); return; }
         checkObject(f.fields || [], item, p + ".", errs);
         const k = f.item_key && item[f.item_key];
         if (typeof k === "string") {
-          if (seen.has(k)) errs[`${p}.${f.item_key}`] = "같은 값이 이미 있습니다: " + k;
+          if (seen.has(k)) errs[`${p}.${f.item_key}`] = tr("kit.048") + k;
           seen.add(k);
         }
       });
     }
   } else if (f.type === "map") {
-    if (!v || typeof v !== "object" || Array.isArray(v)) m = "키·값 목록이어야 합니다";
+    if (!v || typeof v !== "object" || Array.isArray(v)) m = tr("kit.049");
     else for (const [k, x] of Object.entries(v)) {
       const p = `${path}.${k}`;
       const num = f.value_type === "int" || f.value_type === "number";
-      const e = f.key_pattern && !new RegExp(f.key_pattern).test(k) ? "이름 형식이 맞지 않습니다: " + (k || "(빈 이름)")
-        : num ? checkNum(f, x, f.value_type === "int") : typeof x === "string" ? null : "글자여야 합니다";
+      const e = f.key_pattern && !new RegExp(f.key_pattern).test(k) ? tr("kit.050") + (k || tr("kit.051"))
+        : num ? checkNum(f, x, f.value_type === "int") : typeof x === "string" ? null : tr("kit.038");
       if (e) errs[p] = e;
     }
   }
@@ -603,7 +604,7 @@ function checkValue(f, v, path, errs) {
 function checkObject(fields, obj, prefix, errs) {
   for (const f of fields) {
     const v = obj[f.key];
-    if (v === undefined || v === null) { if (f.required) errs[prefix + f.key] = "비울 수 없습니다"; continue; }
+    if (v === undefined || v === null) { if (f.required) errs[prefix + f.key] = tr("kit.052"); continue; }
     checkValue(f, v, prefix + f.key, errs);
   }
   return errs;
@@ -617,7 +618,7 @@ function parseInput(raw, numType) {
   return s;
 }
 
-export function workerSettings(ctx, id, { title = "설정", before = [], after = [] } = {}) {
+export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], after = [] } = {}) {
   if (PRODUCT) return { show() {}, update() {}, dispose() {} };  // 제품 모드: 설정 잠김(창 없음, 스키마도 안 읽음)
   const st = { schema: null, liveKeys: [], saved: {}, current: {}, draft: {}, version: 0, worker: null,
                preset: null, presets: [], temp: false, files: null,
@@ -629,26 +630,26 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
   // 프리셋 줄: 고르기(바꾸면 그 값으로 다시 시작) + 새 이름으로 저장 / 이름 바꾸기 / 삭제
   const presetSel = el("select", null);
   presetSel.addEventListener("change", () => usePreset(presetSel.value));
-  const saveAs = iconButton({ icon: "plus", label: "새 이름으로 저장", title: "지금 칸의 값을 새 프리셋으로 저장하고 그것을 사용", onClick: () => savePresetAs() });
-  const rename = iconButton({ icon: "wrench", title: "프리셋 이름 바꾸기", onClick: () => renamePreset() });
-  const del = iconButton({ icon: "trash", title: "프리셋 삭제(사용 중인 것은 지울 수 없음)", onClick: () => deletePreset() });
+  const saveAs = iconButton({ icon: "plus", label: tr("kit.053"), title: tr("kit.054"), onClick: () => savePresetAs() });
+  const rename = iconButton({ icon: "wrench", title: tr("kit.055"), onClick: () => renamePreset() });
+  const del = iconButton({ icon: "trash", title: tr("kit.056"), onClick: () => deletePreset() });
   const presetInfo = el("div", "hint");
-  const presetBox = section({ title: "프리셋", hint: "워커 폴더 presets/의 설정 묶음. 깃에 함께 올라갑니다" },
+  const presetBox = section({ title: tr("kit.057"), hint: tr("kit.058") },
     el("div", "cfg-mrow", presetSel, saveAs, rename, del), presetInfo);
-  const revert = iconButton({ icon: "undo", label: "되돌리기", title: "저장된 값으로(칸만. 적용하면 워커도)", onClick: () => {
+  const revert = iconButton({ icon: "undo", label: tr("kit.059"), title: tr("kit.060"), onClick: () => {
     st.draft = clone(st.saved); st.serverErrs = {}; render();
   } });
-  const applyBtn = iconButton({ icon: "play", label: "적용", title: "저장하지 않고 바로 반영(이번 부팅 동안만, 시험용)", onClick: () => save(false) });
-  const saveBtn = iconButton({ icon: "check", label: "저장", kind: "primary", title: "사용 중 프리셋에 저장하고 반영", onClick: () => save(true) });
+  const applyBtn = iconButton({ icon: "play", label: tr("kit.061"), title: tr("kit.062"), onClick: () => save(false) });
+  const saveBtn = iconButton({ icon: "check", label: tr("kit.063"), kind: "primary", title: tr("kit.064"), onClick: () => save(true) });
   const foot = el("div", "cfg-foot", status, el("span", "spacer"), revert, applyBtn, saveBtn);
-  const d = dialog(title, section({ title: "워커" }, auto), presetBox, ...before, form, extraErr, foot, ...after);
+  const d = dialog(title, section({ title: tr("kit.065") }, auto), presetBox, ...before, form, extraErr, foot, ...after);
 
   const sectionObj = (cfg, g) => (g.section ? cfg[g.section] || {} : cfg);
   const errors = () => {
     const errs = {};
     for (const g of groupsOf(st.schema)) {
       const obj = sectionObj(st.draft, g);
-      if (typeof obj !== "object" || Array.isArray(obj)) { errs[g.section] = "객체여야 합니다"; continue; }
+      if (typeof obj !== "object" || Array.isArray(obj)) { errs[g.section] = tr("kit.066"); continue; }
       checkObject(g.fields || [], obj, g.section ? g.section + "." : "", errs);
     }
     return Object.assign(errs, st.serverErrs);
@@ -678,10 +679,10 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     const live = pending.length && pending.every((k) => st.liveKeys.includes(k));
     const n = Object.keys(errs).length;
     const label = (st.presets.find((x) => x.name === st.preset) || {}).label || st.preset;
-    status.textContent = n ? `고칠 값 ${n}개`
-      : `${changed.length ? `저장값과 다른 칸 ${changed.length}개` : `프리셋 '${label}' 그대로`}`
-        + (pending.length ? ` · 반영하면 ${live ? "바로 적용" : "워커가 다시 시작(영상·제어 잠깐 끊김)"}` : "")
-        + (st.temp ? " · 지금 저장 안 한 값으로 동작 중" : "");
+    status.textContent = n ? tr("kit.067", n)
+      : `${changed.length ? tr("kit.068", changed.length) : tr("kit.069", label)}`
+        + (pending.length ? tr("kit.072", live ? tr("kit.070") : tr("kit.071")) : "")
+        + (st.temp ? tr("kit.073") : "");
     status.className = n ? "hint bad" : st.temp ? "hint warn" : "hint";
   }
 
@@ -698,7 +699,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     } else if (f.type === "enum") {
       const opts = f.options || [];
       const def = opts.find((o) => optVal(o) === f.default);
-      const none = el("option", null, def !== undefined ? `기본 (${optName(def)})` : f.empty_label || "비움 (워커·장치 기본값)");
+      const none = el("option", null, def !== undefined ? tr("kit.074", optName(def)) : (f.empty_label ? tr(f.empty_label) : tr("kit.075")));
       none.value = "";
       input = el("select", null, none, ...opts.map((o, i) => { const op = el("option", null, optName(o)); op.value = String(i); return op; }));
       const idx = opts.findIndex((o) => optVal(o) === cur);
@@ -713,7 +714,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
       input.type = "text";
       if (f.type === "int" || f.type === "number") input.inputMode = "decimal";
       input.value = cur === undefined || cur === null ? "" : String(cur);
-      input.placeholder = f.default !== undefined ? String(f.default) : f.placeholder || f.empty_label || "";
+      input.placeholder = f.default !== undefined ? String(f.default) : tr(f.placeholder || f.empty_label || "");
       if (f.format === "worker_id") {
         // 워커 간 통신 상대: 이 보드의 워커 id를 고를 수 있게(직접 써도 됨)
         const dl = el("datalist", null, ...Object.keys((ctx.state() || {}).byId || {}).filter((x) => x !== id)
@@ -729,13 +730,13 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
       });
       control = control || input;
     }
-    const reset = iconButton({ icon: "undo", title: f.default !== undefined ? `기본값으로 (${f.default})` : "비우기(워커 기본값)",
+    const reset = iconButton({ icon: "undo", title: f.default !== undefined ? tr("kit.076", f.default) : tr("kit.077"),
       onClick: () => { delete holder()[f.key]; render(); } });
     const err = el("div", "cfg-err");
     const row = el("div", "cfg-row",
-      el("label", "cfg-k", f.label || f.key, f.required ? " *" : ""),
+      el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.required ? " *" : ""),
       el("div", "cfg-v", control, f.unit ? el("span", "frm-u", f.unit) : null, reset),
-      f.hint ? el("div", "cfg-h", f.hint) : null, err);
+      f.hint ? el("div", "cfg-h", tr(f.hint)) : null, err);
     st.rows[path] = { row, err, reset, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
@@ -746,7 +747,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     const rows = Object.entries(map() || {}).map(([name, v]) => {
       const key = el("input");
       key.value = name;
-      key.placeholder = f.key_label || "이름";
+      key.placeholder = f.key_label || tr("kit.078");
       const val = el("input");
       val.value = String(v);
       val.inputMode = "decimal";
@@ -757,7 +758,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
         render();
       });
       val.addEventListener("input", () => { map()[name] = parseInput(val.value, f.value_type) ?? ""; edited(); });
-      const del = iconButton({ icon: "trash", title: "지우기", onClick: () => {
+      const del = iconButton({ icon: "trash", title: tr("kit.079"), onClick: () => {
         delete map()[name];
         if (!Object.keys(map()).length) delete holder()[f.key];
         render();
@@ -767,17 +768,17 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
       st.rows[`${path}.${name}`] = { row: r, err, has: () => true };
       return r;
     });
-    const add = iconButton({ icon: "plus", label: "추가", onClick: () => {
+    const add = iconButton({ icon: "plus", label: tr("kit.080"), onClick: () => {
       if (!map()) holder()[f.key] = {};
       if (!("" in map())) map()[""] = f.min ?? 0;
       render();
     } });
-    const reset = iconButton({ icon: "undo", title: "비우기(워커 기본값)", onClick: () => { delete holder()[f.key]; render(); } });
+    const reset = iconButton({ icon: "undo", title: tr("kit.077"), onClick: () => { delete holder()[f.key]; render(); } });
     const err = el("div", "cfg-err");
     const row = el("div", "cfg-row",
-      el("label", "cfg-k", f.label || f.key),
+      el("label", "cfg-k", f.label ? tr(f.label) : f.key),
       el("div", "cfg-map", ...rows, el("div", "cfg-mrow", add, reset)),
-      f.hint ? el("div", "cfg-h", f.hint) : null, err);
+      f.hint ? el("div", "cfg-h", tr(f.hint)) : null, err);
     st.rows[path] = { row, err, reset, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
@@ -785,11 +786,11 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
 
   function listEditor(f, holder, path, isTop) {
     const arr = Array.isArray(holder()[f.key]) ? holder()[f.key] : [];
-    const label = f.item_label || "항목";
+    const label = f.item_label || tr("kit.081");
     const second = (f.fields || []).find((x) => x.required && x.key !== f.item_key);
     const cards = arr.map((item, i) => {
       const p = `${path}[${i}]`;
-      const del = iconButton({ icon: "trash", title: `${label} 지우기`, onClick: (e) => {
+      const del = iconButton({ icon: "trash", title: tr("kit.082", label), onClick: (e) => {
         e.preventDefault();
         arr.splice(i, 1);
         if (!arr.length) delete holder()[f.key];
@@ -797,14 +798,14 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
         render();
       } });
       const card = el("details", "cfg-item",
-        el("summary", "cfg-sum", el("span", "cfg-sum-t", item[f.item_key] || `(${label} 이름 없음)`),
+        el("summary", "cfg-sum", el("span", "cfg-sum-t", item[f.item_key] || tr("kit.083", label)),
           el("span", "cfg-sum-d", second && item[second.key] ? String(item[second.key]) : ""), del),
         el("div", "cfg-in", ...fieldRows(f.fields || [], () => item, p + ".", false)));
       card.open = st.openItems.has(p);
       card.addEventListener("toggle", () => { if (card.open) st.openItems.add(p); else st.openItems.delete(p); });
       return card;
     });
-    const add = iconButton({ icon: "plus", label: `${label} 추가`, onClick: () => {
+    const add = iconButton({ icon: "plus", label: tr("kit.084", label), onClick: () => {
       if (!Array.isArray(holder()[f.key])) holder()[f.key] = [];
       const list = holder()[f.key];
       const item = {};
@@ -818,7 +819,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
       render();
     } });
     const err = el("div", "cfg-err");
-    const row = el("div", "cfg-list", ...cards, el("div", "cfg-mrow", add), f.hint ? el("div", "hint", f.hint) : null, err);
+    const row = el("div", "cfg-list", ...cards, el("div", "cfg-mrow", add), f.hint ? el("div", "hint", tr(f.hint)) : null, err);
     st.rows[path] = { row, err, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
@@ -841,7 +842,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
   function fieldRows(fields, holder, prefix, isTop) {
     const basic = fields.filter((f) => !f.advanced), adv = fields.filter((f) => f.advanced);
     const out = basic.map((f) => fieldRow(f, holder, prefix + f.key, isTop));
-    if (adv.length) out.push(folding("adv:" + prefix, `고급 (${adv.length})`, adv.map((f) => fieldRow(f, holder, prefix + f.key, isTop))));
+    if (adv.length) out.push(folding("adv:" + prefix, tr("kit.085", adv.length), adv.map((f) => fieldRow(f, holder, prefix + f.key, isTop))));
     return out;
   }
 
@@ -849,7 +850,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     st.rows = {};
     st.top = {};
     if (!st.schema) {
-      form.replaceChildren(section({ title: "설정", hint: "이 워커는 설정 스키마(config_schema)가 없어 화면에서 바꿀 설정이 없습니다" }));
+      form.replaceChildren(section({ title: tr("kit.016"), hint: tr("kit.086") }));
       foot.style.display = "none";
       return;
     }
@@ -859,31 +860,33 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
       const holder = g.section ? () => st.draft[g.section] : () => st.draft;
       const prefix = g.section ? g.section + "." : "";
       if (g.advanced) {
-        return section({ title: g.title, hint: g.hint },
-          folding("grp:" + g.title, `펼치기 (${fields.length})`, fields.map((f) => fieldRow(f, holder, prefix + f.key, true))));
+        return section({ title: tr(g.title || ""), hint: g.hint && tr(g.hint) },
+          folding("grp:" + g.title, tr("kit.087", fields.length), fields.map((f) => fieldRow(f, holder, prefix + f.key, true))));
       }
-      return section({ title: g.title, hint: g.hint }, ...fieldRows(fields, holder, prefix, true));
+      return section({ title: tr(g.title || ""), hint: g.hint && tr(g.hint) }, ...fieldRows(fields, holder, prefix, true));
     }));
     refresh();
   }
 
   function renderPresets() {
-    presetSel.replaceChildren(...st.presets.map((x) => { const o = el("option", null, x.label + (x.name !== x.label ? ` (${x.name})` : "")); o.value = x.name; return o; }));
+    presetSel.replaceChildren(...st.presets.map((x) => { const shown = !x.label || (x.name === "default" && x.label === "default") ? tr("kit.preset_default") : x.label;  // 기본 프리셋 이름은 언어팩 글
+      const o = el("option", null, shown + (x.name !== shown ? ` (${x.name})` : "") + (x.unreadable ? " " + tr("kit.preset_unreadable") : "")); o.value = x.name; return o; }));
     if (!st.presets.some((x) => x.name === st.preset)) {  // 파일이 아직 없는 프리셋(type 기본값으로 도는 중)
-      const o = el("option", null, `${st.preset} (파일 없음: 저장하면 생김)`);
+      const o = el("option", null, tr("kit.088", st.preset));
       o.value = st.preset;
       presetSel.prepend(o);
     }
     presetSel.value = st.preset;
     del.disabled = st.presets.length <= 1;
-    presetInfo.textContent = st.files ? `파일: ${st.files}/presets/${st.preset}.json` : "";
+    presetInfo.textContent = st.files ? tr("kit.089", st.files, st.preset) : "";
   }
 
   // 409: 다른 화면·도구가 먼저 바꿨다. 고친 칸은 그대로 두고 알린다(다시 열면 새 값)
-  const CHANGED_ELSEWHERE = "다른 곳에서 설정이 먼저 바뀌었습니다. 창을 다시 열어 새 값을 확인한 뒤 저장하세요";
+  const CHANGED_ELSEWHERE = tr("kit.090");
 
   async function load() {
     const [s, c] = await Promise.all([ctx.api("GET", `/workers/${id}/schema`), ctx.api("GET", `/workers/${id}/config`)]);
+    addTexts(s.texts);  // 워커 설정 스키마 글(아이디)의 팩
     st.schema = s.schema;
     st.liveKeys = s.live_keys || [];
     const fill = (cfg) => {
@@ -899,7 +902,7 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     st.presets = c.presets || [];
     st.temp = !!c.temp;
     st.files = c.files;
-    st.serverErrs = c.config_errors || {};  // 파일을 직접 고쳐 스키마에 안 맞는 값
+    st.serverErrs = tr.fields(c.config_errors);  // 파일을 직접 고쳐 스키마에 안 맞는 값
     renderPresets();
     render();
   }
@@ -909,93 +912,93 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
   async function usePreset(name) {
     if (name === st.preset) return;
     const label = (st.presets.find((x) => x.name === name) || {}).label || name;
-    if (!confirm(`프리셋 '${label}'(으)로 바꿉니다.${running() ? " 워커가 그 값으로 다시 시작됩니다." : ""}${changedKeys().length ? " 저장하지 않은 칸 값은 버려집니다." : ""}`)) {
+    if (!confirm(tr("kit.093", label, running() ? tr("kit.091") : "", changedKeys().length ? tr("kit.092") : ""))) {
       presetSel.value = st.preset;
       return;
     }
     try {
       await ctx.api("POST", `/workers/${id}/presets/${name}/use`);
-      ctx.toast(`프리셋 '${label}' 사용`, "ok");
+      ctx.toast(tr("kit.094", label), "ok");
       await load();
-    } catch (e) { presetSel.value = st.preset; ctx.toast("프리셋 바꾸기 실패: " + e.message, "bad"); }
+    } catch (e) { presetSel.value = st.preset; ctx.toast(tr("kit.095") + e.message, "bad"); }
   }
 
   async function savePresetAs() {
-    if (Object.keys(errors()).length) { ctx.toast("고칠 값이 있어 저장할 수 없습니다", "bad"); return; }
-    const label = prompt("새 프리셋의 화면 이름(예: 야외, 저조도)");
+    if (Object.keys(errors()).length) { ctx.toast(tr("kit.096"), "bad"); return; }
+    const label = prompt(tr("kit.097"));
     if (!label) return;
-    let name = prompt("파일 이름(영문 소문자·숫자·-·_, 예: outdoor)", label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "preset");
+    let name = prompt(tr("kit.098"), label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "preset");
     if (!name) return;
     name = name.trim();
     try {
       await ctx.api("POST", `/workers/${id}/presets`, { name, label, config: st.draft }, { ifVersion: st.version });
-      ctx.toast(`프리셋 '${label}' 저장·사용`, "ok");
+      ctx.toast(tr("kit.099", label), "ok");
       await load();
-    } catch (e) { ctx.toast("새 프리셋 저장 실패: " + (e.status === 409 ? CHANGED_ELSEWHERE : e.message), "bad"); }
+    } catch (e) { ctx.toast(tr("kit.100") + (e.status === 409 ? CHANGED_ELSEWHERE : e.message), "bad"); }
   }
 
   async function renamePreset() {
     const cur = st.presets.find((x) => x.name === st.preset);
-    if (!cur) { ctx.toast("아직 파일이 없는 프리셋입니다. 먼저 저장하세요"); return; }
-    const label = prompt("화면 이름", cur.label);
+    if (!cur) { ctx.toast(tr("kit.101")); return; }
+    const label = prompt(tr("kit.102"), cur.label);
     if (!label) return;
-    const name = prompt("파일 이름(영문 소문자·숫자·-·_)", cur.name);
+    const name = prompt(tr("kit.103"), cur.name);
     if (!name) return;
     try {
       await ctx.api("PUT", `/workers/${id}/presets/${cur.name}`, { name: name.trim(), label });
-      ctx.toast("프리셋 이름 바꿈", "ok");
+      ctx.toast(tr("kit.104"), "ok");
       await load();
-    } catch (e) { ctx.toast("이름 바꾸기 실패: " + e.message, "bad"); }
+    } catch (e) { ctx.toast(tr("kit.105") + e.message, "bad"); }
   }
 
   async function deletePreset() {
     const others = st.presets.filter((x) => x.name !== st.preset);
-    if (!others.length) { ctx.toast("지울 수 있는 프리셋이 없습니다(사용 중인 것은 못 지움)"); return; }
-    const name = prompt(`지울 프리셋의 파일 이름(사용 중 '${st.preset}' 제외): ${others.map((x) => `${x.name}(${x.label})`).join(", ")}`);
+    if (!others.length) { ctx.toast(tr("kit.106")); return; }
+    const name = prompt(tr("kit.107", st.preset, others.map((x) => `${x.name}(${x.label})`).join(", ")));
     if (!name) return;
-    if (!confirm(`프리셋 '${name}'을(를) 지웁니다. 깃에 올리면 다른 곳에서도 사라집니다.`)) return;
+    if (!confirm(tr("kit.108", name))) return;
     try {
       await ctx.api("DELETE", `/workers/${id}/presets/${name.trim()}`);
-      ctx.toast("프리셋 지움", "ok");
+      ctx.toast(tr("kit.109"), "ok");
       await load();
-    } catch (e) { ctx.toast("프리셋 지우기 실패: " + e.message, "bad"); }
+    } catch (e) { ctx.toast(tr("kit.110") + e.message, "bad"); }
   }
 
   async function save(persist) {
     const errs = errors();
     const n = Object.keys(errs).length;
     if (n) {
-      ctx.toast(`고칠 값이 ${n}개 있습니다`, "bad");
+      ctx.toast(tr("kit.111", n), "bad");
       const first = Object.keys(errs).find((p) => st.rows[p]);
       if (first) st.rows[first].row.scrollIntoView({ block: "center" });
       return;
     }
     const pending = changedKeys(st.current);
-    if (!persist && !pending.length && same(st.current, st.draft)) { ctx.toast("지금 값과 같습니다"); return; }
+    if (!persist && !pending.length && same(st.current, st.draft)) { ctx.toast(tr("kit.112")); return; }
     if (persist && !st.temp && !changedKeys().length && same(st.saved, st.draft)
-        && st.presets.some((x) => x.name === st.preset)) { ctx.toast("저장된 값과 같습니다"); return; }
+        && st.presets.some((x) => x.name === st.preset)) { ctx.toast(tr("kit.113")); return; }
     const live = pending.every((k) => st.liveKeys.includes(k));
     if (running() && pending.length && !live
-        && !confirm(`설정 ${pending.length}개를 ${persist ? "저장하고 " : ""}반영합니다. 워커가 다시 시작됩니다(영상·제어가 잠깐 끊김).`)) return;
+        && !confirm(tr("kit.115", pending.length, persist ? tr("kit.114") : ""))) return;
     try {
       // 읽은 판을 같이 보낸다: 그새 다른 화면·도구가 바꿨으면 덮지 않고 409
       if (persist) await ctx.api("PUT", `/workers/${id}/config`, st.draft, { ifVersion: st.version });
       else await ctx.api("POST", `/workers/${id}/config/apply`, st.draft, { ifVersion: st.version });
-      ctx.toast(persist ? "프리셋에 저장·반영" : "반영(저장 안 함, 재부팅하면 저장값으로)", "ok");
+      ctx.toast(persist ? tr("kit.116") : tr("kit.117"), "ok");
       await load();
     } catch (e) {
-      st.serverErrs = (e.detail && e.detail.fields) || {};
+      st.serverErrs = tr.fields(e.detail && e.detail.fields);
       refresh();
-      ctx.toast((persist ? "저장" : "적용") + " 실패: " + (e.status === 409 ? CHANGED_ELSEWHERE : e.message), "bad");
+      ctx.toast((persist ? tr("kit.063") : tr("kit.061")) + tr("kit.118") + (e.status === 409 ? CHANGED_ELSEWHERE : e.message), "bad");
     }
   }
 
   const showDialog = d.show;
   d.show = () => {
     showDialog();
-    if (!st.schema) { form.replaceChildren(el("div", "hint", "설정 불러오는 중…")); foot.style.display = "none"; }
+    if (!st.schema) { form.replaceChildren(el("div", "hint", tr("kit.119"))); foot.style.display = "none"; }
     load().catch((e) => {
-      form.replaceChildren(section({ title: "설정", hint: "설정을 읽지 못했습니다: " + e.message }));
+      form.replaceChildren(section({ title: tr("kit.016"), hint: tr("kit.120") + e.message }));
       foot.style.display = "none";
     });
   };
@@ -1006,8 +1009,8 @@ export function workerSettings(ctx, id, { title = "설정", before = [], after =
     // 운용 모드: 보기만(저장·적용·프리셋 바꾸기는 개발 모드에서)
     for (const b of [saveBtn, applyBtn]) { b.disabled = !DEV; if (!DEV) b.title = DEV_ONLY_TITLE; }
     presetSel.disabled = !DEV;
-    if (!DEV && !status.textContent) status.textContent = "운용 모드: 보기만(바꾸려면 개발 모드)";
-    if (DEV && status.textContent === "운용 모드: 보기만(바꾸려면 개발 모드)") status.textContent = "";
+    if (!DEV && !status.textContent) status.textContent = tr("kit.121");
+    if (DEV && status.textContent === tr("kit.121")) status.textContent = "";
   };
   return d;
 }

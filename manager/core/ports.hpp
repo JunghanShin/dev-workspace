@@ -24,6 +24,12 @@ struct SpawnSpec {
     // 실시간 예산(아키텍처 기준 C7·R2): 실시간 스레드가 막히지 않고 이만큼 CPU 를 쓰면 SIGXCPU(+200 ms 면 SIGKILL).
     // 보통 스레드에는 상관없다. 0 = 없음
     long long rt_time_us = 0;
+    // 격리·상한(아키텍처 기준 C7·C8): 워커 cgroup 이름(워커 id)과 상한. 0 = 그 상한 없음.
+    // Spawner 가 맡겨진 cgroup(WORKSPACE_CGROUP) 아래 칸을 만들어 쓰고, 워커는 exec 전에 그 칸으로 들어간다
+    std::string cgroup;
+    long long memory_max_bytes = 0;
+    int cpu_pct = 0;        // 코어 하나 = 100(cpu.max quota/100000)
+    long long pids_max = 0;
 };
 
 struct Spawner {

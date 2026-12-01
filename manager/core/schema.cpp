@@ -51,6 +51,18 @@ std::vector<Json> list_of(const Json& v) {
 
 std::string fmt(const Json& x) { return x.is_number_float() ? fmt_g(x.get<double>()) : py_str(x); }
 
+// 화면에 갈 오류 하나(아키텍처 기준 I6): 언어팩 아이디 + 채울 값 + 영어 설명(로그·도구용). 글은 화면이 팩에서 찾는다
+Json msg(const char* id, const std::string& english, const std::vector<std::string>& args = {}) {
+    std::string text = english;
+    for (size_t i = 0; i < args.size(); ++i) {
+        const std::string mark = "{" + std::to_string(i) + "}";
+        for (size_t at; (at = text.find(mark)) != std::string::npos;) text.replace(at, mark.size(), args[i]);
+    }
+    Json a = Json::array();
+    for (const auto& x : args) a.push_back(x);
+    return Json{{"id", id}, {"args", a}, {"message", text}};
+}
+
 long double ld(const Json& v) {
     if (v.is_boolean()) return v.get<bool>() ? 1 : 0;
     if (v.is_number_unsigned()) return static_cast<long double>(v.get<uint64_t>());
@@ -63,16 +75,16 @@ bool numeric_bound(const Json& b) { return b.is_number() || b.is_boolean(); }
 void check_num(const Json& f, const Json& v, const std::string& path, Json& errs, bool integer) {
     if (!v.is_number() || (integer && v.is_number_float() &&
                            (!std::isfinite(v.get<double>()) || std::floor(v.get<double>()) != v.get<double>()))) {
-        errs[path] = integer ? "정수여야 합니다" : "숫자여야 합니다";
+        errs[path] = integer ? msg("srv.schema.int", "must be an integer") : msg("srv.schema.num", "must be a number");
         return;
     }
     const Json lo = get(f, "min"), hi = get(f, "max");
     const bool has_lo = numeric_bound(lo), has_hi = numeric_bound(hi);
     const long double x = ld(v);
     if ((has_lo && x < ld(lo)) || (has_hi && x > ld(hi))) {
-        if (has_lo && has_hi) errs[path] = fmt(lo) + " ~ " + fmt(hi) + " 사이여야 합니다";
-        else if (has_lo) errs[path] = fmt(lo) + " 이상이어야 합니다";
-        else errs[path] = fmt(hi) + " 이하여야 합니다";
+        if (has_lo && has_hi) errs[path] = msg("srv.schema.between", "must be between {0} and {1}", {fmt(lo), fmt(hi)});
+        else if (has_lo) errs[path] = msg("srv.schema.min", "must be at least {0}", {fmt(lo)});
+        else errs[path] = msg("srv.schema.max", "must be at most {0}", {fmt(hi)});
     }
 }
 
@@ -104,14 +116,14 @@ bool all_digits(const std::string& s) {
 
 void check_string(const Json& f, const Json& v, const std::string& path, Json& errs) {
     if (!v.is_string()) {
-        errs[path] = "글자여야 합니다";
+        errs[path] = msg("srv.schema.text", "must be text");
         return;
     }
     const std::string s = v.get<std::string>();
     const std::string format = str_of(get(f, "format"));
     if (format == "ipv4") {
         if (!is_ipv4(s)) {
-            errs[path] = "IPv4 주소여야 합니다(예: 192.168.1.10)";
+            errs[path] = msg("srv.schema.ipv4", "must be an IPv4 address (e.g. 192.168.1.10)");
             return;
         }
     } else if (format == "host_port") {
@@ -120,23 +132,23 @@ void check_string(const Json& f, const Json& v, const std::string& path, Json& e
         const std::string port = c == std::string::npos ? s : s.substr(c + 1);
         const bool port_ok = all_digits(port) && port.size() <= 6 && std::stoi(port) >= 1 && std::stoi(port) <= 65535;
         if (host.empty() || !port_ok || !re_search("^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$", host)) {
-            errs[path] = "호스트:포트 형식이어야 합니다(예: 127.0.0.1:9000)";
+            errs[path] = msg("srv.schema.host_port", "must be host:port (e.g. 127.0.0.1:9000)");
             return;
         }
     } else if (format == "stream_url") {
         if (!re_search(R"(^(rtsp|rtsps|srt|udp|rtmp)://[^/\s:]+(:\d{1,5})?(/\S*)?$)", s)) {
-            errs[path] = "rtsp://호스트:포트/경로 같은 주소여야 합니다";
+            errs[path] = msg("srv.schema.stream_url", "must be an address like rtsp://host:port/path");
             return;
         }
     } else if (format == "worker_id") {
         if (!s.empty() && !re_search("^[a-z0-9][a-z0-9_-]{0,63}$", s)) {  // 빈 값 = 상대 없음(꺼짐)
-            errs[path] = "워커 id여야 합니다(영문 소문자·숫자·-·_)";
+            errs[path] = msg("srv.schema.worker_id", "must be a worker id (lowercase letters, digits, - and _)");
             return;
         }
     }
     const Json pat = get(f, "pattern");
     if (pat.is_string() && !pat.get<std::string>().empty() && !re_search(pat.get<std::string>(), s))
-        errs[path] = "형식이 맞지 않습니다";
+        errs[path] = msg("srv.schema.pattern", "does not match the format");
 }
 
 std::vector<Json> options_of(const Json& f) {
@@ -162,7 +174,7 @@ Json check_value(const Json& f, const Json& v, const std::string& path);
 
 void check_list(const Json& f, const Json& v, const std::string& path, Json& errs) {
     if (!v.is_array()) {
-        errs[path] = "목록이어야 합니다";
+        errs[path] = msg("srv.schema.list", "must be a list");
         return;
     }
     const Json item_key = get(f, "item_key");
@@ -172,7 +184,7 @@ void check_list(const Json& f, const Json& v, const std::string& path, Json& err
         const std::string p = path + "[" + std::to_string(i) + "]";
         const Json& item = v[i];
         if (!item.is_object()) {
-            errs[p] = "항목은 객체여야 합니다";
+            errs[p] = msg("srv.schema.item_object", "items must be objects");
             continue;
         }
         errs.update(check_object(sub, item, p + "."));
@@ -180,7 +192,7 @@ void check_list(const Json& f, const Json& v, const std::string& path, Json& err
             const Json val = get(item, item_key.get<std::string>().c_str());
             if (val.is_string()) {
                 const std::string s = val.get<std::string>();
-                if (seen.count(s)) errs[p + "." + item_key.get<std::string>()] = "같은 값이 이미 있습니다: " + s;
+                if (seen.count(s)) errs[p + "." + item_key.get<std::string>()] = msg("srv.schema.duplicate", "this value is already used: {0}", {s});
                 seen.insert(s);
             }
         }
@@ -189,7 +201,7 @@ void check_list(const Json& f, const Json& v, const std::string& path, Json& err
 
 void check_map(const Json& f, const Json& v, const std::string& path, Json& errs) {
     if (!v.is_object()) {
-        errs[path] = "키·값 목록이어야 합니다";
+        errs[path] = msg("srv.schema.map", "must be a key-value list");
         return;
     }
     const Json vt_j = get(f, "value_type");
@@ -198,11 +210,11 @@ void check_map(const Json& f, const Json& v, const std::string& path, Json& errs
     for (auto it = v.begin(); it != v.end(); ++it) {
         const std::string p = path + "." + it.key();
         if (kp.is_string() && !kp.get<std::string>().empty() && !re_search(kp.get<std::string>(), it.key()))
-            errs[p] = "이름 형식이 맞지 않습니다: " + it.key();
+            errs[p] = msg("srv.schema.key", "name format is wrong: {0}", {it.key()});
         else if (vt == "int" || vt == "number")
             check_num(f, *it, p, errs, vt == "int");
         else if (!it->is_string())
-            errs[p] = "글자여야 합니다";
+            errs[p] = msg("srv.schema.text", "must be text");
     }
 }
 
@@ -213,7 +225,7 @@ Json check_value(const Json& f, const Json& v, const std::string& path) {
     else if (t == "int") check_num(f, v, path, errs, true);
     else if (t == "number") check_num(f, v, path, errs, false);
     else if (t == "bool") {
-        if (!v.is_boolean()) errs[path] = "켜기·끄기(true/false)여야 합니다";
+        if (!v.is_boolean()) errs[path] = msg("srv.schema.bool", "must be on or off (true/false)");
     } else if (t == "enum") {
         const auto opts = options_of(f);
         bool ok = false;
@@ -221,7 +233,7 @@ Json check_value(const Json& f, const Json& v, const std::string& path) {
         if (!ok) {
             std::string list;
             for (size_t i = 0; i < opts.size(); ++i) list += (i ? ", " : "") + py_str(opts[i]);
-            errs[path] = "선택지 중 하나여야 합니다: " + list;
+            errs[path] = msg("srv.schema.enum", "must be one of: {0}", {list});
         }
     } else if (t == "list") check_list(f, v, path, errs);
     else if (t == "map") check_map(f, v, path, errs);
@@ -302,7 +314,7 @@ Json check_object(const std::vector<Json>& fields, const Json& obj, const std::s
         const std::string path = prefix + key;
         const Json v = get(obj, key.c_str());
         if (v.is_null()) {
-            if (py_truthy(get(f, "required"))) errs[path] = "비울 수 없습니다";
+            if (py_truthy(get(f, "required"))) errs[path] = msg("srv.schema.required", "cannot be empty");
             continue;
         }
         errs.update(check_value(f, v, path));
@@ -323,7 +335,7 @@ Json check_config(const Json& schema, const Json& config) {
         Json sub = get(config, sec.c_str());
         if (sub.is_null()) sub = Json::object();
         if (!sub.is_object()) {
-            errs[sec] = "객체여야 합니다";
+            errs[sec] = msg("srv.schema.object", "must be an object");
             continue;
         }
         errs.update(check_object(fields, sub, sec + "."));

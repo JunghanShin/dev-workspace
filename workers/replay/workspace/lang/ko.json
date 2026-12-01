@@ -1,0 +1,18 @@
+{
+ "cfg.replay.g0.title": "녹화",
+ "cfg.replay.g0.hint": "녹화·재생은 패널의 명령으로(설정은 폴더·상한만)",
+ "cfg.replay.max_total_mb.label": "녹화 폴더 전체 상한",
+ "cfg.replay.max_total_mb.hint": "넘으면 녹화를 멈춤",
+ "cfg.replay.max_record_sec.label": "녹화 하나 최대 길이",
+ "cfg.replay.g1.title": "고급",
+ "cfg.replay.dir.label": "녹화 폴더",
+ "cfg.replay.bus_slots.label": "재생 데이터 버스 슬롯",
+ "cfg.replay.bus_socket.label": "재생 데이터 버스 소켓",
+ "cfg.common.g0.title": "워커 공통",
+ "cfg.common.g0.hint": "워커 호스트(libworker) 설정",
+ "cfg.common.watchdog_sec.label": "자체 워치독",
+ "cfg.common.stop_timeout_sec.label": "종료 대기",
+ "cfg.common.thread_stall_sec.label": "스레드 멈춤 판정",
+ "cfg.replay.dir.empty_label": "기본 위치(<데이터>/records/framebus)",
+ "cfg.replay.bus_socket.empty_label": "기본 위치(<데이터>/run/frames/<id>.sock)"
+}

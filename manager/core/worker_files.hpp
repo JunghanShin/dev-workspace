@@ -52,6 +52,8 @@ public:
     FileOp write_preset(const Json& name, const Json& label, const Json& config) const;
     FileOp delete_preset(const Json& name) const;
     FileOp rename_preset(const Json& name, const Json& new_name) const;
+    // 화면 글 팩 {언어: {아이디: 글}}(워커 폴더 lang/<언어>.json, 기준 I6). 없거나 깨진 파일은 뺀다
+    Json texts() const;
 
 private:
     std::optional<Json> read_json(const std::string& path) const;

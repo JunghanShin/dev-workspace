@@ -114,7 +114,7 @@ std::string mediamtx_auth_yaml(const std::string& text, bool auth_on, int media_
     }
     if (!seen_method || !seen_addr) {
         if (!out.empty() && out.back() != '\n') out += '\n';
-        out += "\n# 영상 로그인(docs/media-auth.md): 게이트웨이가 WORKSPACE_AUTH에 맞춰 바꾼다(켬 http, 끔 internal). 손으로 고치지 않음\n";
+        out += "\n# media login (docs/media-auth.md): the gateway sets this from WORKSPACE_AUTH (on: http, off: internal). Do not edit by hand\n";
         if (!seen_method) out += method + "\n";
         if (!seen_addr) out += addr + "\n";
     }

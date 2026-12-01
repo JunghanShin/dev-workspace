@@ -1,0 +1,17 @@
+{
+ "panel.auto.001": "예",
+ "panel.auto.002": "아니오",
+ "panel.auto.003": "지표 기다리는 중",
+ "panel.auto.004": "워커가 돌고 있지 않음",
+ "panel.auto.005": "상태를 읽지 못함: ",
+ "panel.auto.006": "마지막 명령",
+ "panel.auto.007": "(비어 있음)",
+ "panel.auto.008": "{0} 설정",
+ "panel.auto.009": "계약 읽는 중…",
+ "panel.auto.010": "입력 연결",
+ "panel.auto.011": "지표 (heartbeat, 1초)",
+ "panel.auto.012": "상태 (get_status, 모듈별)",
+ "panel.auto.013": "이 화면은 워커 계약(io/self.json)으로 자동으로 그린 것입니다. 워커가 자기 화면(workspace/panel)을 가지면 그것이 대신 나옵니다.",
+ "panel.auto.014": "이 워커는 워커 정의(io/self.json)가 없어 값만 이름 그대로 보입니다.",
+ "panel.auto.015": "이 워커는 계약(io.json)이 없어 값만 이름 그대로 보입니다."
+}

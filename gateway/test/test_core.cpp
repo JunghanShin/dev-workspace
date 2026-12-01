@@ -338,7 +338,14 @@ void test_board_parse() {
     BuildState c;
     c.st = Json{{"state", "running"}, {"error", nullptr}, {"result", nullptr}};
     c.finish(-15, 1);
-    CHECK_EQ(c.st["error"].get<std::string>(), std::string("exit -15"));
+    CHECK_EQ(c.st["error"]["id"].get<std::string>(), std::string("srv.build.exit"));
+    CHECK_EQ(c.st["error"]["message"].get<std::string>(), std::string("exit -15"));
+    BuildState d;  // 빌드 스크립트의 글 JSON(I6)은 그대로 객체로, 옛 글은 글로
+    d.apply_line("##PROGRESS 5 {\"id\": \"srv.build.p.check\", \"args\": [], \"message\": \"checks\"}");
+    CHECK_EQ(d.st["step"]["id"].get<std::string>(), std::string("srv.build.p.check"));
+    CHECK_EQ(d.log.back(), std::string("\xC2\xB7 checks"));
+    d.apply_line("##ERROR plain words");
+    CHECK_EQ(d.st["error"].get<std::string>(), std::string("plain words"));
     for (int i = 0; i < 400; ++i) c.apply_line("l" + std::to_string(i));
     CHECK_EQ(c.log.size(), kBuildLogLines);
 }

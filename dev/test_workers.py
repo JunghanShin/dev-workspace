@@ -150,7 +150,7 @@ class SizeRatchet(unittest.TestCase):
     LIMIT = 800
     OVER = {
         "gateway/src/server.cpp": 1375,
-        "manager/core/supervisor.cpp": 1320,
+        "manager/core/supervisor.cpp": 1286,
         "ui/web/kit.js": 1015,
         "manager/src/app.cpp": 960,
         "workers/_template/lib/libworker/src/host.cpp": 955,
@@ -325,12 +325,13 @@ class RunUnits(unittest.TestCase):
     """설계서 4장 실행 단위 표(띄우는 쪽 = 시작 셸)와 시작 셸이 실제로 띄우는 것이 같다(아키텍처 기준 B11).
     시작 셸이 뒤로 띄우는 명령(`… &`)은 아래 표의 것뿐 — 새로 띄우면 설계서 표와 여기에 같이 적는다"""
     LAUNCHES = {  # 설계서 표 이름 → 시작 셸에서 그것을 띄우는 줄에 있는 글자
-        "Manager": '"$MGR_BIN" --data "$DATA" &',
+        "Manager": '"$MGR_BIN" --data "$DATA"',  # cgroup 칸에 넣고 exec 하는 하위 셸 `( … ) &` 안
         "게이트웨이(REST)": '--init-groups "$GW_BIN" &',
         "nginx": "\"$NGINX_BIN\" -p",
         "tegrastats 수집기": "workspace-tegrastats-collect",
     }
     TIMER = "sleep $(( next > SECONDS"  # 다시 띄울 때까지 깨우는 타이머(프로그램 아님)
+    SUBSHELL = ") &"                     # Manager 를 cgroup 칸에 넣고 exec 하는 하위 셸의 끝
 
     def test_table_matches_start_shell(self):
         design = read(os.path.join(ROOT, "design.md"))
@@ -342,7 +343,8 @@ class RunUnits(unittest.TestCase):
                 self.assertIn(marker, shell)
         bg = [l.strip() for l in shell.splitlines()
               if re.search(r"[^&]&\s*(#.*)?$", l) and not l.lstrip().startswith("#")]
-        unknown = [l for l in bg if self.TIMER not in l and not any(m in l for m in self.LAUNCHES.values())]
+        unknown = [l for l in bg if self.TIMER not in l and l != self.SUBSHELL and not any(m in l for m in self.LAUNCHES.values())]
+        self.assertEqual(shell.count("\n" + self.SUBSHELL + "\n"), 1, "하위 셸로 띄우는 것은 Manager 하나")
         self.assertEqual(unknown, [], "시작 셸이 표에 없는 것을 뒤로 띄운다")
 
 
@@ -365,6 +367,158 @@ class Traceability(unittest.TestCase):
                 if not re.search(r"\b%s\b" % re.escape(name), code):
                     missing.append("%s: %s" % (doc, name))
         self.assertEqual(missing, [], "표에 적은 시험이 코드에 없다")
+
+
+class I18n(unittest.TestCase):
+    """화면 글은 아이디로, 글은 언어팩 한곳(아키텍처 기준 I6, ui/README.md "화면 글"): 화면 코드에 한글 글이 없고,
+    코드가 쓰는 아이디는 팩에 있고, 팩에는 쓰지 않는 키가 없다"""
+    HANGUL = re.compile(r"[\uac00-\ud7a3]")
+
+    @staticmethod
+    def code_only(text):
+        text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+        return "\n".join(l.split("//", 1)[0] if not l.lstrip().startswith("//") else "" for l in text.splitlines())
+
+    def screens(self):
+        """(코드 파일, 그 파일이 쓰는 팩들)"""
+        shell = os.path.join(ROOT, "ui", "web", "lang", "ko.json")
+        out = [(os.path.join(ROOT, "ui", "web", f), [shell]) for f in ("kit.js", "shell.js", "system.js", "streams.js")]
+        for d in sorted(glob.glob(os.path.join(ROOT, "ui", "web", "panels", "*"))) + sorted(glob.glob(os.path.join(ROOT, "workers", "*", "workspace", "panel"))):
+            pack = os.path.join(d, "lang", "ko.json")
+            for f in sorted(glob.glob(os.path.join(d, "*.js")) + glob.glob(os.path.join(d, "tabs", "*.js"))):
+                out.append((f, [pack, shell]))
+        return out
+
+    def test_no_hangul_in_screen_code(self):
+        bad = []
+        files = [f for f, _ in self.screens()] + [os.path.join(ROOT, "ui", "web", "shell.html")]
+        for f in files:
+            for n, line in enumerate(self.code_only(read(f)).splitlines(), 1):
+                if self.HANGUL.search(line):
+                    bad.append("%s:%d" % (os.path.relpath(f, ROOT), n))
+        self.assertEqual(bad, [], "화면 코드에 한글 글 — 언어팩 아이디로(tr(\"…\"))")
+
+    def test_ids_and_packs_pair(self):
+        missing, used = [], {}
+        for f, packs in self.screens():
+            keys = set()
+            for p in packs:
+                if os.path.exists(p):
+                    keys |= set(load_json(p))
+            for k in re.findall(r'\btr\("([^"]+)"', self.code_only(read(f))):
+                if k.endswith("."):
+                    continue  # 앞부분만 쓰고 뒤를 붙여 만드는 아이디(shell.group.<코드>)
+                used.setdefault(packs[0], set()).add(k)
+                if k not in keys:
+                    missing.append("%s: %s" % (os.path.relpath(f, ROOT), k))
+        self.assertEqual(missing, [], "코드가 쓰는 아이디가 팩에 없다")
+        # 서버가 내는 화면 글 아이디(srv.*, {id, args, message}) — 셸 팩에 있어야 한다
+        import subprocess
+        shell_pack = os.path.join(ROOT, "ui", "web", "lang", "ko.json")
+        srv = set()
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp", "*.py"], capture_output=True, text=True).stdout.split():
+            if "/test/" in rel or os.path.basename(rel).startswith("test_") or "third_party/" in rel or not os.path.exists(os.path.join(ROOT, rel)):
+                continue
+            srv |= set(re.findall(r'"(srv\.[a-z0-9_.]+)"', read(os.path.join(ROOT, rel))))
+        missing += ["server: %s" % k for k in sorted(srv - set(load_json(shell_pack)))]
+        self.assertEqual(missing, [], "서버가 내는 아이디가 셸 팩에 없다")
+        used.setdefault(shell_pack, set()).update(srv)
+        # 설정 탭 정의(workspace-settings.json)의 글 아이디(set.*)도 셸 팩
+        sets = {i for i in self.def_ids(load_json(os.path.join(ROOT, "install", "config", "workspace-settings.json"))) if i.startswith("set.")}
+        self.assertEqual(sorted(sets - set(load_json(shell_pack))), [], "설정 탭 정의의 아이디가 셸 팩에 없다")
+        used[shell_pack].update(sets)
+        unused = []
+        all_used = set().union(*used.values()) if used else set()
+        for f, packs in self.screens():
+            p = packs[0]
+            if not os.path.exists(p):
+                continue
+            for k in load_json(p):
+                if k in all_used or k.endswith(".title") or k.startswith(("shell.group.", "err.")):
+                    continue  # 제목은 panel.json, 묶음은 코드로 만든 아이디, err.* 는 서버 오류 코드(tr.code)
+                unused.append("%s: %s" % (os.path.relpath(p, ROOT), k))
+        self.assertEqual(sorted(set(unused)), [], "팩에 쓰지 않는 키 — 지운다")
+
+    def test_runtime_texts_are_english(self):
+        """로그·오류·명령줄 글은 영어 한 벌(I6 "로그는 한 언어"): 실행되는 C++·셸·Python 도우미의 글자에 한글 없음(주석·설명 글은 됨)"""
+        import ast
+        import subprocess
+        bad = []
+        files = subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp", "*.sh", "install/bin/*", "workers/_template/python/workspace_worker.py"],
+                               capture_output=True, text=True).stdout.split()
+        for rel in files:
+            if rel.startswith("dev/") or "/test/" in rel or "third_party/" in rel or os.path.basename(rel).startswith("test_"):
+                continue  # 개발 도구·시험은 개발자 글
+            path = os.path.join(ROOT, rel)
+            if not os.path.isfile(path):
+                continue
+            text = read(path)
+            if rel.endswith(".py"):
+                tree = ast.parse(text)
+                docs = {id(n.body[0].value) for n in ast.walk(tree)
+                        if isinstance(n, (ast.Module, ast.FunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr)}
+                for n in ast.walk(tree):
+                    if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs and self.HANGUL.search(n.value):
+                        bad.append("%s:%d" % (rel, n.lineno))
+                continue
+            shell = rel.endswith(".sh") or rel.startswith("install/bin/")
+            for k, line in enumerate(text.splitlines(), 1):
+                code = (line.split("#", 1)[0] if shell else line.split("//", 1)[0])
+                if shell and line.lstrip().startswith("#"):
+                    continue
+                for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', code):
+                    if self.HANGUL.search(lit):
+                        bad.append("%s:%d" % (rel, k))
+                        break
+        self.assertEqual(bad, [], "실행되는 코드의 글자에 한글 — 로그·오류는 영어, 화면 글은 아이디(srv.*)로")
+
+    TEXT_KEYS = ("title", "label", "hint", "description", "help", "placeholder", "empty_label")
+
+    @classmethod
+    def def_ids(cls, doc):
+        """설정 정의의 글 칸 값(아이디)과 선택지 이름"""
+        out = []
+        if isinstance(doc, dict):
+            for k, v in doc.items():
+                if k in cls.TEXT_KEYS and isinstance(v, str):
+                    out.append(v)
+                elif k == "options" and isinstance(v, list):
+                    out += [o[1] for o in v if isinstance(o, list) and len(o) == 2 and isinstance(o[1], str)]
+                elif k != "_comment":
+                    out += cls.def_ids(v)
+        elif isinstance(doc, list):
+            for v in doc:
+                out += cls.def_ids(v)
+        return out
+
+    def test_worker_definition_texts_are_ids(self):
+        """워커 설정 스키마(worker-types.json config_schema·모듈 schema.json)의 글은 아이디, 글은 워커 팩 workspace/lang/ko.json(Manager 가 get_schema texts 로 보냄)"""
+        for w in workers(with_template=True):
+            types = os.path.join(w, "workspace", "worker-types.json")
+            if not os.path.exists(types):
+                continue
+            ids = []
+            for decl in load_json(types).values():
+                ids += self.def_ids(decl.get("config_schema", {}))
+            for m in glob.glob(os.path.join(w, "lib", "*", "schema.json")) + glob.glob(os.path.join(w, "lib", "*", "stream-schema.json")):
+                ids += self.def_ids(load_json(m))
+            pack_path = os.path.join(w, "workspace", "lang", "ko.json")
+            pack = load_json(pack_path) if os.path.exists(pack_path) else {}
+            with self.subTest(worker=os.path.basename(w)):
+                self.assertEqual([i for i in ids if self.HANGUL.search(i)], [], "정의에 한글 글 — 아이디로")
+                # 아이디 모양(cfg.…)만 팩에서 찾는다. 언어와 상관없는 이름(HTTPS·RTSP TCP·fps)은 글자 그대로 둔다
+                self.assertEqual(sorted({i for i in ids if i.startswith("cfg.")} - set(pack)), [], "정의의 아이디가 워커 팩에 없다")
+                self.assertEqual(sorted(set(pack) - set(ids)), [], "워커 팩에 쓰지 않는 키")
+        sets = self.def_ids(load_json(os.path.join(ROOT, "install", "config", "workspace-settings.json")))
+        self.assertEqual([i for i in sets if self.HANGUL.search(i)], [], "설정 탭 정의에 한글 글")
+
+    def test_panel_titles_are_ids(self):
+        for m in glob.glob(os.path.join(ROOT, "ui", "web", "panels", "*", "panel.json")) + glob.glob(os.path.join(ROOT, "workers", "*", "workspace", "panel", "panel.json")):
+            d = load_json(m)
+            pack = os.path.join(os.path.dirname(m), "lang", "ko.json")
+            with self.subTest(panel=os.path.relpath(m, ROOT)):
+                self.assertFalse(self.HANGUL.search(d.get("title", "")), "panel.json title 은 아이디")
+                self.assertIn(d.get("title"), load_json(pack) if os.path.exists(pack) else {}, "제목 아이디가 패널 팩에 없다")
 
 
 class RealtimePath(unittest.TestCase):
@@ -908,7 +1062,7 @@ class Panels(unittest.TestCase):
 
 
     def test_panel_groups_fixed(self):
-        """왼쪽 목록 묶음은 플랫폼이 정한 것만(ui/workspace-screen.md): 공용 패널은 맨 위(group 없음), 워커 패널은 페이로드·개발 도구"""
+        """왼쪽 목록 묶음은 플랫폼이 정한 것만(ui/workspace-screen.md): 공용 패널은 맨 위(group 없음), 워커 패널은 payload(페이로드)·dev(개발 도구) — 보이는 이름은 언어팩"""
         for d in sorted(glob.glob(os.path.join(ROOT, "ui", "web", "panels", "*", "panel.json"))):
             with open(d, encoding="utf-8") as f:
                 g = json.load(f).get("group")
@@ -921,7 +1075,7 @@ class Panels(unittest.TestCase):
             with open(manifest, encoding="utf-8") as f:
                 g = json.load(f).get("group")
             with self.subTest(worker=os.path.basename(w)):
-                self.assertIn(g, ("페이로드", "개발 도구"), "워커 패널 group은 페이로드 또는 개발 도구")
+                self.assertIn(g, ("payload", "dev"), "워커 패널 group은 payload 또는 dev(코드, 보이는 이름은 언어팩 shell.group.*)")
 
 
 LIB_VERSION = re.compile(r'project\(\s*(lib\w+)\s+VERSION\s+(\d+\.\d+\.\d+)')

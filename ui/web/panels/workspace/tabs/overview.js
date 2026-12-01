@@ -1,6 +1,7 @@
 // 워크스페이스 › 개요(ui/workspace-screen.md, ui/system-panel.md 3장): 매니저 6개의 상태를 한눈에, 문제 있는 것부터. 주제는 /system.js가 받은 매니저 스트림에서,
 // record는 /workers 지표, 명령 임대는 패널이 열려 있을 때만 5 s마다 워커 get_status(읽기 명령)의 leases.
 // 공통 부품(ctx.ui)으로만 그린다
+import { t as tr } from "/i18n.js";
 import * as sys from "/system.js";
 
 const LEASE_MS = 5000;
@@ -13,7 +14,7 @@ let unwant = null;     // 띠에 안 쓰는 매니저 스트림(mission·payload
 function ago(ms) {
   if (typeof ms !== "number") return "—";
   const s = Math.round(ms / 1000);
-  return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분`;
+  return s < 60 ? tr("panel.workspace.overview.001", s) : s < 3600 ? tr("panel.workspace.overview.002", Math.floor(s / 60), s % 60) : tr("panel.workspace.overview.003", Math.floor(s / 3600), Math.floor((s % 3600) / 60));
 }
 
 function bytes(n) {
@@ -68,83 +69,83 @@ function render(state, ctx) {
 
   // 머리 타일
   const st = S && S.up ? S.topic : null;
-  els.tHealth.set(st ? (sys.HEALTH[st.health] || [null, st.health])[1] : (S ? "모름" : "설치 안 됨"));
+  els.tHealth.set(st ? (sys.HEALTH[st.health] || [null, st.health])[1] : (S ? tr("panel.workspace.overview.004") : tr("panel.workspace.overview.005")));
   const ft = F && F.up ? F.topic : null;
   const nFault = ft && ft.active ? Object.keys(ft.active).length : null;
-  els.tFault.set(F ? nFault : "설치 안 됨", 0);
+  els.tFault.set(F ? nFault : tr("panel.workspace.overview.005"), 0);
   const mt = M && M.up ? M.topic : null;
-  els.tRefused.set(mt ? (mt.busy || 0) + (mt.forbidden || 0) : (M ? null : "설치 안 됨"), 0);
-  els.tRecord.set(rec ? (rec.actual_state === "running" ? "기록 중" : "꺼짐") : "설치 안 됨");
+  els.tRefused.set(mt ? (mt.busy || 0) + (mt.forbidden || 0) : (M ? null : tr("panel.workspace.overview.005")), 0);
+  els.tRecord.set(rec ? (rec.actual_state === "running" ? tr("panel.workspace.overview.006") : tr("panel.workspace.overview.007")) : tr("panel.workspace.overview.005"));
 
   // 상태
   els.status.show(sys.feedState(S, "status-manager"), st ? [
-    ui.kvList([["전체", healthPill(ui, st.health)], ["이유", (st.reasons || []).join(" · ") || "없음"],
-               ["process-manager", st.pm_link ? "연결" : "끊김"]]),
+    ui.kvList([[tr("panel.workspace.overview.008"), healthPill(ui, st.health)], [tr("panel.workspace.overview.009"), (st.reasons || []).join(" · ") || tr("panel.workspace.overview.010")],
+               ["process-manager", st.pm_link ? tr("panel.workspace.overview.011") : tr("panel.workspace.overview.012")]]),
     // 문제 있는 워커만 줄로(정상·설정상 꺼짐은 개수만)
-    table(h, ["워커", "건강", "상태 · 이유"],
+    table(h, [tr("panel.workspace.overview.013"), tr("panel.workspace.overview.014"), tr("panel.workspace.overview.015")],
       Object.entries(st.workers || {}).filter(([, w]) => w.health !== "ok" && w.health !== "off")
         .sort(([a], [b]) => a.localeCompare(b)).map(([id, w]) => [
         h("span", { class: "mono" }, id), healthPill(ui, w.health),
         h("span", {}, w.state || "—", w.why ? h("span", { class: "muted" }, " · " + w.why) : null)]),
       (() => { const ws = Object.values(st.workers || {}); const n = (k) => ws.filter((w) => w.health === k).length;
-               return ws.length ? `문제 있는 워커 없음 (정상 ${n("ok")} · 꺼짐 ${n("off")})` : "워커 없음"; })()),
+               return ws.length ? tr("panel.workspace.overview.016", n("ok"), n("off")) : tr("panel.workspace.overview.017"); })()),
   ] : []);
 
   // 이상
   els.fault.show(sys.feedState(F, "fault-manager"), ft ? [
-    table(h, ["심각도", "내용", "지난 시간", ""],
+    table(h, [tr("panel.workspace.overview.018"), tr("panel.workspace.overview.019"), tr("panel.workspace.overview.020"), ""],
       Object.entries(ft.active || {}).map(([key, a]) => {
         const [text, kind] = sys.SEVERITY[a.severity] || [a.severity, "warn"];
         return [ui.pill("alert", text, kind),
           h("span", {}, a.text, h("span", { class: "muted mono" }, ` · ${a.rule}${a.worker ? " · " + a.worker : ""}`)), ago(a.age_ms),
-          a.acked ? ui.pill("check", "확인함", "idle")
-            : ui.iconButton({ icon: "check", title: "확인(봤음 표시)", onClick: () =>
-                ctx.act("이상 확인", () => ctx.api("POST", `/workers/${encodeURIComponent(F.worker)}/command`,
+          a.acked ? ui.pill("check", tr("panel.workspace.overview.021"), "idle")
+            : ui.iconButton({ icon: "check", title: tr("panel.workspace.overview.022"), onClick: () =>
+                ctx.act(tr("panel.workspace.overview.023"), () => ctx.api("POST", `/workers/${encodeURIComponent(F.worker)}/command`,
                   { cmd: "fault.ack", args: { id: key } })) })];
-      }), "올라간 이상 없음"),
+      }), tr("panel.workspace.overview.024")),
     // 잡아 둔 대응(워크스페이스는 대응을 보내지 않고 잡아 둠, docs/modes.md 3장): 하나씩 실행
-    (ft.held_actions || []).length ? table(h, ["잡아 둔 대응", "보낼 명령", "지난 시간", ""],
-      ft.held_actions.map((x) => [h("span", { class: "mono" }, `${x.id} · ${x.stage ? "단계 " + x.stage : "처음"}`),
+    (ft.held_actions || []).length ? table(h, [tr("panel.workspace.overview.025"), tr("panel.workspace.overview.026"), tr("panel.workspace.overview.020"), ""],
+      ft.held_actions.map((x) => [h("span", { class: "mono" }, `${x.id} · ${x.stage ? tr("panel.workspace.overview.027") + x.stage : tr("panel.workspace.overview.028")}`),
         h("span", { class: "mono" }, (x.actions || []).map((c) => `${c.target} ${c.cmd}`).join(", ")), ago(x.age_ms),
-        ui.iconButton({ icon: "play", title: "이 대응 보내기(fault.run_action)", onClick: () =>
-          ctx.act("대응 실행", () => ctx.api("POST", `/workers/${encodeURIComponent(F.worker)}/command`,
+        ui.iconButton({ icon: "play", title: tr("panel.workspace.overview.029"), onClick: () =>
+          ctx.act(tr("panel.workspace.overview.030"), () => ctx.api("POST", `/workers/${encodeURIComponent(F.worker)}/command`,
             { cmd: "fault.run_action", args: { id: x.id, stage: x.stage } })) })]), "") : null,
   ].filter(Boolean) : []);
 
   // 명령
   const mEvents = M ? M.events.filter((e) => /^command_(busy|forbidden|timeout)$/.test(e.code)).slice(-5).reverse() : [];
   els.mission.show(sys.feedState(M, "mission-manager"), mt ? [
-    ui.kvList([["보냄", String(mt.sent ?? 0)], ["busy · timeout", `${mt.busy ?? 0} · ${mt.timeouts ?? 0}`],
+    ui.kvList([[tr("panel.workspace.overview.031"), String(mt.sent ?? 0)], ["busy · timeout", `${mt.busy ?? 0} · ${mt.timeouts ?? 0}`],
                ["forbidden · unavailable", `${mt.forbidden ?? 0} · ${mt.unavailable ?? 0}`],
-               ["운용이었으면 막힘", String(mt.would_block ?? 0)]]),
-    table(h, ["대상.역할", "대기", "보내는 중"],
+               [tr("panel.workspace.overview.032"), String(mt.would_block ?? 0)]]),
+    table(h, [tr("panel.workspace.overview.033"), tr("panel.workspace.overview.034"), tr("panel.workspace.overview.035")],
       Object.entries(mt.queues || {}).map(([k, q]) => [h("span", { class: "mono" }, k), String(q.waiting ?? 0),
         q.inflight ? h("span", {}, h("span", { class: "mono" }, q.inflight.cmd),
           h("span", { class: "muted" }, ` · ${q.inflight.origin || "—"} · ${q.inflight.age_ms} ms`)) : "—"]),
-      (mt.sent ?? 0) ? "기다리는 명령 없음(큐는 비면 지워짐)" : "명령 큐 없음(아직 보낸 명령 없음)"),
-    mEvents.length ? table(h, ["최근 거절", "내용"], mEvents.map((e) => [e.code.replace("command_", ""), h("span", { class: "muted" }, e.text)]), "") : null,
+      (mt.sent ?? 0) ? tr("panel.workspace.overview.036") : tr("panel.workspace.overview.037")),
+    mEvents.length ? table(h, [tr("panel.workspace.overview.038"), tr("panel.workspace.overview.019")], mEvents.map((e) => [e.code.replace("command_", ""), h("span", { class: "muted" }, e.text)]), "") : null,
   ].filter(Boolean) : []);
 
   // 기록
   const rm = rec && rec.metrics ? rec.metrics : {};
-  els.record.show(rec ? (rec.actual_state === "running" ? null : [`${rec.id} 꺼짐 (${rec.actual_state || "—"})`, "idle"])
-                      : ["record-manager 설치 안 됨", "idle"], rec ? [
-    ui.kvList([["줄 · 크기", `${rm.lines ?? "—"} · ${bytes(rm.bytes)}`], ["빠짐 · 쓰기 오류", `${rm.drops ?? 0} · ${rm.write_errors ?? 0}`],
-               ["파일", String(rm.files ?? "—")], ["남은 디스크", rm.disk_free_mb !== undefined ? `${rm.disk_free_mb} MB` : "—"],
-               ["구독", String(rm.subs ?? "—")]]),
+  els.record.show(rec ? (rec.actual_state === "running" ? null : [tr("panel.workspace.overview.039", rec.id, rec.actual_state || "—"), "idle"])
+                      : [tr("panel.workspace.overview.040"), "idle"], rec ? [
+    ui.kvList([[tr("panel.workspace.overview.041"), `${rm.lines ?? "—"} · ${bytes(rm.bytes)}`], [tr("panel.workspace.overview.042"), `${rm.drops ?? 0} · ${rm.write_errors ?? 0}`],
+               [tr("panel.workspace.overview.043"), String(rm.files ?? "—")], [tr("panel.workspace.overview.044"), rm.disk_free_mb !== undefined ? `${rm.disk_free_mb} MB` : "—"],
+               [tr("panel.workspace.overview.045"), String(rm.subs ?? "—")]]),
   ] : []);
 
   // 모듈
   const pt = P && P.up ? P.topic : null;
   els.payload.show(sys.feedState(P, "payload-manager"), pt ? [
     // 모듈 하나하나는 왼쪽 "페이로드"에. 여기는 개수와 문제 있는 모듈만
-    ui.kvList([["모듈", (() => { const ms = Object.values(pt.modules || {});
-      return `${ms.length}개 · 실행 ${ms.filter((m) => m.state === "running").length} · 꺼짐 ${ms.filter((m) => m.state !== "running").length}`; })()]]),
-    table(h, ["모듈", "상태", "자동 시작", "건강"],
+    ui.kvList([[tr("panel.workspace.overview.046"), (() => { const ms = Object.values(pt.modules || {});
+      return tr("panel.workspace.overview.047", ms.length, ms.filter((m) => m.state === "running").length, ms.filter((m) => m.state !== "running").length); })()]]),
+    table(h, [tr("panel.workspace.overview.046"), tr("panel.workspace.overview.048"), tr("panel.workspace.overview.049"), tr("panel.workspace.overview.014")],
       Object.entries(pt.modules || {}).filter(([, m]) => (m.health && m.health !== "ok" && m.health !== "off") || (m.autostart && m.state !== "running"))
         .sort(([a], [b]) => a.localeCompare(b)).map(([id, m]) => [
-        h("span", { class: "mono" }, id), ui.workerPill(m.state), m.autostart ? "켬" : "끔", m.health ? healthPill(ui, m.health) : "—"]),
-      "문제 있는 모듈 없음"),
+        h("span", { class: "mono" }, id), ui.workerPill(m.state), m.autostart ? tr("panel.workspace.overview.050") : tr("panel.workspace.overview.051"), m.health ? healthPill(ui, m.health) : "—"]),
+      tr("panel.workspace.overview.052")),
   ] : []);
 
   const ct = C && C.up ? C.topic : null;
@@ -164,9 +165,9 @@ function render(state, ctx) {
 
   // 설정
   els.config.show(sys.feedState(C, "config-manager"), ct ? [
-    ui.kvList([["버전 어긋남", (ct.mismatch || []).length ? (ct.mismatch || []).map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" · ") : "없음"],
-               ["스냅숏", `${(ct.snapshots || []).length}개`], ["마지막 스냅숏 뒤 바뀜", ct.drift ? "있음" : "없음"],
-               ["프로필", ct.profile ? (ct.profile.name || JSON.stringify(ct.profile)) : "—"]]),
+    ui.kvList([[tr("panel.workspace.overview.053"), (ct.mismatch || []).length ? (ct.mismatch || []).map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" · ") : tr("panel.workspace.overview.010")],
+               [tr("panel.workspace.overview.054"), tr("panel.workspace.overview.055", (ct.snapshots || []).length)], [tr("panel.workspace.overview.056"), ct.drift ? tr("panel.workspace.overview.057") : tr("panel.workspace.overview.010")],
+               [tr("panel.workspace.overview.058"), ct.profile ? (ct.profile.name || (ct.profile.error ? tr.msg(ct.profile.error) : JSON.stringify(ct.profile))) : "—"]]),
   ] : []);
 
   // 명령 임대
@@ -174,27 +175,27 @@ function render(state, ctx) {
   for (const [id, ls] of Object.entries(leases))
     for (const [role, l] of Object.entries(ls))
       rows.push([h("span", { class: "mono" }, id), role, h("span", { class: "mono" }, l.cmd), l.origin || l.from || "—", `${l.left_ms} ms`]);
-  els.lease.show(leaseAt ? null : ["읽는 중", "idle"],
-    [table(h, ["워커", "역할", "명령", "보낸 곳", "남은 시간"], rows, "걸린 임대 없음")]);
+  els.lease.show(leaseAt ? null : [tr("panel.workspace.overview.059"), "idle"],
+    [table(h, [tr("panel.workspace.overview.013"), tr("panel.workspace.overview.060"), tr("panel.workspace.overview.061"), tr("panel.workspace.overview.062"), tr("panel.workspace.overview.063")], rows, tr("panel.workspace.overview.064"))]);
 }
 
 export default {
   mount(el, ctx) {
     const { h, ui } = ctx;
     els.root = el;
-    els.tHealth = ui.tile("건강");
-    els.tFault = ui.tile("이상");
-    els.tRefused = ui.tile("명령 거절");
-    els.tRecord = ui.tile("기록");
-    els.status = makeCard(ui, h, "상태 (status)");
-    els.fault = makeCard(ui, h, "이상 (fault)");
-    els.mission = makeCard(ui, h, "명령 (mission)");
-    els.record = makeCard(ui, h, "기록 (record)");
-    els.payload = makeCard(ui, h, "모듈 (payload)");
-    els.config = makeCard(ui, h, "설정 (config)");
-    els.lease = makeCard(ui, h, "명령 임대");
+    els.tHealth = ui.tile(tr("panel.workspace.overview.014"));
+    els.tFault = ui.tile(tr("panel.workspace.overview.065"));
+    els.tRefused = ui.tile(tr("panel.workspace.overview.066"));
+    els.tRecord = ui.tile(tr("panel.workspace.overview.067"));
+    els.status = makeCard(ui, h, tr("panel.workspace.overview.068"));
+    els.fault = makeCard(ui, h, tr("panel.workspace.overview.069"));
+    els.mission = makeCard(ui, h, tr("panel.workspace.overview.070"));
+    els.record = makeCard(ui, h, tr("panel.workspace.overview.071"));
+    els.payload = makeCard(ui, h, tr("panel.workspace.overview.072"));
+    els.config = makeCard(ui, h, tr("panel.workspace.overview.073"));
+    els.lease = makeCard(ui, h, tr("panel.workspace.overview.074"));
     el.append(
-      ui.panelHead({ title: "개요", actions: [ui.iconButton({ icon: "refresh", title: "임대 다시 읽기", onClick: () => loadLeases(ctx) })] }),
+      ui.panelHead({ title: tr("panel.workspace.overview.075"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.overview.076"), onClick: () => loadLeases(ctx) })] }),
       ui.tiles(els.tHealth, els.tFault, els.tRefused, els.tRecord),
       els.grid = h("div", { class: "cols2" }, els.status, els.fault, els.mission, els.lease, els.payload, els.record, els.config));
     unwant = sys.want(["mission", "payload", "config"]);

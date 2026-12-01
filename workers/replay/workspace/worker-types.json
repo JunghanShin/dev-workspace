@@ -9,22 +9,22 @@
     "config_schema": {
       "groups": [
         {
-          "title": "녹화",
-          "hint": "녹화·재생은 패널의 명령으로(설정은 폴더·상한만)",
+          "title": "cfg.replay.g0.title",
+          "hint": "cfg.replay.g0.hint",
           "fields": [
             {
               "key": "max_total_mb",
-              "label": "녹화 폴더 전체 상한",
+              "label": "cfg.replay.max_total_mb.label",
               "type": "number",
               "unit": "MB",
               "min": 1,
               "max": 1000000,
               "default": 4096,
-              "hint": "넘으면 녹화를 멈춤"
+              "hint": "cfg.replay.max_total_mb.hint"
             },
             {
               "key": "max_record_sec",
-              "label": "녹화 하나 최대 길이",
+              "label": "cfg.replay.max_record_sec.label",
               "type": "number",
               "unit": "s",
               "min": 1,
@@ -35,18 +35,18 @@
           "section": "replay"
         },
         {
-          "title": "고급",
+          "title": "cfg.replay.g1.title",
           "advanced": true,
           "fields": [
             {
               "key": "dir",
-              "label": "녹화 폴더",
+              "label": "cfg.replay.dir.label",
               "type": "string",
-              "empty_label": "기본 위치(<데이터>/records/framebus)"
+              "empty_label": "cfg.replay.dir.empty_label"
             },
             {
               "key": "bus_slots",
-              "label": "재생 데이터 버스 슬롯",
+              "label": "cfg.replay.bus_slots.label",
               "type": "int",
               "min": 2,
               "max": 64,
@@ -54,21 +54,21 @@
             },
             {
               "key": "bus_socket",
-              "label": "재생 데이터 버스 소켓",
+              "label": "cfg.replay.bus_socket.label",
               "type": "string",
-              "empty_label": "기본 위치(<데이터>/run/frames/<id>.sock)"
+              "empty_label": "cfg.replay.bus_socket.empty_label"
             }
           ],
           "section": "replay"
         },
         {
-          "title": "워커 공통",
+          "title": "cfg.common.g0.title",
           "advanced": true,
-          "hint": "워커 호스트(libworker) 설정",
+          "hint": "cfg.common.g0.hint",
           "fields": [
             {
               "key": "watchdog_sec",
-              "label": "자체 워치독",
+              "label": "cfg.common.watchdog_sec.label",
               "type": "number",
               "unit": "s",
               "min": 1,
@@ -77,7 +77,7 @@
             },
             {
               "key": "stop_timeout_sec",
-              "label": "종료 대기",
+              "label": "cfg.common.stop_timeout_sec.label",
               "type": "number",
               "unit": "s",
               "min": 1,
@@ -86,7 +86,7 @@
             },
             {
               "key": "thread_stall_sec",
-              "label": "스레드 멈춤 판정",
+              "label": "cfg.common.thread_stall_sec.label",
               "type": "number",
               "unit": "s",
               "min": 0.5,

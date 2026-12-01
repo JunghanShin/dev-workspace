@@ -29,6 +29,7 @@ add_library(pm_core STATIC
     core/json_util.cpp
     core/log.cpp
     core/schema.cpp
+    core/process_opts.cpp
     core/worker_files.cpp
     core/supervisor.cpp
     core/peers.cpp

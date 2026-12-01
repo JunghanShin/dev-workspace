@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "json_util.hpp"
+#include "log.hpp"
 #include "posix_fs.hpp"
 
 namespace pm {
@@ -85,6 +87,7 @@ int PosixSpawner::spawn(const SpawnSpec& spec, std::string& err) {
     const int nice = spec.nice.value_or(0);
     const bool has_cpus = !spec.cpus.empty();
     const long long rt_us = spec.rt_time_us;
+    const std::string procs = prepare_cgroup(spec);  // 부모에서 준비, 자식은 열고 쓰기만
     const pid_t parent = ::getpid();
     sigset_t empty;
     sigemptyset(&empty);
@@ -110,6 +113,13 @@ int PosixSpawner::spawn(const SpawnSpec& spec, std::string& err) {
         // 우선순위·CPU: exec 전에 정해 워커의 모든 스레드가 물려받음. 실패해도 띄운다
         if (has_nice) ::setpriority(PRIO_PROCESS, 0, nice);
         if (has_cpus) ::sched_setaffinity(0, sizeof cpus, &cpus);
+        if (!procs.empty()) {  // 워커 칸으로(exec 전 — 워커의 모든 스레드·자식이 그 칸)
+            const int cfd = ::open(procs.c_str(), O_WRONLY | O_CLOEXEC);
+            if (cfd >= 0) {
+                [[maybe_unused]] ssize_t n = ::write(cfd, "0", 1);
+                ::close(cfd);
+            }
+        }
         if (rt_us > 0) {  // 실시간 예산: 막히지 않고 돈 실시간 CPU 시간(µs). 넘으면 SIGXCPU, 200 ms 더면 SIGKILL
             const rlimit rl{static_cast<rlim_t>(rt_us), static_cast<rlim_t>(rt_us + 200000)};
             ::setrlimit(RLIMIT_RTTIME, &rl);
@@ -155,5 +165,26 @@ void PosixSpawner::kill_group(int pgid, int sig) {
 }
 
 bool PosixSpawner::executable(const std::string& path) { return ::access(path.c_str(), X_OK) == 0; }
+
+std::string PosixSpawner::prepare_cgroup(const SpawnSpec& spec) {
+    if (cgroup_root_.empty() || spec.cgroup.empty()) return "";
+    const std::string dir = cgroup_root_ + "/" + spec.cgroup;
+    if (::mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) {
+        if (!cgroup_warned_) PM_WARN("cgroup %s: %s; workers run without limits", dir.c_str(), std::strerror(errno));
+        cgroup_warned_ = true;
+        return "";
+    }
+    auto put = [&](const char* file, const std::string& value) {
+        const std::string path = dir + "/" + file;
+        const int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC);
+        if (fd < 0) return;  // 그 컨트롤러가 켜지지 않음(시작 셸이 정함)
+        if (::write(fd, value.data(), value.size()) < 0) PM_WARN("%s %s: %s", path.c_str(), value.c_str(), std::strerror(errno));
+        ::close(fd);
+    };
+    put("memory.max", spec.memory_max_bytes > 0 ? std::to_string(spec.memory_max_bytes) : "max");
+    put("cpu.max", spec.cpu_pct > 0 ? std::to_string(spec.cpu_pct * 1000) + " 100000" : "max 100000");
+    put("pids.max", spec.pids_max > 0 ? std::to_string(spec.pids_max) : "max");
+    return dir + "/cgroup.procs";
+}
 
 }  // namespace pm

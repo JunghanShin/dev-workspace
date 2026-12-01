@@ -21,9 +21,9 @@
 |---|---|---|
 | 맨 위 | 시스템 모니터(`board`) | sysmon(기본 탑재)(jtop처럼): 요약 숫자(CPU·GPU·메모리·최고 온도·전력·네트워크), CPU 코어별 막대, 자원 막대(GPU 클럭·메모리·SWAP·EMC·디스크·팬), 추이 그래프(실시간 3분 또는 지난 1·6·24시간, CSV 내려받기), 프로세스 목록(CPU 순), 시스템(전원 모드 이름·가동 시간), 전용 HW·온도·전력 레일, **전체 워커**(상태·자원·오류, libworker 버전, 상대 워커 "→ id", 시작·정지, 부팅 시 자동 시작) |
 | 맨 위 | 워크스페이스(`workspace`) | 탭 여섯(아래). 주소 `#/workspace/<탭>` |
-| 묶음 "페이로드" | 워커 패널 | 워커 폴더 `workspace/panel/`의 패널(장치 워커마다 전용, `panel.json` `group` `페이로드`) |
+| 묶음 "페이로드" | 워커 패널 | 워커 폴더 `workspace/panel/`의 패널(장치 워커마다 전용, `panel.json` `group` `payload`) |
 | 묶음 "페이로드" | 자동 화면(`auto`) | 자기 패널이 없는 워커마다 항목 하나. 워커 계약(`io/self.json`)대로 머리(상태·시작/정지·설정), 지표(단위·설명), `get_status` 모듈별 카드를 저절로 그린다 |
-| 묶음 "개발 도구" | 워커 패널 | 개발할 때만 쓰는 워커 패널(`group` `개발 도구`, 예: `replay` 녹화·재생). 제품 화면에 없음 |
+| 묶음 "개발 도구" | 워커 패널 | 개발할 때만 쓰는 워커 패널(`group` `dev`, 예: `replay` 녹화·재생). 제품 화면에 없음 |
 
 **워크스페이스 탭**(`web/panels/workspace/tabs/<탭>.js`, 패널과 같은 `mount`·`update`·`unmount`. 탭 안에서 `panelHead`는 제목 없이 도구 줄)
 
@@ -52,13 +52,13 @@
 `panel.json`
 
 ```json
-{"title": "열화상", "group": "페이로드", "order": 35, "icon": "camera", "worker_types": ["thermal"]}
+{"title": "panel.thermal.title", "group": "payload", "order": 35, "icon": "camera", "worker_types": ["thermal"]}
 ```
 
 | 키 | 내용 |
 |---|---|
-| `title` | 목록·제목에 쓸 이름 |
-| `group` | 왼쪽 목록 묶음: 워커 패널은 `페이로드`·`개발 도구` 중 하나, 공용 패널은 쓰지 않음(맨 위). 점검 `dev/test_workers.py`. 밖의 이름이면 화면은 `페이로드`에 넣고 콘솔에 경고 |
+| `title` | 목록·제목에 쓸 이름의 **언어팩 아이디**(`panel.<패널>.title`). 글은 패널 폴더 `lang/ko.json` |
+| `group` | 왼쪽 목록 묶음 코드: 워커 패널은 `payload`(페이로드)·`dev`(개발 도구) 중 하나, 공용 패널은 쓰지 않음(맨 위). 보이는 이름은 언어팩 `shell.group.<코드>`. 점검 `dev/test_workers.py`. 밖의 값이면 화면은 `payload`에 넣고 콘솔에 경고 |
 | `order` | 목록 순서(작을수록 위) |
 | `worker_types` | 있으면 보드에 이 type의 워커가 있을 때마다 항목이 하나씩 생긴다(워커 패널). 없으면 항목 하나 |
 | `icon` | 왼쪽 메뉴 아이콘. `web/kit.js`의 `ICONS` 이름(없으면 info) |
@@ -143,3 +143,28 @@ export default {
 | `workerSettings(ctx, id, {title, before, after})` | 워커 설정 창: 자동 시작 + 워커 스키마(`config_schema`)로 만든 설정 폼(바뀐 값 표시, 칸별 기본값으로, 되돌리기, 적용, 프리셋. `format: worker_id` 칸은 워커 id 목록을 고를 수 있음). `.show()` `.update(worker)` `.dispose()` |
 
 예: `workers/replay/workspace/panel/panel.js`(워커 패널), `web/panels/board/panel.js`(상태), `web/panels/workspace/tabs/logs.js`(탭).
+
+## 화면 글 — 언어팩 (아키텍처 기준 I6)
+
+화면에 보이는 글(버튼·안내·오류·경고)은 코드에 쓰지 않고 아이디로 쓴다. 글은 한곳에:
+
+| 어디 글 | 언어팩 |
+|---|---|
+| 셸·공통 부품(`shell.js`·`kit.js`·`system.js`·`streams.js`) | `ui/web/lang/<언어>.json` |
+| 공용 패널(`panels/<패널>/`) | `panels/<패널>/lang/<언어>.json` |
+| 워커 패널(`workers/<워커>/workspace/panel/`) | 그 폴더 `lang/<언어>.json` |
+
+코드: `import { t as tr } from "/i18n.js";` → `tr("panel.board.012")`, 채울 값은 `tr("kit.050", lo, hi)`(팩 글의 `{0}`·`{1}`).
+서버 오류는 `tr.code(err)`: 팩에 `err.<code>` 가 있으면 그 글, 없으면 서버 `message`(영어). 언어는 `localStorage`
+`workspace.lang` → `<html lang>` → `ko`. 점검 `dev/test_workers.py` `I18n`: 코드에 한글 글이 없고, 코드가 쓰는 아이디와 팩 키가 짝.
+
+| 글 종류 | 어디 | 모양 |
+|---|---|---|
+| 워커 설정 스키마(이름·도움말·선택지) | `workspace/worker-types.json` `config_schema`, 모듈 `lib/<모듈>/schema.json` | 경로 아이디 `cfg.<섹션>.<키>.label` 등, 글은 워커 팩 `workspace/lang/<언어>.json` — Manager 가 `get_schema` `texts` 로 함께 보낸다 |
+| 설정 탭 | `install/config/workspace-settings.json` | `set.<키>.label`·`set.group<n>.title`, 글은 셸 팩 |
+| 서버가 화면에 보내는 글 | 설정 검사 오류, 제품 빌드 진행·점검·오류 | `{id, args, message}` — `id` 는 셸 팩 `srv.*`, `message` 는 영어(로그·명령줄) |
+| 서버 오류 코드 | 모든 API 오류 `{code, message}` | 화면은 `err.<code>` 글 + 서버 영어 설명(아이디가 아직 없는 글) |
+| 로그·명령줄 | C++·셸·Python 도우미 | 영어 한 벌(검사 `test_runtime_texts_are_english`) |
+
+**아직 아이디가 아닌 것:** 워커 입출력 정의(`io/*.json`)의 `description` — 계약 문서(개발자 글)이고, 자동 화면(`panels/auto`)이 그것을
+그대로 보여 준다. 서버 API 오류 글은 코드별 팩 글 + 영어 설명(글 하나하나의 아이디는 설정 검사·빌드부터).

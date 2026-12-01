@@ -157,6 +157,8 @@ Environment=WORKSPACE_PRODUCT=1
 Environment=WORKSPACE_CONFIG_WRITE=$(cat "$REL/PRODUCT_CONFIG_WRITE")
 ExecStart=/bin/bash $PREFIX/current/workspace-start.sh --service
 KillMode=mixed
+# 워커 격리·상한(기준 C7·C8): 이 서비스의 cgroup 을 시작 셸에 맡긴다(shell·m/manager·m/workers)
+Delegate=yes
 TimeoutStopSec=45
 Restart=always
 RestartSec=3

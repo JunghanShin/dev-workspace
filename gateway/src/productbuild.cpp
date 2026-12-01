@@ -91,7 +91,7 @@ Json ProductBuild::check(const std::string& profile) {
     else if (r.timed_out) detail = "timed out after 60 seconds";
     Json item = Json::object();
     item["key"] = "error";
-    item["label"] = "점검";
+    item["label"] = screen_msg("srv.build.p.check", "checks");
     item["ok"] = false;
     item["detail"] = detail;
     Json o = Json::object();
@@ -182,7 +182,7 @@ Json ProductBuild::start(const std::string& profile, const std::string& power_mo
         st["power_mode"] = power_mode.empty() ? Json(nullptr) : Json(power_mode);
         st["login"] = login.empty() ? Json(nullptr) : Json(login);
         st["pct"] = 0;
-        st["step"] = "시작";
+        st["step"] = screen_msg("srv.build.p.start", "starting");
         st["started"] = wall_now();  // 보여 주는 시각(벽시계). 걸린 시간은 started_mono_
         started_mono_ = mono_now();
         finished_mono_ = 0;
@@ -246,7 +246,7 @@ void ProductBuild::read_output(pid_t pid, int fd) {
         finished_mono_ = mono_now();
         pid_ = -1;
         state = st_.st.value("state", "");
-        error = py_truthy(st_.st.value("error", Json(nullptr))) ? py_str(st_.st["error"]) : "";
+        error = py_truthy(st_.st.value("error", Json(nullptr))) ? english_of(st_.st["error"]) : "";
     }
     GW_INFO("product build %s (%s)", state.c_str(), error.c_str());
     reading_.store(false);
@@ -256,7 +256,7 @@ bool ProductBuild::cancel() {
     std::lock_guard<std::mutex> lock(mu_);
     if (st_.st.value("state", "") != "running" || pid_ < 0) return false;
     st_.st["state"] = "cancelled";
-    st_.st["error"] = "취소됨";
+    st_.st["error"] = screen_msg("srv.build.cancelled", "cancelled");
     ::killpg(pid_, SIGTERM);  // 신호 보내기는 막히지 않는다
     return true;
 }

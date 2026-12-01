@@ -1,1 +1,1 @@
-{"title": "시스템 모니터", "order": 10, "worker_types": ["sysmon"], "icon": "cpu"}
+{"title": "panel.board.title", "order": 10, "worker_types": ["sysmon"], "icon": "cpu"}

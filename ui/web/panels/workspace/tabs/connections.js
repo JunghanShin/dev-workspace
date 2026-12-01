@@ -6,11 +6,12 @@
 //
 // 값: GET /connections(process-manager get_connections: connections·inputs·check·errors), 워커 목록, 워커마다 GET /workers/{id}/io(쓰는 정의·내보내는 역할).
 // 서버에 화면 전용 기능을 더하지 않는다(있는 경로만)
+import { t as tr } from "/i18n.js";
 const SVG = "http://www.w3.org/2000/svg";
 let els = {};
 let data = { conn: null, ios: {}, workers: [] };
 
-const HOW_KO = { declared: "선언", auto: "자동", config: "설정" };
+const HOW_KO = { declared: tr("panel.workspace.connections.001"), auto: tr("panel.workspace.connections.002"), config: tr("panel.workspace.connections.003") };
 
 function svgEl(tag, attrs = {}, text) {
   const e = document.createElementNS(SVG, tag);
@@ -84,7 +85,7 @@ function drawGraph() {
     svg.appendChild(svgEl("text", { x: p.x + p.w / 2, y: p.y + 19, "text-anchor": "middle", fill: "var(--text)", "font-size": 13 }, w.id));
     const roles = Object.keys(((data.ios[w.id] || {}).provides) || {});
     svg.appendChild(svgEl("text", { x: p.x + p.w / 2, y: p.y + 34, "text-anchor": "middle", fill: "var(--muted)", "font-size": 11 },
-      roles.length ? roles.join(" · ") : (running ? "내보내는 역할 없음" : "꺼짐")));
+      roles.length ? roles.join(" · ") : (running ? tr("panel.workspace.connections.004") : tr("panel.workspace.connections.005"))));
   }
   els.graph.replaceChildren(svg);
 }
@@ -101,27 +102,27 @@ function drawTable(ctx) {
     for (const [name, u] of Object.entries(uses)) {
       const key = `${w.id}.${name}`;
       const cands = data.workers.filter((x) => x.id !== w.id && (((data.ios[x.id] || {}).provides) || {})[u.from]).map((x) => x.id);
-      const opts = [["", "자동(하나뿐이면)"], ...cands.map((c) => [c, c])];
-      if (declared[key] && !cands.includes(declared[key])) opts.push([declared[key], declared[key] + " (없음)"]);
+      const opts = [["", tr("panel.workspace.connections.006")], ...cands.map((c) => [c, c])];
+      if (declared[key] && !cands.includes(declared[key])) opts.push([declared[key], declared[key] + tr("panel.workspace.connections.007")]);
       const sel = ui.select(opts, declared[key] || "");
       sel.disabled = !ui.isDevMode();
       if (!ui.isDevMode()) sel.title = ui.DEV_ONLY_TITLE;
       els.pick[key] = sel;
       const st = (((data.conn || {}).inputs || {})[w.id] || {})[name] || {};
       const state = st.error ? h("span", { style: "color:var(--bad)" }, st.error)
-        : h("span", { class: "muted" }, [st.from || "이어지지 않음", HOW_KO[st.how] || ""].filter(Boolean).join(" · "));
+        : h("span", { class: "muted" }, [st.from || tr("panel.workspace.connections.008"), HOW_KO[st.how] || ""].filter(Boolean).join(" · "));
       rows.push(h("tr", null, h("td", { class: "mono" }, key + (u.required ? " *" : "")), h("td", { class: "mono" }, `${u.from} ${u.version || ""}`),
         h("td", null, sel), h("td", null, state)));
     }
   }
   els.table.replaceChildren(rows.length
-    ? h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", null, "입력"), h("th", null, "쓰는 정의"), h("th", null, "상대"), h("th", null, "지금"))),
+    ? h("table", { class: "tbl" }, h("thead", null, h("tr", null, h("th", null, tr("panel.workspace.connections.009")), h("th", null, tr("panel.workspace.connections.010")), h("th", null, tr("panel.workspace.connections.011")), h("th", null, tr("panel.workspace.connections.012")))),
         h("tbody", null, ...rows))
-    : h("div", { class: "muted" }, "입력(io.json uses)이 있는 워커가 없습니다"));
+    : h("div", { class: "muted" }, tr("panel.workspace.connections.013")));
   const errs = (data.conn && data.conn.errors) || [];
-  els.errors.replaceChildren(...errs.map((e) => h("div", { style: "color:var(--bad)" }, "선언 오류: " + e)));
+  els.errors.replaceChildren(...errs.map((e) => h("div", { style: "color:var(--bad)" }, tr("panel.workspace.connections.014") + e)));
   els.save.disabled = !ui.isDevMode() || !rows.length;
-  els.save.title = ui.isDevMode() ? "연결 선언 저장(connections.json). 바뀐 입력을 가진 워커만 다시 시작" : ui.DEV_ONLY_TITLE;
+  els.save.title = ui.isDevMode() ? tr("panel.workspace.connections.015") : ui.DEV_ONLY_TITLE;
 }
 
 function drawCommanders(ctx) {
@@ -129,11 +130,11 @@ function drawCommanders(ctx) {
   const com = (data.conn && data.conn.connections && data.conn.connections.commanders) || {};
   const rows = Object.keys(com).sort().map((k) => {
     const c = check[k] || {};
-    const note = c.ok === false ? "문제: " + c.error : (c.warnings && c.warnings.length ? "알림: " + c.warnings.join(", ") : "");
+    const note = c.ok === false ? tr("panel.workspace.connections.016") + c.error : (c.warnings && c.warnings.length ? tr("panel.workspace.connections.017") + c.warnings.join(", ") : "");
     return [k, (com[k] || []).join(", ") + (note ? "  — " + note : "")];
   });
-  els.commanders.set(rows.length ? rows : [["(없음)", "화면만 명령합니다(늘 허용)"]]);
-  els.guard.textContent = `검사 단계: ${(data.conn && data.conn.guard) || "—"} · 모드: ${(data.conn && data.conn.access_mode) || "—"}`;
+  els.commanders.set(rows.length ? rows : [[tr("panel.workspace.connections.018"), tr("panel.workspace.connections.019")]]);
+  els.guard.textContent = tr("panel.workspace.connections.020", (data.conn && data.conn.guard) || "—", (data.conn && data.conn.access_mode) || "—");
 }
 
 async function load(ctx) {
@@ -146,12 +147,12 @@ async function load(ctx) {
       try { ios[w.id] = await ctx.api("GET", `/workers/${w.id}/io`); } catch { ios[w.id] = null; }
     }));
     data.ios = ios;
-    els.note.textContent = conn.error ? "연결 선언 파일 오류: " + conn.error + " (직전 값으로 동작 중)" : "";
+    els.note.textContent = conn.error ? tr("panel.workspace.connections.021") + conn.error + tr("panel.workspace.connections.022") : "";
     drawGraph();
     drawTable(ctx);
     drawCommanders(ctx);
   } catch (e) {
-    els.note.textContent = "읽지 못함: " + e.message;
+    els.note.textContent = tr("panel.workspace.connections.023") + e.message;
   }
 }
 
@@ -159,7 +160,7 @@ async function save(ctx) {
   const list = Object.entries(els.pick).filter(([, s]) => s.value).map(([to, s]) => ({ to, from: s.value }));
   const file = Object.assign({}, (data.conn && data.conn.connections) || {});
   file.connections = list;
-  await ctx.act("연결 저장", () => ctx.api("PUT", "/connections", file));
+  await ctx.act(tr("panel.workspace.connections.024"), () => ctx.api("PUT", "/connections", file));
   await load(ctx);
 }
 
@@ -171,21 +172,21 @@ export default {
     els.graph = h("div", { style: "overflow-x:auto" });
     els.table = h("div");
     els.errors = h("div");
-    els.save = ui.iconButton({ icon: "check", label: "저장", kind: "primary", onClick: () => save(ctx) });
+    els.save = ui.iconButton({ icon: "check", label: tr("panel.workspace.connections.025"), kind: "primary", onClick: () => save(ctx) });
     els.commanders = ui.kvList([]);
     els.guard = h("div", { class: "muted", style: "margin-top:6px" });
     el.appendChild(h("div", { class: "stack" },
-      ui.panelHead({ title: "워커 연결", actions: [ui.iconButton({ icon: "refresh", title: "새로 읽기", onClick: () => load(ctx) })] }),
+      ui.panelHead({ title: tr("panel.workspace.connections.026"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.connections.027"), onClick: () => load(ctx) })] }),
       h("div", { class: "hint", style: "font-size:12px;color:var(--muted)" },
-        "어느 워커가 어느 워커의 출력을 받는지(입력 연결)와, 워커에 명령할 수 있는 곳(commanders)입니다. 입력 상대를 바꾸면 그 워커만 다시 시작합니다"),
+        tr("panel.workspace.connections.028")),
       els.note,
-      ui.card("연결 그림", els.graph,
-        h("div", { class: "hint", style: "margin-top:6px" }, "실선 = 이어짐 · 빨간 점선 = 문제(버전·없는 항목 등) · 회색 점선 = 프리셋 설정 · 점선 상자 = 꺼진 워커")),
-      ui.card("입력마다 상대", els.table, els.errors,
+      ui.card(tr("panel.workspace.connections.029"), els.graph,
+        h("div", { class: "hint", style: "margin-top:6px" }, tr("panel.workspace.connections.030"))),
+      ui.card(tr("panel.workspace.connections.031"), els.table, els.errors,
         h("div", { class: "btnrow", style: "margin-top:8px; justify-content:flex-end" }, els.save),
-        h("div", { class: "hint" }, "자동: 그 역할을 내보내는 워커가 하나뿐이면 저절로 잇습니다. 여럿이면 골라야 합니다. 저장하면 바뀐 입력을 가진 워커만 다시 시작합니다")),
-      ui.card("명령하는 곳(commanders)", els.commanders, els.guard,
-        h("div", { class: "hint" }, "연결 선언 파일의 commanders. 화면은 적지 않아도 늘 허용(docs/command-path.md)"))));
+        h("div", { class: "hint" }, tr("panel.workspace.connections.032"))),
+      ui.card(tr("panel.workspace.connections.033"), els.commanders, els.guard,
+        h("div", { class: "hint" }, tr("panel.workspace.connections.034")))));
     await load(ctx);
   },
   update() {},

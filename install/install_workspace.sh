@@ -97,13 +97,13 @@ list_workers() {
 mapfile -t PROFILE_NAMES < <(list_profiles)
 if [[ -z "$PROFILE_ARG" ]]; then
   if [[ -t 0 ]]; then
-    echo "프로필: default ${PROFILE_NAMES[*]}"
-    echo "  default = 데이터 폴더 설정은 그대로, 없는 것만 기본값"
+    echo "profiles: default ${PROFILE_NAMES[*]}"
+    echo "  default = keep data folder settings, fill only missing ones with defaults"
     while :; do
-      read -r -p "선택 (Enter = default): " PROFILE_ARG
+      read -r -p "choose (Enter = default): " PROFILE_ARG
       PROFILE_ARG="${PROFILE_ARG:-default}"
       resolve_profile "$PROFILE_ARG" >/dev/null && break
-      echo "없는 프로필: $PROFILE_ARG" >&2
+      echo "no such profile: $PROFILE_ARG" >&2
     done
   else
     PROFILE_ARG=default   # 터미널이 아니면(스크립트·파이프) 묻지 않음
@@ -206,7 +206,7 @@ if [[ -n "$PROFILE" ]]; then
     echo "  $f"
   done < <(profile_files "$PROFILE")
   (( copied > 0 )) || echo "warning: no profile files in $PROFILE" >&2
-  (( ${#kept[@]} == 0 )) || echo "  보드 값 유지(프로필과 다름): ${kept[*]}  (프로필로 되돌리려면 --reset-config)"
+  (( ${#kept[@]} == 0 )) || echo "  kept board values (differ from profile): ${kept[*]}  (use --reset-config to go back to the profile)"
   [[ ! -d "$backup" ]] || { chown -R "$owner:$OWNER_GRP" "$backup"; echo "  previous files: $backup"; }
   # 어느 프로필을 언제 넣었는지 기록(화면 설정 > 워크스페이스, REST GET /system/workspace)
   python3 - "$DATA/config/profile.json" "$PROFILE_ARG" "$PROFILE" "$SRC" "$RESET_CONFIG"       "$(git -c safe.directory="$SRC" -C "$SRC" rev-parse --short HEAD 2>/dev/null || true)"       "${changed[*]}" "${kept[*]}" <<'PY'
@@ -224,7 +224,7 @@ json.dump({
 }, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 PY
   chown "$owner:$OWNER_GRP" "$DATA/config/profile.json"
-  echo "  기록: $DATA/config/profile.json"
+  echo "  record: $DATA/config/profile.json"
 fi
 
 # ---- 워커의 시스템 설치: workers/<폴더>/workspace/install.sh ------------------------------------
@@ -278,7 +278,7 @@ echo "service: /etc/systemd/system/$UNIT -> $SRC/workspace-start.sh (no automati
 echo "data:    ${SRC}_data (created by workspace-start.sh)"
 echo "start:   $SRC/workspace-start.sh    stop: $SRC/workspace-stop.sh"
 if systemctl is-active --quiet "$UNIT"; then
-  echo "running: 설치 결과(워커, 설정)는 다시 시작해야 반영됩니다: $SRC/workspace-start.sh"
+  echo "running: restart to apply the install (workers, settings): $SRC/workspace-start.sh"
 fi
 # 화면 코드(ui/web). 없으면 REST의 화면 제공만 안 된다(API는 됨)
 if [[ -f "$SRC/ui/web/shell.html" ]]; then

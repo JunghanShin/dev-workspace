@@ -29,4 +29,9 @@ struct BuildState {
 };
 constexpr size_t kBuildLogLines = 300;
 
+// 화면에 갈 글(아키텍처 기준 I6): {id, args, message(영어)}. screen_text 는 빌드 스크립트 줄(JSON 이면 그것, 아니면 글 그대로)
+Json screen_msg(const std::string& id, const std::string& english, const std::vector<std::string>& args = {});
+Json screen_text(const std::string& s);
+std::string english_of(const Json& m);
+
 }  // namespace gw

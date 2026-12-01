@@ -75,6 +75,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
   log "must run as root"; exit 1
 fi
 # --service는 systemd가 이 서비스를 띄우는 중이므로 서비스는 건드리지 않고, 서비스 없이 떠 있는 것만 멈춘다
+MODE="$1"
 if [[ "$1" == --service ]]; then stop_previous keep_service; else stop_previous; fi
 
 # 프로그램은 워크스페이스 소유자 계정으로 실행한다(root로 돌리지 않음)
@@ -237,10 +238,42 @@ if [[ ! -x "$MGR_BIN" ]]; then
   shutdown
   exit 1
 fi
+# 격리·상한(아키텍처 기준 C7·C8): 서비스(systemd Delegate=yes)로 돌면 맡겨진 cgroup 을 나눈다.
+#   <칸>/shell      시작 셸·게이트웨이·nginx·수집기(root)
+#   <칸>/m          워크스페이스 계정 몫 → m/manager(Manager), m/workers(워커 전체: 보드 RAM 85 %) → m/workers/<워커>(Manager 가 만듦)
+# Manager·워커의 공통 조상(m)이 계정 것이라 계정 권한으로 워커를 제 칸에 넣는다. cgroup v2 가 없거나 서비스가 아니면 상한 없이
+# (WORKSPACE_CGROUP_BASE: 시험에서 칸을 정해 줄 때)
+CG_M=""
+setup_cgroups() {
+  local base="${WORKSPACE_CGROUP_BASE:-}"
+  if [[ -z "$base" ]]; then
+    [[ "$MODE" == --service && -f /sys/fs/cgroup/cgroup.controllers ]] || { log "cgroup: not a service or no cgroup v2; workers run without memory/cpu/pids limits"; return; }
+    base="/sys/fs/cgroup$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)"
+  fi
+  [[ -d "$base" && -w "$base" ]] || { log "cgroup: $base not writable (Delegate=yes?); workers run without limits"; return; }
+  mkdir -p "$base/shell" "$base/m/manager" "$base/m/workers" || { log "cgroup: cannot create groups under $base"; return; }
+  local p
+  for p in $(cat "$base/cgroup.procs" 2>/dev/null); do echo "$p" > "$base/shell/cgroup.procs" 2>/dev/null; done  # 부모 칸에는 프로세스를 두지 않는다
+  for d in "$base" "$base/m" "$base/m/workers"; do
+    for c in memory cpu pids; do echo "+$c" 2>/dev/null > "$d/cgroup.subtree_control" || log "cgroup: controller $c not available in $d"; done
+  done
+  local total
+  total="$(awk '/^MemTotal:/ {print $2 * 1024}' /proc/meminfo)"
+  [[ -n "$total" && -f "$base/m/workers/memory.max" ]] && echo $(( total * 85 / 100 )) > "$base/m/workers/memory.max"  # 워커 전체가 보드를 다 쓰지 못하게
+  chown -R "$OWNER_UID:$OWNER_GID" "$base/m"
+  CG_M="$base/m"
+  log "cgroup: workers under $CG_M/workers (memory.max $(cat "$CG_M/workers/memory.max" 2>/dev/null || echo ?))"
+}
+setup_cgroups
+
 log "manager: $MGR_BIN"
-env ${EXTRA_LD:+LD_LIBRARY_PATH="$EXTRA_LD"} HOME="$OWNER_HOME" USER="$OWNER" LOGNAME="$OWNER" \
-  setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups \
-  "$MGR_BIN" --data "$DATA" &
+(
+  [[ -n "$CG_M" ]] && echo "$BASHPID" > "$CG_M/manager/cgroup.procs"  # exec 전에 Manager 칸으로
+  exec env ${EXTRA_LD:+LD_LIBRARY_PATH="$EXTRA_LD"} HOME="$OWNER_HOME" USER="$OWNER" LOGNAME="$OWNER" \
+    ${CG_M:+WORKSPACE_CGROUP="$CG_M/workers"} \
+    setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups \
+    "$MGR_BIN" --data "$DATA"
+) &
 MGR=$!
 for (( i = 0; i < 100; i++ )); do
   [[ -S "$DATA/run/manager.sock" ]] && break

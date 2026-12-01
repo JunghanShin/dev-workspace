@@ -17,7 +17,8 @@ Python 부분 컴파일(Nuitka)과 심볼 제거는 aarch64에서 해야 한다:
     python3 dev/build_product.py <프로필> --check [--json] [--local]     # 빌드 전 점검만
     python3 dev/build_product.py --profiles                              # product.json이 있는 프로필 목록(JSON)
 
-진행 상황은 표준 출력 줄 "##PROGRESS <0~100> <글>", 끝나면 "##RESULT <JSON>", 실패하면 "##ERROR <글>"(화면이 읽음).
+진행 상황은 표준 출력 줄 "##PROGRESS <0~100> <글 JSON>", 끝나면 "##RESULT <JSON>", 실패하면 "##ERROR <글 JSON>"(화면이 읽음).
+글 JSON = {"id": 언어팩 아이디(ui/web/lang), "args": [...], "message": 영어} — 화면은 아이디로 찾고 명령줄·로그는 영어(기준 I6).
 """
 import argparse
 import glob
@@ -67,12 +68,34 @@ DEPS = "$HOME/.cache/workspace-product/nuitka-deps"  # 컴파일 도구(Nuitka) 
 MIN_FREE_GB = 1.5
 
 
+def msg(id_, english, *args):
+    """화면에 갈 글 하나(아키텍처 기준 I6): 언어팩 아이디(ui/web/lang) + 채울 값 + 영어 설명(로그·명령줄용)"""
+    text = english
+    for i, a in enumerate(args):
+        text = text.replace("{%d}" % i, str(a))
+    return {"id": id_, "args": [str(a) for a in args], "message": text}
+
+
+def txt(m):
+    return m["message"] if isinstance(m, dict) else str(m)
+
+
 class BuildError(Exception):
-    pass
+    """실패 하나: 화면에는 아이디(msg), 명령줄·로그에는 영어"""
+
+    def __init__(self, id_, english, *args):
+        self.msg = msg(id_, english, *args)
+        super().__init__(self.msg["message"])
 
 
-def progress(pct, msg):
-    print("##PROGRESS %d %s" % (pct, msg), flush=True)
+def progress(pct, id_, english, *args):
+    print("##PROGRESS %d %s" % (pct, json.dumps(msg(id_, english, *args), ensure_ascii=False)), flush=True)
+
+
+def progress_echo(pct, id_, english, *args):
+    """원격 셸 스크립트 안에서 낼 진행 줄(작은따옴표 안에 JSON)"""
+    line = "##PROGRESS %d %s" % (pct, json.dumps(msg(id_, english, *args), ensure_ascii=True))
+    return "echo '%s'\n" % line.replace("'", "")
 
 
 def run(cmd, **kw):
@@ -119,7 +142,7 @@ def login_of(product):
 def load_product(profile):
     pj = os.path.join(ROOT, "install", "profiles", profile, "product.json")
     if not os.path.exists(pj):
-        raise BuildError("no product.json for profile %s (install/profiles/%s/product.json)" % (profile, profile))
+        raise BuildError("srv.build.no_product", "no product.json for profile {0} (install/profiles/{0}/product.json)", profile)
     product = json.load(open(pj, encoding="utf-8"))
     product["_profile"] = profile
     return product
@@ -135,7 +158,7 @@ class Runner:
         else:
             host = benv.get("WORKSPACE_BOARD")
             if not host:
-                raise BuildError("set WORKSPACE_BOARD (dev/board.env) to an aarch64 board for compiling (Nuitka)")
+                raise BuildError("srv.build.no_board", "set WORKSPACE_BOARD (dev/board.env) to an aarch64 board for compiling (Nuitka)")
             self.ssh = ["ssh", "-p", benv.get("WORKSPACE_BOARD_PORT", "22"), "-o", "BatchMode=yes",
                         "-o", "ConnectTimeout=10", host]
             self.where = host
@@ -159,26 +182,30 @@ def check(product, local, allow_dirty=False, out=None):
 
     porcelain = subprocess.run(["git", "-C", ROOT, "status", "--porcelain"], check=True, capture_output=True, text=True).stdout
     dirty = [l[3:] for l in porcelain.splitlines() if l.strip()]  # "XY 경로"(앞 공백을 지우면 안 됨)
-    add("git", "깃 정리됨(커밋한 그대로 빌드)", not dirty or allow_dirty,
-        "" if not dirty else "안 올린 파일 %d개: %s%s%s" % (len(dirty), ", ".join(dirty[:4]), " …" if len(dirty) > 4 else "",
-                                                       " (--allow-dirty)" if allow_dirty else ". 커밋한 뒤 빌드"))
+    add("git", msg("srv.build.chk.git", "git clean (build what is committed)"), not dirty or allow_dirty,
+        "" if not dirty else msg("srv.build.chk.git_dirty" if not allow_dirty else "srv.build.chk.git_dirty_allowed",
+                                 "{0} uncommitted files: {1}" + (" (--allow-dirty)" if allow_dirty else ". commit, then build"),
+                                 len(dirty), ", ".join(dirty[:4]) + (" …" if len(dirty) > 4 else "")))
     # 플랫폼 확정본도 확정 뒤 소스가 바뀌었으면 막는다(기준 A10 — 전에는 있는지만 봤다)
     for d, names in sorted(PLATFORM_BINS.items()):
         build = os.path.join(ROOT, d, "BUILD")
         folder = d[:-len("/bin")]
         if not os.path.exists(build):
-            add("platform:" + folder, "%s 확정본" % folder, False, "확정 실행 파일 없음: dev/release-worker.sh %s" % folder.split("/")[-1])
+            add("platform:" + folder, msg("srv.build.chk.release", "{0} release", folder), False,
+                msg("srv.build.chk.no_release", "no released executable: dev/release-worker.sh {0}", folder.split("/")[-1]))
             continue
         src = next((l.split(":", 1)[1].strip() for l in open(build, encoding="utf-8") if l.startswith("source_commit:")), "")
         stale = source_changed(ROOT, src, folder)
-        add("platform:" + folder, "%s 확정본" % folder, not stale or allow_dirty,
-            ("확정(%s) 뒤 소스가 바뀜: dev/release-worker.sh %s" % (src, folder.split("/")[-1])) if stale else "소스 %s" % src)
+        add("platform:" + folder, msg("srv.build.chk.release", "{0} release", folder), not stale or allow_dirty,
+            msg("srv.build.chk.stale", "sources changed after release {0}: dev/release-worker.sh {1}", src, folder.split("/")[-1]) if stale
+            else msg("srv.build.chk.source", "source {0}", src))
     for w, opt in sorted(product.get("workers", {}).items()):
         wdir = os.path.join(ROOT, "workers", w)
         build = os.path.join(wdir, "workspace", "bin", "BUILD")
         preset_name = opt.get("preset", "default")
         if not os.path.exists(build):
-            add("worker:" + w, "%s 확정본" % w, False, "확정 실행 파일 없음: dev/release-worker.sh %s" % w)
+            add("worker:" + w, msg("srv.build.chk.release", "{0} release", w), False,
+                msg("srv.build.chk.no_release", "no released executable: dev/release-worker.sh {0}", w))
             continue
         src = next((l.split(":", 1)[1].strip() for l in open(build, encoding="utf-8") if l.startswith("source_commit:")), "")
         changed = subprocess.run(["git", "-C", ROOT, "diff", "--quiet", src, "HEAD", "--", "workers/%s" % w,
@@ -187,28 +214,32 @@ def check(product, local, allow_dirty=False, out=None):
         preset = os.path.join(wdir, "workspace", "presets", preset_name + ".json")
         problem = ""
         if changed and not allow_dirty:
-            problem = "확정(%s) 뒤 소스가 바뀜: dev/release-worker.sh %s" % (src, w)
+            problem = msg("srv.build.chk.stale", "sources changed after release {0}: dev/release-worker.sh {1}", src, w)
         elif not os.path.exists(preset):
-            problem = "프리셋 %s 없음" % preset_name
+            problem = msg("srv.build.chk.no_preset", "no preset {0}", preset_name)
         elif "sim" in json.load(open(preset, encoding="utf-8")).get("config", {}):
-            problem = "프리셋 %s는 가짜 장치(sim) 프리셋" % preset_name
-        add("worker:" + w, "%s 확정본" % w, not problem, problem or "소스 %s · 프리셋 %s" % (src, preset_name))
+            problem = msg("srv.build.chk.sim_preset", "preset {0} is a fake-device (sim) preset", preset_name)
+        add("worker:" + w, msg("srv.build.chk.release", "{0} release", w), not problem,
+            problem or msg("srv.build.chk.source_preset", "source {0} · preset {1}", src, preset_name))
         info[w] = {"preset": preset_name, "autostart": bool(opt.get("autostart", True)), "source_commit": src}
     if local:
         have = os.path.exists(os.path.expandvars(DEPS + "/bin/nuitka"))
         tools = [t for t in ("gcc", "strip") if not shutil.which(t)]  # patchelf는 Nuitka와 함께 DEPS에 받는다
         pip = subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode == 0
         ok = not tools and (have or pip)
-        add("tools", "컴파일 도구(Nuitka·gcc·strip)", ok,
-            ("없음: " + ", ".join(tools)) if tools else ("준비됨" if have else
-                                                        ("첫 빌드 때 받음(인터넷 필요, 1~2분)" if pip else "pip 없음: sudo apt install python3-pip")))
+        add("tools", msg("srv.build.chk.tools", "compile tools (Nuitka, gcc, strip)"), ok,
+            msg("srv.build.chk.tools_missing", "missing: {0}", ", ".join(tools)) if tools else
+            (msg("srv.build.chk.ready", "ready") if have else
+             (msg("srv.build.chk.tools_first", "fetched on the first build (internet, 1-2 min)") if pip else
+              msg("srv.build.chk.no_pip", "no pip: sudo apt install python3-pip"))))
     else:
         b = board_env().get("WORKSPACE_BOARD")
-        add("tools", "컴파일할 보드(WORKSPACE_BOARD)", bool(b), b or "dev/board.env에 WORKSPACE_BOARD")
+        add("tools", msg("srv.build.chk.board", "board to compile on (WORKSPACE_BOARD)"), bool(b),
+            b or msg("srv.build.chk.board_hint", "WORKSPACE_BOARD in dev/board.env"))
     out = out or os.path.join(ROOT, "dist")
     os.makedirs(out, exist_ok=True)
     free = shutil.disk_usage(out).free / 1e9
-    add("disk", "빈 공간", free >= MIN_FREE_GB, "%.1f GB (%s)" % (free, out))
+    add("disk", msg("srv.build.chk.disk", "free space"), free >= MIN_FREE_GB, "%.1f GB (%s)" % (free, out))
     return items, info
 
 
@@ -230,7 +261,7 @@ def stage_tree(product, info, stage, version):
     for d, names in PLATFORM_BINS.items():
         for n in names:
             if not os.path.exists(os.path.join(ROOT, d, n)):
-                raise BuildError("%s/%s 없음: dev/release-worker.sh %s 로 확정하세요" % (d, n, d.split("/")[-2]))
+                raise BuildError("srv.build.no_release", "{0}/{1} is missing: release it with dev/release-worker.sh {2}", d, n, d.split("/")[-2])
             cp(os.path.join(d, n))
     cp("gateway/nginx")
     for f in ("workspace-network-apply", "workspace-tegrastats-collect", "workspace-power-mode"):
@@ -338,18 +369,17 @@ def compile_apps(stage, version, runner):
 R=%(remote)s; DEPS=%(deps)s
 mkdir -p "$DEPS"
 if [ ! -x "$DEPS/bin/nuitka" ]; then
-  echo "##PROGRESS 16 컴파일 도구 받는 중(처음 한 번)"
-  python3 -m pip install -q --target "$DEPS" nuitka patchelf ordered-set
+  %(fetch)s  python3 -m pip install -q --target "$DEPS" nuitka patchelf ordered-set
 fi
 export PYTHONPATH="$DEPS" PATH="$DEPS/bin:$PATH"
 cd "$R/src"
-''' % {"remote": remote, "deps": DEPS}
+''' % {"remote": remote, "deps": DEPS, "fetch": progress_echo(16, "srv.build.p.fetch_tools", "fetching compile tools (first time)")}
         n = len(APPS)
         for k, (name, a) in enumerate(APPS.items()):
             pp = "$R/src/%s" % a["src"] + (":$R/src/%s" % a["extra_path"] if a.get("extra_path") else "")
             inc = " ".join(["--include-package=%s" % a["pkg"]] if a["pkg"] else []) + "".join(
                 " --include-module=%s" % m for m in a.get("include", []))
-            script += 'echo "##PROGRESS %d 앱 컴파일 %d/%d · %s"\n' % (18 + k * 66 // n, k + 1, n, name)
+            script += progress_echo(18 + k * 66 // n, "srv.build.p.compile_app", "compiling app {0}/{1} · {2}", k + 1, n, name)
             script += ('PYTHONPATH="%s:$DEPS" python3 -m nuitka --standalone --assume-yes-for-downloads --quiet --remove-output '
                        '--output-dir=$R/out --output-filename=%s %s main_%s.py\n'
                        'rm -rf $R/app/%s && mkdir -p $R/app && mv $R/out/main_%s.dist $R/app/%s\n') % (pp, name, inc, name, name, name, name)
@@ -361,7 +391,7 @@ cd "$R/src"
                 if f != "BUILD":
                     os.makedirs(os.path.join(bins, "workers", w, "workspace", "bin"), exist_ok=True)
                     shutil.copy2(os.path.join(b, f), os.path.join(bins, "workers", w, "workspace", "bin", f))
-        script += 'echo "##PROGRESS 85 심볼 제거"\n'
+        script += progress_echo(85, "srv.build.p.strip", "removing symbols")
         for d, names in PLATFORM_BINS.items():
             for n in names:
                 if n != "BUILD":
@@ -374,14 +404,14 @@ cd "$R/src"
         with tarfile.open(tar, "w:gz") as t:
             t.add(os.path.join(work, "src"), arcname="src")
             t.add(bins, arcname="bins")
-        progress(15, "컴파일 준비(%s)" % runner.where)
+        progress(15, "srv.build.p.compile_prep", "preparing compile ({0})", runner.where)
         runner.sh("rm -rf %s && mkdir -p %s" % (remote, remote))
         with open(tar, "rb") as f:
             runner.sh("tar xzf - --warning=no-timestamp -C %s" % remote, stdin=f)
         t0 = time.time()
         runner.sh("bash -s", input=script.encode())
         print("compiled on %s in %.0f s" % (runner.where, time.time() - t0), flush=True)
-        progress(90, "결과 가져오기")
+        progress(90, "srv.build.p.fetch_result", "fetching results")
         for name in ("app.tgz", "bins.tgz"):
             with open(os.path.join(work, name), "wb") as f:
                 runner.sh("cat %s/%s" % (remote, name), stdout=f)
@@ -446,17 +476,17 @@ def build(a):
     if a.login:  # 로그인 넣기(on/off): 고른 값이 product.json보다 우선
         product["login"] = a.login == "on"
     if not re.match(r"^[A-Za-z0-9_]{1,32}$", product.get("power_mode") or "keep"):
-        raise BuildError("bad power_mode: %r" % product.get("power_mode"))
+        raise BuildError("srv.build.bad_power_mode", "bad power_mode: {0}", repr(product.get("power_mode")))
     benv = board_env()
     local = is_local(a.local, benv)
     if login_of(product) == "off":  # 뺀 것은 묶음 결과와 로그에 남긴다(조용히 열린 제품이 나가지 않게)
         print("warning: login is off for this product — the screen, REST and video are open to anyone on the network"
               " unless WORKSPACE_REST_TOKEN is set", flush=True)
-    progress(1, "점검")
+    progress(1, "srv.build.p.check", "checks")
     items, info = check(product, local, a.allow_dirty, a.out)
     bad = [i for i in items if not i["ok"]]
     if bad:
-        raise BuildError("; ".join("%s: %s" % (i["label"], i["detail"]) for i in bad))
+        raise BuildError("srv.build.checks_failed", "checks failed: {0}", "; ".join("%s: %s" % (txt(i["label"]), txt(i["detail"])) for i in bad))
     runner = Runner(local, benv) if not a.skip_compile else None
     commit = git("rev-parse", "--short", "HEAD")
     version = time.strftime("%Y%m%d-%H%M") + "-" + commit
@@ -466,11 +496,11 @@ def build(a):
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(stage)
     try:
-        progress(8, "묶음 준비")
+        progress(8, "srv.build.p.stage", "staging the bundle")
         stage_tree(product, info, stage, version)
         if runner:
             compile_apps(stage, version, runner)
-        progress(93, "목록·검사 합계")
+        progress(93, "srv.build.p.sums", "manifest and checksums")
         manifest = {"name": product["name"], "version": version, "commit": commit, "profile": a.profile,
                     "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "ui": bool(product.get("ui")),
                     "config_write": bool(product.get("config_write")), "power_mode": product.get("power_mode") or "keep",
@@ -482,7 +512,7 @@ def build(a):
         write_public_key(stage, key)
         sums(stage)
         sign(stage, key)  # 장비는 미리 둔 공개 키로 이 서명을 확인한 뒤에만 설치한다(기준 S16)
-        progress(96, "압축")
+        progress(96, "srv.build.p.pack", "compressing")
         with tarfile.open(out + ".part", "w:gz") as t:
             t.add(stage, arcname=name)
         os.replace(out + ".part", out)
@@ -498,7 +528,7 @@ def build(a):
     result = {"file": os.path.basename(out), "path": out, "mb": round(os.path.getsize(out) / 1e6, 1), "sha256": sha,
               "version": version, "profile": a.profile, "stripped": not a.skip_compile,
               "power_mode": product.get("power_mode") or "keep", "login": login_of(product)}
-    progress(100, "완료")
+    progress(100, "srv.build.p.done", "done")
     print("##RESULT " + json.dumps(result, ensure_ascii=False), flush=True)
     print("product bundle: %s (%.1f MB)" % (out, os.path.getsize(out) / 1e6))
     print("install on the device: tar xzf %s.tar.gz && sudo bash %s/install.sh --owner <user>" % (name, name))
@@ -564,12 +594,13 @@ def main():
                 print(json.dumps({"ok": ok, "profile": a.profile, "items": items}, ensure_ascii=False))
             else:
                 for i in items:
-                    print("%-4s %-34s %s" % ("OK" if i["ok"] else "FAIL", i["label"], i["detail"]))
+                    print("%-4s %-34s %s" % ("OK" if i["ok"] else "FAIL", txt(i["label"]), txt(i["detail"])))
             return 0 if ok else 1
         build(a)
         return 0
     except (BuildError, subprocess.CalledProcessError, OSError) as e:
-        print("##ERROR %s" % e, flush=True)
+        m = e.msg if isinstance(e, BuildError) else msg("srv.build.failed", "{0}", str(e))
+        print("##ERROR %s" % json.dumps(m, ensure_ascii=False), flush=True)
         print("build-product: %s" % e, file=sys.stderr)
         return 1
 

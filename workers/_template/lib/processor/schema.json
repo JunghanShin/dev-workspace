@@ -3,17 +3,17 @@
   "section": "processor",
   "groups": [
     {
-      "title": "워커 안 처리(processor)",
-      "hint": "source의 포트로 받은 표본을 최근 N개 창으로 처리",
+      "title": "cfg.processor.g0.title",
+      "hint": "cfg.processor.g0.hint",
       "fields": [
         {
           "key": "window",
-          "label": "창 크기",
+          "label": "cfg.processor.window.label",
           "type": "int",
           "min": 2,
           "max": 10000,
           "default": 50,
-          "hint": "바로 적용"
+          "hint": "cfg.processor.window.hint"
         }
       ]
     }

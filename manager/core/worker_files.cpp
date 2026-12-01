@@ -88,7 +88,8 @@ Json WorkerFiles::presets() const {
             auto p = read_preset(name);
             item["label"] = p ? p->label : Json(name);
         } catch (const WorkerFileError&) {
-            item["label"] = name + " (읽지 못함)";
+            item["label"] = name;
+            item["unreadable"] = true;  // 화면이 언어팩 글로 표시(I6)
         }
         out.push_back(item);
     }
@@ -119,6 +120,21 @@ FileOp WorkerFiles::rename_preset(const Json& name, const Json& new_name) const 
     op.path = preset_path(name);
     op.to = preset_path(new_name);
     return op;
+}
+
+Json WorkerFiles::texts() const {
+    Json out = Json::object();
+    bool missing = false;
+    const std::string ldir = dir_ + "/lang";
+    for (const auto& name : fs_.list(ldir, &missing)) {
+        if (name.size() < 6 || name.compare(name.size() - 5, 5, ".json") != 0) continue;
+        try {
+            if (auto j = read_json(ldir + "/" + name); j && j->is_object()) out[name.substr(0, name.size() - 5)] = *j;
+        } catch (const WorkerFileError&) {
+            // 깨진 팩: 그 언어만 빠지고 화면은 아이디를 그대로 보인다
+        }
+    }
+    return out;
 }
 
 }  // namespace pm

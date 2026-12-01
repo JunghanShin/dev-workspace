@@ -1845,7 +1845,7 @@ class ProductBuild(unittest.TestCase):
 
         # 취소
         st, obj, _ = srv.json("POST", "/system/product-build", {"profile": "slow"})
-        self.assertEqual((st, obj["state"], obj["profile"], obj["step"]), (202, "running", "slow", "시작"))
+        self.assertEqual((st, obj["state"], obj["profile"], obj["step"]["id"]), (202, "running", "slow", "srv.build.p.start"))
         st, obj, _ = srv.json("POST", "/system/product-build/", {"profile": "p1"})
         self.assertEqual((st, obj["error"]["code"]), (409, "conflict"))
         self.assertTrue(wait_for(lambda: srv.json("GET", "/system/product-build")[1]["pct"] == 10, 10))
@@ -1853,7 +1853,7 @@ class ProductBuild(unittest.TestCase):
         self.assertEqual((st, obj), (200, {"cancelled": True}))
         self.assertTrue(wait_for(lambda: srv.json("GET", "/system/product-build")[1].get("finished"), 10))
         obj = srv.json("GET", "/system/product-build")[1]
-        self.assertEqual((obj["state"], obj["error"]), ("cancelled", "취소됨"))
+        self.assertEqual((obj["state"], obj["error"]["id"]), ("cancelled", "srv.build.cancelled"))
         self.assertEqual(srv.json("DELETE", "/system/product-build")[1], {"cancelled": False})
 
         # 실패
@@ -2522,7 +2522,7 @@ class Settings(unittest.TestCase):
         st, obj, _ = srv.json("GET", "/workspace/settings")
         self.assertEqual(st, 200)
         self.assertEqual(list(obj), ["groups", "pending", "file", "product"])
-        self.assertEqual([g["title"] for g in obj["groups"]], ["화면", "명령", "로그", "보안"])
+        self.assertEqual([g["title"] for g in obj["groups"]], ["set.group0.title", "set.group1.title", "set.group2.title", "set.group3.title"])  # 글은 셸 팩(I6)
         self.assertEqual((obj["pending"], obj["file"], obj["product"]), ([], self.env_path, False))
         # 칸마다 정의 그대로 + value·effective·pending
         for g, dg in zip(obj["groups"], self.defn["groups"]):

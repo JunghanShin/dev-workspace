@@ -3,22 +3,22 @@
   "section": "peer",
   "groups": [
     {
-      "title": "워커 간 받기(peer)",
-      "hint": "다른 워커의 데이터 버스·스트림을 받고 명령을 보냄. 비우면 꺼짐",
+      "title": "cfg.peer.g0.title",
+      "hint": "cfg.peer.g0.hint",
       "fields": [
         {
           "key": "peer",
-          "label": "상대 워커",
+          "label": "cfg.peer.peer.label",
           "type": "string",
           "format": "worker_id",
-          "empty_label": "없음(꺼짐)"
+          "empty_label": "cfg.peer.peer.empty_label"
         },
         {
           "key": "bus_socket",
-          "label": "상대 데이터 버스 소켓",
+          "label": "cfg.peer.bus_socket.label",
           "type": "string",
           "advanced": true,
-          "empty_label": "상대 id의 기본 위치"
+          "empty_label": "cfg.peer.bus_socket.empty_label"
         }
       ]
     }

@@ -14,22 +14,22 @@
     "config_schema": {
       "groups": [
         {
-          "title": "데이터 만들기(source)",
-          "hint": "예제: 주기마다 숫자 배열을 만들어 데이터 버스·스트림으로 내보냄",
+          "title": "cfg.source.g0.title",
+          "hint": "cfg.source.g0.hint",
           "fields": [
             {
               "key": "rate_hz",
-              "label": "생성 주기",
+              "label": "cfg.source.rate_hz.label",
               "type": "number",
               "unit": "Hz",
               "min": 0.1,
               "max": 1000,
               "default": 10,
-              "hint": "바로 적용(다시 시작 없음)"
+              "hint": "cfg.source.rate_hz.hint"
             },
             {
               "key": "size",
-              "label": "표본 값 개수",
+              "label": "cfg.source.size.label",
               "type": "int",
               "min": 1,
               "max": 4096,
@@ -37,86 +37,86 @@
             },
             {
               "key": "amplitude",
-              "label": "진폭",
+              "label": "cfg.source.amplitude.label",
               "type": "number",
               "min": 0,
               "max": 1000000,
               "default": 1,
-              "hint": "바로 적용"
+              "hint": "cfg.source.amplitude.hint"
             },
             {
               "key": "bus_slots",
-              "label": "데이터 버스 슬롯",
+              "label": "cfg.source.bus_slots.label",
               "type": "int",
               "min": 2,
               "max": 64,
               "default": 8,
               "advanced": true,
-              "hint": "받는 쪽이 느릴 때 쌓일 수 있는 수"
+              "hint": "cfg.source.bus_slots.hint"
             },
             {
               "key": "bus_socket",
-              "label": "데이터 버스 소켓",
+              "label": "cfg.source.bus_socket.label",
               "type": "string",
               "advanced": true,
-              "empty_label": "기본 위치(<데이터>/run/frames/<id>.sock)"
+              "empty_label": "cfg.source.bus_socket.empty_label"
             },
             {
               "key": "helper_cmd",
-              "label": "자식 프로세스",
+              "label": "cfg.source.helper_cmd.label",
               "type": "string",
               "advanced": true,
-              "empty_label": "없음",
-              "hint": "외부 프로그램을 띄우고 감시하는 예(예: sleep 3600). 죽으면 2초 뒤 다시"
+              "empty_label": "cfg.source.helper_cmd.empty_label",
+              "hint": "cfg.source.helper_cmd.hint"
             }
           ],
           "section": "source"
         },
         {
-          "title": "워커 안 처리(processor)",
-          "hint": "source의 포트로 받은 표본을 최근 N개 창으로 처리",
+          "title": "cfg.processor.g0.title",
+          "hint": "cfg.processor.g0.hint",
           "fields": [
             {
               "key": "window",
-              "label": "창 크기",
+              "label": "cfg.processor.window.label",
               "type": "int",
               "min": 2,
               "max": 10000,
               "default": 50,
-              "hint": "바로 적용"
+              "hint": "cfg.processor.window.hint"
             }
           ],
           "section": "processor"
         },
         {
-          "title": "워커 간 받기(peer)",
-          "hint": "다른 워커의 데이터 버스·스트림을 받고 명령을 보냄. 비우면 꺼짐",
+          "title": "cfg.peer.g0.title",
+          "hint": "cfg.peer.g0.hint",
           "fields": [
             {
               "key": "peer",
-              "label": "상대 워커",
+              "label": "cfg.peer.peer.label",
               "type": "string",
               "format": "worker_id",
-              "empty_label": "없음(꺼짐)"
+              "empty_label": "cfg.peer.peer.empty_label"
             },
             {
               "key": "bus_socket",
-              "label": "상대 데이터 버스 소켓",
+              "label": "cfg.peer.bus_socket.label",
               "type": "string",
               "advanced": true,
-              "empty_label": "상대 id의 기본 위치"
+              "empty_label": "cfg.peer.bus_socket.empty_label"
             }
           ],
           "section": "peer"
         },
         {
-          "title": "워커 공통",
+          "title": "cfg.common.g0.title",
           "advanced": true,
-          "hint": "워커 호스트(libworker) 설정",
+          "hint": "cfg.common.g0.hint",
           "fields": [
             {
               "key": "watchdog_sec",
-              "label": "자체 워치독",
+              "label": "cfg.common.watchdog_sec.label",
               "type": "number",
               "unit": "s",
               "min": 1,
@@ -125,7 +125,7 @@
             },
             {
               "key": "stop_timeout_sec",
-              "label": "종료 대기",
+              "label": "cfg.common.stop_timeout_sec.label",
               "type": "number",
               "unit": "s",
               "min": 1,
@@ -134,7 +134,7 @@
             },
             {
               "key": "thread_stall_sec",
-              "label": "스레드 멈춤 판정",
+              "label": "cfg.common.thread_stall_sec.label",
               "type": "number",
               "unit": "s",
               "min": 0.5,

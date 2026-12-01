@@ -139,7 +139,9 @@ int main(int argc, char** argv) {
         if (std::strncmp(*e, "NOTIFY_SOCKET=", 14) != 0) env.emplace_back(*e);  // systemd 알림 소켓은 워커에 안 넘긴다(아래)
 
     SteadyClock clock;
-    pm::PosixSpawner spawner;
+    // 맡겨진 워커 cgroup(시작 셸이 systemd Delegate 로 받은 칸을 나눠 준다, 기준 C7·C8). 없으면 상한 없이
+    const char* cg = std::getenv("WORKSPACE_CGROUP");
+    pm::PosixSpawner spawner(cg ? cg : "");
     pm::PosixFs fs;
     pm::StoreThread store(2.0, 64);
     store.start();

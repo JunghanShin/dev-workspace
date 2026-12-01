@@ -1,5 +1,7 @@
 #include "supervisor.hpp"
 
+#include "process_opts.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <csignal>
@@ -42,31 +44,6 @@ std::set<std::string> changed_paths(const Json& old, const Json& now) {
         }
     }
     return out;
-}
-
-// type "process": {"nice": -20..19, "cpu": [번호...], "rt_time_ms": 0..60000}. 잘못된 값은 무시.
-// rt_time_ms 기본 1000(실시간 스레드가 1 s 넘게 막히지 않고 돌면 그 워커만 끝난다 — 보드 전체를 잡지 않게), 0 = 끔
-constexpr long long kDefaultRtTimeMs = 1000;
-void process_options(const Json& t, std::optional<int>& nice, std::vector<int>& cpus, long long& rt_time_us, bool& rt_set) {
-    rt_time_us = kDefaultRtTimeMs * 1000;
-    rt_set = false;
-    const Json p = jget(t, "process");
-    if (!p.is_object()) return;
-    const Json rt = jget(p, "rt_time_ms");
-    if (rt.is_number_integer() && rt.get<long long>() >= 0 && rt.get<long long>() <= 60000) {
-        rt_time_us = rt.get<long long>() * 1000;
-        rt_set = true;
-    }
-    const Json n = jget(p, "nice"), c = jget(p, "cpu");
-    if (n.is_number_integer() && n.get<long long>() >= -20 && n.get<long long>() <= 19) nice = static_cast<int>(n.get<long long>());
-    if (c.is_array() && !c.empty()) {
-        std::vector<int> v;
-        for (const auto& x : c) {
-            if (!x.is_number_integer() || x.get<long long>() < 0) return;
-            v.push_back(static_cast<int>(x.get<long long>()));
-        }
-        cpus = v;
-    }
 }
 
 std::string join(const std::vector<std::string>& v, const std::string& sep) {
@@ -260,11 +237,11 @@ void Supervisor::load() {
                     // 예전 workers.json의 값을 워커 폴더로 옮긴다(한 번)
                     const Json as = old->contains("autostart") ? (*old)["autostart"]
                                                                : Json(jget(*old, "desired_state") == Json("running"));
-                    migrate.push_back(w->files->write_preset(kDefaultPreset, "기본", (*old)["config"]));
+                    migrate.push_back(w->files->write_preset(kDefaultPreset, "", (*old)["config"]));
                     migrate.push_back(w->files->write_config(kDefaultPreset, py_truthy(as)));
                     PM_INFO("%s: settings moved from workers.json to %s", w->id.c_str(), w->files->dir().c_str());
                     cfg = WorkerConfig{kDefaultPreset, py_truthy(as)};
-                    preset = Preset{"기본", (*old)["config"]};
+                    preset = Preset{"", (*old)["config"]};
                     moved = true;
                 } else if (!cfg) {
                     cfg = WorkerConfig{kDefaultPreset, py_truthy(jget(builtin, "autostart"))};
@@ -275,7 +252,7 @@ void Supervisor::load() {
                 // 프리셋 파일이 아직 없다: type 선언의 기본값으로 돈다. 저장하면 파일이 생긴다
                 const Json d = jget(t, "default").is_object() ? jget(t, "default") : builtin;
                 const Json c = jget(d, "config");
-                preset = Preset{"기본", c.is_object() ? c : Json::object()};
+                preset = Preset{"", c.is_object() ? c : Json::object()};
             }
             w->autostart = cfg->autostart;
             w->preset = cfg->active;
@@ -285,7 +262,7 @@ void Supervisor::load() {
             w->autostart = false;
             w->preset = nullptr;
             w->actual = "error";
-            w->last_error = std::string("설정 파일: ") + e.what();
+            w->last_error = std::string("config file: ") + e.what();
             w->file_error = true;
             PM_ERROR("%s: %s", w->id.c_str(), w->last_error.get<std::string>().c_str());
         }
@@ -298,7 +275,8 @@ void Supervisor::load() {
             const Json errs = config_errors(tname, w->config);
             if (!errs.empty()) {
                 std::vector<std::string> parts;
-                for (auto it = errs.begin(); it != errs.end(); ++it) parts.push_back(it.key() + ": " + it->get<std::string>());
+                for (auto it = errs.begin(); it != errs.end(); ++it)
+                    parts.push_back(it.key() + ": " + (it->is_object() ? jget(*it, "message").get<std::string>() : py_str(*it)));
                 std::sort(parts.begin(), parts.end());
                 PM_WARN("%s: config does not match schema: %s", w->id.c_str(), join(parts, "; ").c_str());
             }
@@ -475,6 +453,7 @@ Json Supervisor::get_schema(const Json& id) {
     out["schema"] = jget(t, "config_schema");
     const Json lk = jget(t, "live_keys");
     out["live_keys"] = lk.is_array() ? lk : Json::array();
+    out["texts"] = w.files ? w.files->texts() : Json::object();  // 스키마 글(아이디)의 워커 팩(I6)
     return out;
 }
 
@@ -547,11 +526,12 @@ void Supervisor::check_schema(const std::string& type, const Json& config) const
     const Json errs = config_errors(type, config);
     if (errs.empty()) return;
     std::vector<std::pair<std::string, std::string>> items;
-    for (auto it = errs.begin(); it != errs.end(); ++it) items.emplace_back(it.key(), it->get<std::string>());
+    for (auto it = errs.begin(); it != errs.end(); ++it)  // 칸마다 {id, args, message}(schema.cpp msg) — 응답 글은 영어 message
+        items.emplace_back(it.key(), it->is_object() ? jget(*it, "message").get<std::string>() : py_str(*it));
     std::sort(items.begin(), items.end());
     std::vector<std::string> parts;
     for (size_t i = 0; i < items.size() && i < 5; ++i) parts.push_back(items[i].first + ": " + items[i].second);
-    throw ApiError{"bad_request", "설정 값이 맞지 않습니다: " + join(parts, "; "), errs};
+    throw ApiError{"bad_request", "config values are invalid: " + join(parts, "; "), errs};
 }
 
 // 칸에 "unique": true가 붙은 값(장치 시리얼 등)을 다른 워커가 같은 경로(역시 unique)에 이미 쓰고 있으면 conflict.
@@ -628,7 +608,7 @@ OpPlan Supervisor::set_config(const Json& id, const Json& config, bool save, con
     OpPlan plan;
     if (save) {
         auto p = files_call([&] { return w.files->read_preset(w.preset); });
-        const Json label = p && py_truthy(p->label) ? p->label : Json("기본");
+        const Json label = p && py_truthy(p->label) ? p->label : Json("");  // 이름 없는 기본 프리셋: 화면이 언어팩 글로 보여 줌(저장 데이터에 사람 글 없음, I6)
         plan.pre.push_back(files_call([&] { return w.files->write_preset(w.preset, label, config); }));
         std::optional<WorkerConfig> cur;
         try {
@@ -1136,13 +1116,7 @@ void Supervisor::do_spawn(Worker& w, const Json& t) {
     if (cfg_.manager_api_workers.count(w.id) || cfg_.manager_clients.count(w.id))
         spec.env.push_back(mgr_sock + cfg_.paths.run_dir + "/manager-" + w.id + ".sock");
     spec.log_path = cfg_.paths.log_path(w.id);  // 파이프를 쓰지 않는다: 파이프가 차면 워커가 막힌다(9.4)
-    bool rt_set = false;
-    process_options(t, spec.nice, spec.cpus, spec.rt_time_us, rt_set);
-    Json proc = Json::object();
-    if (spec.nice) proc["nice"] = *spec.nice;
-    if (!spec.cpus.empty()) proc["cpu"] = spec.cpus;
-    if (rt_set) proc["rt_time_ms"] = spec.rt_time_us / 1000;
-    w.process = proc.empty() ? Json(nullptr) : proc;
+    w.process = spawn_options(t, w.id, spec);  // nice·CPU·실시간 예산·cgroup 상한(core/process_opts)
     std::string err;
     const int pid = spawner_.spawn(spec, err);
     if (pid <= 0) {

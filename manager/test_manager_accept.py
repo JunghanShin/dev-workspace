@@ -397,9 +397,16 @@ class Accept(unittest.TestCase):
         self.assertEqual(e.call("manager.sock", {"op": "get"})["error"]["code"], "not_found")
         # get_schema
         d = e.call("manager.sock", {"op": "get_schema", "id": "w"})["data"]
-        self.assertEqual(d, {"id": "w", "type": "w_t", "schema": SCHEMA, "live_keys": ["mod.level"]})
+        self.assertEqual(d, {"id": "w", "type": "w_t", "schema": SCHEMA, "live_keys": ["mod.level"], "texts": {}})
         d = e.call("manager.sock", {"op": "get_schema", "id": "plain"})["data"]
-        self.assertEqual(d, {"id": "plain", "type": "plain_t", "schema": None, "live_keys": []})
+        self.assertEqual(d, {"id": "plain", "type": "plain_t", "schema": None, "live_keys": [], "texts": {}})
+        # 스키마 글 팩(I6): 워커 폴더 lang/<언어>.json 을 언어별로 함께, 깨진 팩은 뺀다
+        os.makedirs(os.path.join(e.ws["w"], "lang"), exist_ok=True)
+        write_json(os.path.join(e.ws["w"], "lang", "ko.json"), {"cfg.mod.level.label": "수준"})
+        with open(os.path.join(e.ws["w"], "lang", "en.json"), "w") as f:
+            f.write("{broken")
+        d = e.call("manager.sock", {"op": "get_schema", "id": "w"})["data"]
+        self.assertEqual(d["texts"], {"ko": {"cfg.mod.level.label": "수준"}})
         # get_config
         d = e.call("manager.sock", {"op": "get_config", "id": "w"})["data"]
         self.assertEqual(set(d), {"id", "config", "saved", "temp", "preset", "presets", "autostart", "config_version", "files"})
@@ -549,11 +556,11 @@ class Accept(unittest.TestCase):
         r = e.rest({"op": "set_config", "id": "w", "config": {"mod": {"level": 99, "peer": "Bad Id"}, "watchdog_sec": 0}})
         self.assertEqual(r["error"]["code"], "bad_request")
         self.assertEqual(set(r["error"]["fields"]), {"mod.level", "mod.peer", "watchdog_sec"})
-        self.assertEqual(r["error"]["fields"]["mod.level"], "0 ~ 10 사이여야 합니다")
-        self.assertEqual(r["error"]["fields"]["watchdog_sec"], "1 이상이어야 합니다")
-        self.assertTrue(r["error"]["message"].startswith("설정 값이 맞지 않습니다: mod.level: 0 ~ 10 사이여야 합니다; "))
+        self.assertEqual(r["error"]["fields"]["mod.level"], {"id": "srv.schema.between", "args": ["0", "10"], "message": "must be between 0 and 10"})
+        self.assertEqual(r["error"]["fields"]["watchdog_sec"], {"id": "srv.schema.min", "args": ["1"], "message": "must be at least 1"})
+        self.assertTrue(r["error"]["message"].startswith("config values are invalid: mod.level: must be between 0 and 10; "))
         r = e.rest({"op": "set_config", "id": "w", "config": {"mod": "x"}})
-        self.assertEqual(r["error"]["fields"], {"mod": "객체여야 합니다"})
+        self.assertEqual(r["error"]["fields"], {"mod": {"id": "srv.schema.object", "args": [], "message": "must be an object"}})
         r = e.rest({"op": "set_config", "id": "w", "config": [1]})
         self.assertEqual(r["error"], {"code": "bad_request", "message": "config must be an object"})
         r = e.rest({"op": "save_preset", "id": "w", "preset": {"name": "p2", "config": {"mod": {"level": -1}}}})
@@ -571,7 +578,7 @@ class Accept(unittest.TestCase):
         e.ok({"op": "set_config", "id": "w", "config": {"dev": {"sn": "A1"}}})
         # 맞는 값은 저장되고, 프리셋 파일이 없었으면 만든다(config.json은 있음)
         e.ok({"op": "set_config", "id": "w", "config": {"mod": {"level": 0, "peer": "o"}}})
-        self.assertEqual(read_json(os.path.join(e.ws["w"], "presets", "default.json"))["label"], "기본")
+        self.assertEqual(read_json(os.path.join(e.ws["w"], "presets", "default.json"))["label"], "default")  # 이름 그대로: 화면이 언어팩 글로(I6)
         self.assertEqual(e.status("w")["peers"], {"mod.peer": "o"})
 
     def test_presets(self):
@@ -898,6 +905,26 @@ class Accept(unittest.TestCase):
         self.assertEqual(e.status("s")["process"], {"rt_time_ms": 300})
         self.assertIsNone(e.status("d")["process"])
 
+    def test_cgroup_limits(self):
+        """격리·상한(기준 C7·C8): 맡겨진 칸(WORKSPACE_CGROUP) 아래 워커마다 칸을 만들어 memory·cpu·pids 상한을 쓰고, 워커는 exec 전에 그 칸에.
+        실제 cgroupfs 대신 같은 이름의 파일을 둔 폴더(커널 대신 값만 본다). 칸을 못 만들면 상한 없이 띄운다"""
+        cg = tempfile.mkdtemp(prefix="cg-")
+        self.addCleanup(shutil.rmtree, cg, True)
+        for wid in ("c", "d"):
+            os.makedirs(os.path.join(cg, wid))
+            for f in ("memory.max", "cpu.max", "pids.max", "cgroup.procs"):
+                open(os.path.join(cg, wid, f), "w").close()
+        e = self.env({"c": {"autostart": True, "decl": {"process": {"memory_mb": 64, "cpu_pct": 50, "pids": 128}}},
+                      "d": {"autostart": True}})
+        e.start(extra_env={"WORKSPACE_CGROUP": cg})
+        for wid in ("c", "d"):
+            e.wait_state(wid, "running")
+        val = lambda wid, f: open(os.path.join(cg, wid, f)).read().strip()
+        self.assertEqual((val("c", "memory.max"), val("c", "cpu.max"), val("c", "pids.max")), (str(64 << 20), "50000 100000", "128"))
+        self.assertEqual((val("d", "memory.max"), val("d", "cpu.max"), val("d", "pids.max")), ("max", "max 100000", "1024"))
+        self.assertEqual((val("c", "cgroup.procs"), val("d", "cgroup.procs")), ("0", "0"))  # 워커가 제 칸에 들어감("0" = 자기 자신)
+        self.assertEqual(e.status("c")["process"], {"memory_mb": 64, "cpu_pct": 50, "pids": 128})
+
     def test_heartbeat_fields(self):
         e = self.env({"h": {"config": {"behavior": {"sim": True, "metrics": {"x_fps": 30, "x_ratio": 0.5,
                                                                                "x_name": "abc", "x_neg": -2}}},
@@ -1009,7 +1036,7 @@ class Accept(unittest.TestCase):
             open(f, "w").close()
         e.start()
         # 예전 workers.json → 워커 폴더로 한 번 옮김
-        self.assertEqual(read_json(os.path.join(e.ws["leg"], "presets", "default.json")), {"label": "기본", "config": {"a": 1}})
+        self.assertEqual(read_json(os.path.join(e.ws["leg"], "presets", "default.json")), {"label": "default", "config": {"a": 1}})
         self.assertEqual(read_json(os.path.join(e.ws["leg"], "config.json")), {"active": "default", "autostart": True})
         self.assertTrue(os.path.exists(os.path.join(e.data, "config", "workers.json.moved")))
         self.assertFalse(os.path.exists(os.path.join(e.data, "config", "workers.json")))
@@ -1017,7 +1044,7 @@ class Accept(unittest.TestCase):
         # 깨진 설정 파일: 그 워커만 error, 명령은 conflict
         s = e.status("brk")
         self.assertEqual(s["actual_state"], "error")
-        self.assertTrue(s["last_error"].startswith("설정 파일: "), s["last_error"])
+        self.assertTrue(s["last_error"].startswith("config file: "), s["last_error"])
         r = e.rest({"op": "start", "id": "brk"})
         self.assertEqual(r["error"]["code"], "conflict")
         self.assertIn("fix the file in the worker folder", r["error"]["message"])

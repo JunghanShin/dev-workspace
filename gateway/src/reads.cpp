@@ -396,7 +396,7 @@ Json Reads::workspace_info() {
     auto raw = rd(path_join(cfg, "profile.json"));
     if (raw && !raw->empty()) {
         auto j = parse_json(*raw);
-        profile = j ? *j : Json{{"error", "profile.json을 읽지 못함"}};
+        profile = j ? *j : Json{{"error", screen_msg("srv.profile.unreadable", "cannot read profile.json")}};
     }
     std::string src_dir;
     if (!profile.is_null()) {
