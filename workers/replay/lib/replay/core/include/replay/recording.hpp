@@ -82,9 +82,12 @@ struct Info {
     std::string name;
     Meta meta;
     uint64_t file_bytes = 0;
+    int64_t mtime_s = 0;  // frames.bin 마지막으로 쓴 시각(벽시계 초 — 파일 시각과 비교하는 보관 기간용)
 };
 std::vector<Info> list(const std::string& root);
 uint64_t total_bytes(const std::string& root);
 bool remove(const std::string& root, const std::string& name, std::string* error);
+// 보관 기간(기준 D5): 마지막으로 쓴 지 keep_days 를 넘은 녹화 이름. keep_days <= 0 이면 없음(늘 둠)
+std::vector<std::string> expired(const std::vector<Info>& all, int64_t now_s, double keep_days);
 
 }  // namespace replay

@@ -100,6 +100,7 @@
 | `replay.dir` | 글자 | `<데이터>/records/framebus` | 아니오 | 녹화 폴더 |
 | `replay.max_total_mb` | 수 | 4096 | 아니오 | 폴더 전체 상한 |
 | `replay.max_record_sec` | 수 | 600 | 아니오 | 녹화 하나 최대 길이 |
+| `replay.keep_days` | 수 0~3650 | 30 | 아니오 | 보관 기간(기준 D5): 마지막으로 쓴 지 넘은 녹화는 지움(시작할 때·10분마다), 0 = 늘 둠 |
 | `replay.bus_slots` | 정수 2~64 | 8 | 아니오 | 재생 슬롯 수 |
 | `replay.bus_socket` | 글자 | 기본 위치 | 아니오 | 재생 소켓 |
 

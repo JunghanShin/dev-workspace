@@ -1,8 +1,10 @@
 #include "replay/module.hpp"
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -18,15 +20,17 @@ using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
 Config Module::parse(const Json& c, const std::string& worker_id) {
-    worker::check_keys(c, {"dir", "max_total_mb", "max_record_sec", "bus_slots", "bus_socket"});
+    worker::check_keys(c, {"dir", "max_total_mb", "max_record_sec", "keep_days", "bus_slots", "bus_socket"});
     Config cfg;
     worker::read(c, "dir", cfg.dir);
     worker::read(c, "max_total_mb", cfg.max_total_mb);
     worker::read(c, "max_record_sec", cfg.max_record_sec);
+    worker::read(c, "keep_days", cfg.keep_days);
     worker::read(c, "bus_slots", cfg.bus_slots);
     worker::read(c, "bus_socket", cfg.bus_socket);
     worker::require(cfg.max_total_mb >= 1, "config.replay.max_total_mb must be >= 1");
     worker::require(cfg.max_record_sec >= 1, "config.replay.max_record_sec must be >= 1");
+    worker::require(cfg.keep_days >= 0, "config.replay.keep_days must be >= 0");
     worker::require(cfg.bus_slots >= 2 && cfg.bus_slots <= 64, "config.replay.bus_slots must be 2..64");
     if (cfg.dir.empty()) {
         const std::string data = worker::workspace_data_dir();
@@ -54,9 +58,24 @@ void Module::start(worker::Host& host) {
 
 // ---------------- 녹화 ----------------
 
+// 보관 기간이 넘은 녹화를 지운다(기준 D5). 녹화 스레드가 시작할 때와 10분마다
+void Module::prune_expired() {
+    const auto now_s = static_cast<int64_t>(std::time(nullptr));
+    for (const auto& name : expired(list(cfg_.dir), now_s, cfg_.keep_days)) {
+        std::string err;
+        if (remove(cfg_.dir, name, &err)) std::fprintf(stderr, "replay: recording %s removed (older than keep_days %.0f)\n", name.c_str(), cfg_.keep_days);
+        else std::fprintf(stderr, "replay: recording %s not removed: %s\n", name.c_str(), err.c_str());
+    }
+}
+
 void Module::rec_body(worker::WorkerThread& t) {
+    auto next_prune = Clock::now();
     while (!t.stopping()) {
         t.beat();
+        if (Clock::now() >= next_prune) {
+            prune_expired();
+            next_prune = Clock::now() + 10min;
+        }
         std::unique_ptr<RecJob> job;
         {
             std::lock_guard<std::mutex> lock(mu_);

@@ -26,6 +26,7 @@ struct Config {
     std::string dir;              // 녹화 폴더. 비우면 <데이터>/records/framebus(워크스페이스 밖이면 $XDG_RUNTIME_DIR·/tmp 아래)
     double max_total_mb = 4096;   // 녹화 폴더 전체 상한
     double max_record_sec = 600;  // 녹화 하나 최대 길이(seconds를 안 주면 이 값)
+    double keep_days = 30;        // 보관 기간(기준 D5): 넘은 녹화는 지운다(시작할 때·10분마다). 0 = 늘 둠
     int bus_slots = 8;            // 재생 데이터 버스 슬롯 수
     std::string bus_socket;       // 재생 데이터 버스 소켓. 비우면 default_socket(id, "frames")
 };
@@ -63,6 +64,7 @@ private:
     void stop_record();  // 끝날 때까지(최대 1초) 기다린다
     void stop_play();
     void rec_body(worker::WorkerThread& t);
+    void prune_expired();
     void play_body(worker::WorkerThread& t);
     void run_record(worker::WorkerThread& t, const RecJob& job);
     void run_play(worker::WorkerThread& t, PlayJob& job);

@@ -4,6 +4,8 @@
  "cfg.replay.max_total_mb.label": "녹화 폴더 전체 상한",
  "cfg.replay.max_total_mb.hint": "넘으면 녹화를 멈춤",
  "cfg.replay.max_record_sec.label": "녹화 하나 최대 길이",
+ "cfg.replay.keep_days.label": "보관 기간",
+ "cfg.replay.keep_days.hint": "마지막으로 쓴 지 이만큼 지난 녹화는 지웁니다(시작할 때·10분마다). 0이면 지우지 않습니다",
  "cfg.replay.g1.title": "고급",
  "cfg.replay.dir.label": "녹화 폴더",
  "cfg.replay.bus_slots.label": "재생 데이터 버스 슬롯",

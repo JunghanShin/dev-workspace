@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "replay/recording.hpp"
 
@@ -79,6 +80,19 @@ int main() {
     const auto l = replay::list(root);
     CHECK(l.size() == 1 && l[0].name == "t1" && l[0].meta.frames == 50 && l[0].file_bytes > 0);
     CHECK(replay::total_bytes(root) == l[0].file_bytes);
+    CHECK(l[0].mtime_s > 0);
+    // 보관 기간(기준 D5): 마지막으로 쓴 지 keep_days 를 넘은 것만
+    {
+        std::vector<replay::Info> all(3);
+        all[0].name = "old";
+        all[0].mtime_s = 1000;
+        all[1].name = "new";
+        all[1].mtime_s = 1000 + 29 * 86400;
+        all[2].name = "nostat";
+        const auto gone = replay::expired(all, 1000 + 31 * 86400, 30);
+        CHECK(gone.size() == 1 && gone[0] == "old");
+        CHECK(replay::expired(all, 1000 + 31 * 86400, 0).empty());  // 0 = 늘 둠
+    }
     CHECK(replay::remove(root, "t1", &err));
     CHECK(replay::list(root).empty());
     CHECK(!replay::remove(root, "../etc", &err));

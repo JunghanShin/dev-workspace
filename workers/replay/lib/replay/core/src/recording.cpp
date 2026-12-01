@@ -236,7 +236,10 @@ std::vector<Info> list(const std::string& root) {
         i.name = name;
         if (!from_json(root + "/" + name + "/meta.json", &i.meta)) continue;
         struct stat st{};
-        if (::stat((root + "/" + name + "/frames.bin").c_str(), &st) == 0) i.file_bytes = static_cast<uint64_t>(st.st_size);
+        if (::stat((root + "/" + name + "/frames.bin").c_str(), &st) == 0) {
+            i.file_bytes = static_cast<uint64_t>(st.st_size);
+            i.mtime_s = static_cast<int64_t>(st.st_mtime);
+        }
         out.push_back(std::move(i));
     }
     ::closedir(d);
@@ -262,6 +265,15 @@ bool remove(const std::string& root, const std::string& name, std::string* error
         return false;
     }
     return true;
+}
+
+std::vector<std::string> expired(const std::vector<Info>& all, int64_t now_s, double keep_days) {
+    std::vector<std::string> out;
+    if (keep_days <= 0) return out;
+    const double limit_s = keep_days * 86400.0;
+    for (const auto& i : all)
+        if (i.mtime_s > 0 && static_cast<double>(now_s - i.mtime_s) > limit_s) out.push_back(i.name);
+    return out;
 }
 
 }  // namespace replay
