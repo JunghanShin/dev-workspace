@@ -4,7 +4,7 @@
 
 | 무엇 | 어떻게 고정 | 바꿀 때 |
 |---|---|---|
-| C++ 바깥 라이브러리(nlohmann-json 3.11.3, cpp-httplib 0.18.3) | 저장소 사본(`third_party/`), 판은 `dev/build_product.py` `THIRD_PARTY` — 검사가 머리 파일의 판과 맞춘다 | 사본·`THIRD_PARTY`·이 표를 함께 |
+| C++ 바깥 라이브러리(nlohmann-json 3.11.3, cpp-httplib 0.66.0) | 저장소 사본(`third_party/`), 판은 `dev/build_product.py` `THIRD_PARTY` — 검사가 머리 파일의 판과 맞춘다 | 사본·`THIRD_PARTY`·이 표를 함께 |
 | MediaMTX v1.21.3 | 압축 파일·실행 파일 sha256(`install/install_mediamtx.sh`) | 다시 시험하고 두 해시를 함께 |
 | 제품 컴파일 도구(Nuitka 4.4, patchelf 0.19.3.0, ordered-set 4.1.0) | `pip install ==판`(`dev/build_product.py`) | 보드 빌드로 확인한 뒤 |
 | GitHub Actions | 커밋 해시(`.github/workflows/check.yml`, 주석에 태그) | 해시와 태그 주석을 함께 |
@@ -23,6 +23,6 @@
 
 | 구성 요소 | 알려진 것 | 여기서 | 처리 |
 |---|---|---|---|
-| cpp-httplib 0.18.3 | CVE-2025-0825(널 뒤 CRLF 거르지 않음, 0.18.4 고침), CVE-2025-53628·53629·46728(청크 본문 무한 할당, 0.23.0 고침), 머리 신뢰(CVE-2025-66570·66577) | 제품은 nginx 가 앞에서 받는다(본문 64 KiB·요청 수 제한, 머리 정리) — 게이트웨이는 Unix 소켓만. nginx 가 없을 때만 게이트웨이가 TCP 로 직접 | **판 올림 대기**(새 판을 받아 시험) — 그때까지 예외. nginx 없는 보드는 쓰지 않는다 |
+| cpp-httplib 0.66.0 | 0.18.3 의 CVE-2025-0825(널 뒤 CRLF, 0.18.4 고침)·CVE-2025-53628·53629·46728(청크 본문 무한 할당, 0.23.0 고침)·머리 신뢰(CVE-2025-66570·66577)를 고친 판으로 올림(2026-12, 받은 파일은 GitHub 태그 v0.66.0 의 git 해시와 대조) | nginx 가 앞에서도 받는다 | 예외 없음 |
 | nlohmann-json 3.11.3 | 알려진 것 없음(2026-12 확인) | — | — |
 | MediaMTX v1.21.3 | 2026-12 확인 시 공개 경보 없음 | 보드 안(루프백·장비 망) | 판 올릴 때 다시 |
