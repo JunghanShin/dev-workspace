@@ -883,7 +883,7 @@ workers/<이름>/
 
 ```json
 "stages": {
-  "<모듈>.<역할>": {"queue": 1024, "overflow": "drop_oldest", "wait_ms": 100,
+  "<모듈>.<역할>": {"queue": 1024, "overflow": "drop_oldest", "wait_ms": 100, "deadline_ms": 20,
                     "priority": "normal", "rt_priority": 50, "nice": 0, "cpu": [2]}
 },
 "loop_budget_ms": 50
@@ -892,6 +892,7 @@ workers/<이름>/
 | 키 | 기본 | 뜻 |
 |---|---|---|
 | `queue` | 입력 1024, 출력 256 | 큐 크기 |
+| `deadline_ms` | 0(없음) | 마감: 들어와서 처리될 때까지 이보다 늦으면 놓침으로 센다(지표 `<단계>_misses`, 상태 `misses`, 아키텍처 기준 R1). 실시간 루프는 워커 설계서에 주기·마감 표를 두고 여기 마감을 적는다 |
 | `overflow` | 입력 `drop_oldest`, 출력 `reject` | 넘칠 때: 오래된 것 버림 / 새것 거절(실패 응답) / 새것 버림 `drop_newest` |
 | `wait_ms` | 100 | 읽기·쓰기 한 번의 대기 상한(`thread_stall_sec`의 1/10 이하, 설정 검사) |
 | `priority`, `rt_priority`, `nice`, `cpu` | 보통, 50, 0, 전체 | 우선순위·CPU |
@@ -1421,7 +1422,8 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 | 놓는 곳 | 깃 저장소 폴더 | `/opt/<이름>/releases/<버전>`(root 소유, 읽기 전용) + `current` 링크, 데이터 `/opt/<이름>/data` |
 | 갱신·되돌리기 | `git pull` | 새 묶음 설치 → `current` 전환, `--rollback`으로 바로 전 버전. 설치는 묶음 서명을 확인(`verify-bundle.sh`) — 처음 설치한 키(`/opt/<이름>/release.pub`)가 서명한 묶음만 |
 
-제품 묶음 정의: 프로필 폴더의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`.
+제품 묶음 정의: 프로필 폴더의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`, `ports`(`rest`·`https`, 기본 8080·8443).
+같은 보드에 제품 여럿(기준 C14): 이름이 폴더(`/opt/<이름>`)·서비스 단위·데이터(소켓·nginx·설정)를 가르고, 포트는 `ports` 로 달리 선언한다 — `install.sh` 가 다른 제품과 겹치거나 이미 듣는 포트면 멈춘다(`dev/e2e-product.sh` 나란히 설치). MediaMTX(`workspace-mediamtx.service`)는 보드에 하나로 함께 쓴다.
 
 **화면의 제품 빌드**(개발 모드에서만): 설정 > 워크스페이스의 [제품 빌드] → 모달 세 단계. ① 점검(프로필·전원 모드 고르기, 위 점검 항목, 빨간 줄이 있으면 시작 못 함) ② 진행(진행 막대·단계·경과 시간, 자세한 로그, 취소) ③ 완료(파일·크기·SHA-256, [내려받기]). 창을 닫아도 빌드는 계속되고 다시 열면 진행 화면, 한 번에 하나. 깃에 올린 그대로 빌드하므로 화면에서 적용만 한 임시 설정은 들어가지 않는다. 빌드하는 동안(약 2분) 보드 CPU를 많이 쓴다(개발을 멈추고 빌드). REST `/system/product-build`(`GET` 상태, `GET …/check?profile=`, `POST {profile}`, `DELETE` 취소, `GET …/download`)가 PC 명령과 같은 `dev/build_product.py --local`을 자식으로 돌리고 표준 출력의 `##PROGRESS`·`##RESULT`·`##ERROR` 줄로 상태를 만든다.
 
