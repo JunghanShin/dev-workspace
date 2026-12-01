@@ -106,6 +106,14 @@
   - 파일 고치기(`core/settings.cpp` `env_edit`): 주석·순서·다른 키 그대로. 있는 줄은 그 자리에서 바꿈, `#KEY=` 주석 줄만 있으면 그 줄을 풂, 없으면 끝에 더함. 지우면 `#KEY=옛값`으로(주석 줄이 따로 있으면 그 줄만 남김). 임시 파일 → fsync → rename, 권한 그대로. 명령 기록 `cmd: "settings"`
   - 모든 칸이 live(0.86, `docs/live-settings.md`): 바꾼 칸을 쓰는 곳만 다시 적용. `WORKSPACE_UI_TITLE`·`WORKSPACE_UI_MEDIA_URL`(`/api/ui`), `WORKSPACE_REST_COMMAND_TIMEOUT`(워커 명령 대기), `WORKSPACE_LOG_LEVEL`(게이트웨이 + process-manager op `set_log_level`), `WORKSPACE_AUTH`(신분 확인 바꿔 끼움 + nginx), HTTPS 칸(`WORKSPACE_HTTPS*`·`WORKSPACE_HTTP_REDIRECT`: `gateway/nginx/apply.sh --reload`, 시작 셸과 같은 스크립트, 상한 20 s). nginx 뒤가 아니면 HTTPS 칸은 저장만 하고 `failed: "needs nginx …"`. 적용 못 한 칸은 `failed {키: 이유}`(값은 저장됨, 점검 실패면 nginx는 옛 설정 그대로)
 - **Manager 캐시:** `gw.mgr`가 Manager 구독 하나(`workers`·`system`, 1 s 주기)로 최신 값을 들고, `GET /workers`·`/workers/{id}`·`/system`을 3 s 안에 갱신된 캐시로 답한다(Manager `list`·`get`·`system`과 같은 답). 목록 순서는 Manager `list` 순서(처음과 워커 구성이 바뀔 때 `list`를 한 번 불러 배움). 오래됐거나 없는 워커면 지금처럼 직접. 쓰기는 늘 직접. 끄기 `WORKSPACE_GATEWAY_CACHE=0`. 캐시 값은 최대 약 1 s 늦다(`last_heartbeat_ms_ago` 등)
+- **몰림 방지:** 캐시가 낡았거나 꺼졌을 때 같은 읽기(`list`·`get`·`system`)가 동시에 여럿 오면 Manager 에는 한 번만 묻고 함께 받는다(`single_flight.hpp`, 시험 `test_single_flight`, `health?detail=1` 의 `requests.shared_reads`)
+- **캐시 목록(기준 D6):** 캐시는 어느 것도 상태의 주인이 아니다 — 죽거나 비면 느려질 뿐 주인에게 직접 묻는다
+
+| 캐시 | 주인 | 새로움(TTL) | 무효화 | 몰림 방지 | 죽으면 |
+|---|---|---|---|---|---|
+| 워커·시스템 상태(`gw.mgr`) | process-manager | 3 s 안에 한 바퀴 받음 | Manager 주기 이벤트, 워커 구성이 바뀌면 `list` 로 다시 배움 | single-flight(위) | Manager 에 직접 |
+| 명령 종류 표(`kinds_`) | 워커 계약(`get_io`) | 짧게 기억(워커마다) | 256 넘으면 비움, Manager 없으면 기억 안 함 | — (요청마다 워커 하나) | 계약을 다시 읽음 |
+| 지도 타일(nginx `/maps/`) | 온라인 타일 서버 | 365 d, 실패면 낡은 것 | 오프라인 폴더가 먼저 | `proxy_cache_lock on` | 오프라인 폴더·받아 둔 것만 |
 
 ## 4. 끊겼을 때
 

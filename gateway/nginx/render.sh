@@ -43,7 +43,17 @@ hsts=''
 if [[ -n "${RENDER_TLS_LISTEN:-}" && "${RENDER_HSTS:-off}" == on ]] && "$nginx_bin" -V 2>&1 | grep -q -- "--with-http_ssl_module"; then
   hsts='add_header Strict-Transport-Security "max-age=31536000" always;'
 fi
-hl() { [[ -n "$hsts" ]] && printf '\n%*s%s' "$1" '' "$hsts"; return 0; }  # hl <들여쓰기 칸>: HSTS 가 있으면 줄 하나
+# 보안 머리(기준 S4): nginx.conf.in 의 서버 줄과 같은 것 — 자기 add_header 가 있는 location 에 다시 넣는다
+sec=('add_header X-Content-Type-Options "nosniff" always;' 'add_header X-Frame-Options "SAMEORIGIN" always;'
+     'add_header Referrer-Policy "same-origin" always;'
+     "add_header Content-Security-Policy \"frame-ancestors 'self'; object-src 'none'; base-uri 'self'\" always;")
+hs() { [[ -n "$hsts" ]] && printf '\n%*s%s' "$1" '' "$hsts"; return 0; }  # 서버 줄: HSTS 만(보안 머리는 nginx.conf.in 에)
+hl() {  # hl <들여쓰기 칸>: 보안 머리 줄들(+ HSTS 가 있으면 그 줄) — 자기 add_header 가 있는 location 용
+  local l
+  for l in "${sec[@]}"; do printf '\n%*s%s' "$1" '' "$l"; done
+  [[ -n "$hsts" ]] && printf '\n%*s%s' "$1" '' "$hsts"
+  return 0
+}
 if [[ "$ui" == 0 ]]; then
   uiloc='        location / { proxy_pass http://gateway; }'
 else
@@ -68,7 +78,7 @@ if [[ -n "${RENDER_TLS_LISTEN:-}" ]]; then
         ssl_certificate_key $RENDER_TLS_KEY;
         ssl_protocols TLSv1.2 TLSv1.3;
         ssl_session_cache shared:tls:1m;
-        ssl_session_timeout 1h;$(hl 8)"
+        ssl_session_timeout 1h;$(hs 8)"
     if [[ "${RENDER_REDIRECT:-on}" != off ]]; then
       if grep -q -- "--without-http_rewrite_module" <<<"$nv"; then
         echo "render.sh: this nginx has no rewrite module; no HTTP -> HTTPS redirect" >&2

@@ -14,8 +14,10 @@
 #include "log.hpp"
 #include "media_auth.hpp"
 #include "proc.hpp"
+#include "replies.hpp"
 #include "settings.hpp"
 #include "ui_rules.hpp"
+#include "worker/invariant.hpp"
 
 namespace gw {
 
@@ -32,38 +34,10 @@ int error_status(const Json& code) { return manager_error_status(code); }
 // 워커 명령 오류 code → HTTP (design.md 9.6): forbidden 403·busy 409(0.86, 예전 500), 나머지는 그대로
 int command_status(const Json& code) { return worker_error_status(code); }
 
-// nginx 쪽이 쓰는 설정 칸(바꾸면 apply.sh로 nginx 설정을 다시 만들어 다시 읽음, docs/live-settings.md)
-bool nginx_key(const std::string& k) {
-    return k == "WORKSPACE_HTTPS" || k == "WORKSPACE_HTTPS_PORT" || k == "WORKSPACE_HTTPS_CERT" ||
-           k == "WORKSPACE_HTTPS_KEY" || k == "WORKSPACE_HTTP_REDIRECT";
-}
 
-Reply json_reply(int status, const Json& body) {
-    Reply r;
-    r.status = status;
-    r.body = py_dumps(body);
-    r.ctype = "application/json; charset=utf-8";
-    return r;
-}
 
-// 운용 모드에서 막을 때(docs/command-path.md 3장): 403 + need
-Reply json_error(int status, const std::string& code, const std::string& message) {
-    return json_reply(status, Json{{"error", {{"code", code}, {"message", message}}}});
-}
 
-Reply development_required() {
-    Json o = Json::object();
-    o["error"] = Json{{"code", "forbidden"}, {"message", "development mode required"}};
-    o["need"] = "development";
-    return json_reply(403, o);
-}
 
-// 값으로 돌려준다(기본값이 임시 객체여도 안전하게)
-Json get_or(const Json& obj, const char* key, const Json& dflt) {
-    if (!obj.is_object()) return dflt;
-    auto it = obj.find(key);
-    return it == obj.end() ? dflt : *it;
-}
 
 // 동시 요청 수(응답을 다 쓰면 줄어듦. SSE면 그 화면이 끝날 때)
 struct SlotGuard {
@@ -264,7 +238,9 @@ void Gateway::setup(httplib::Server& svr, int watch_slot, bool via_unix) {
         }
         if (in_flight_.fetch_add(1) >= cfg_.threads) {
             in_flight_.fetch_sub(1);
+            rejected_.fetch_add(1);  // 거절 수(health detail requests.rejected, 기준 B14)
             res.status = 503;
+            res.set_header("Retry-After", "1");
             res.set_content(py_dumps(Json{{"error", {{"code", "unavailable"}, {"message", "too many requests"}}}}),
                             "application/json; charset=utf-8");
             return;
@@ -562,11 +538,6 @@ void Gateway::tick() { hub_.reap(); }
 
 // ---- 요청 단계: 신분 확인 → 권한 → 전달 → 기록 → 응답 ----
 
-// 쿠키 Secure: 앞의 nginx가 HTTPS로 받았다고 알려 줄 때만(proxy_set_header X-Forwarded-Proto $scheme가 덮어씀)
-static std::string secure_flag(const RequestView& rq) {
-    return rq.header && rq.header("X-Forwarded-Proto") == "https" ? "; Secure" : "";
-}
-
 Reply Gateway::handle(const RequestView& rq, const std::function<Body()>& body, const std::string& remote) {
     const double t0 = mono_now();
     const std::string mode_at = mode().mode;
@@ -595,7 +566,11 @@ Reply Gateway::handle(const RequestView& rq, const std::function<Body()>& body, 
             ctx.from = who.via == "token" ? "remote:" + who.token : "screen";
             const Decision d = auth.authorize(who, rq);
             if (!d.allowed) r = json_error(d.status, d.code, d.message);
-            else r = dispatch(rq, body, remote, who, ctx);
+            else {  // 기준 C13: 판정과 따로 한 번 더 — 로그인을 켰는데 권한 없이 지나가면 이어가지 않는다
+                const std::string broken = passed_without_right(auth, who, rq, cfg_.ui_enabled);
+                if (!broken.empty()) worker::invariant_broken("workspace.gateway", broken);
+                r = dispatch(rq, body, remote, who, ctx);
+            }
         }
     } catch (const std::exception& e) {  // 처리 실패가 게이트웨이를 멈추지 않게
         GW_ERROR("%s %s failed: %s", rq.method.c_str(), rq.path.c_str(), e.what());
@@ -637,14 +612,6 @@ Gateway::Mode Gateway::mode() {
 bool Gateway::development() { return mode().mode == "development"; }
 
 namespace {
-Json mode_json(const Gateway::Mode& m) {
-    Json o = Json::object();
-    o["mode"] = m.mode;
-    o["since"] = m.since.empty() ? Json(nullptr) : Json(m.since);
-    o["by"] = m.by.empty() ? Json(nullptr) : Json(m.by);
-    o["fixed"] = true;  // 바꾸는 길 없음(docs/modes.md)
-    return o;
-}
 
 std::string body_str(const Json& obj, const char* key) {
     if (!obj.is_object()) return "";
@@ -864,9 +831,10 @@ Reply Gateway::manager_op(const Route& r, const std::function<Body()>& body, con
             (r.op == "system" && cache_.system(cached)))
             return json_reply(r.ok_status, cached);
     }
+    const bool read = r.op == "list" || r.op == "get" || r.op == "system";  // 읽기는 몰려도 Manager 에 한 번(기준 D6)
     Json resp;
     try {
-        resp = mgr_.call(req);
+        resp = read ? same_reads_.run(compact(req), [&] { return mgr_.call(req); }) : mgr_.call(req);
     } catch (const ManagerUnavailable& e) {
         return json_error(503, "unavailable", std::string("manager unavailable: ") + e.what());
     }
@@ -895,6 +863,8 @@ Reply Gateway::health(const std::string& query) {
         g["mode"] = mode_json(mode());
         g["log"] = file_rec_ ? file_rec_->stats() : Json(nullptr);
         g["cache"] = cfg_.cache ? cache_.state() : Json(nullptr);
+        g["requests"] = Json{{"in_flight", in_flight_.load()}, {"limit", cfg_.threads}, {"rejected", rejected_.load()},
+                             {"shared_reads", same_reads_.shared()}};
         o["gateway"] = g;
     }
     return json_reply(200, o);

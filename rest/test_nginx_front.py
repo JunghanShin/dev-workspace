@@ -209,6 +209,16 @@ class NginxFront(unittest.TestCase):
         self.assertEqual(body["error"]["code"], "bad_request")
         self.assertTrue(body["request_id"])
 
+    def test_security_headers(self):
+        """보안 머리(기준 S4): 화면 파일(자기 add_header 가 있는 location)·API·nginx 가 낸 오류 모두에"""
+        for path, raw in (("/", None), ("/api/board/workers", None), ("/workers/w1/command", b"x" * (70 * 1024))):
+            with self.subTest(path=path):
+                st, h, _ = self.req("POST" if raw else "GET", path, raw=raw, headers={"Content-Type": "application/json"} if raw else None)
+                self.assertEqual(h.get("x-content-type-options"), "nosniff")
+                self.assertEqual(h.get("x-frame-options"), "SAMEORIGIN")
+                self.assertEqual(h.get("referrer-policy"), "same-origin")
+                self.assertIn("frame-ancestors 'self'", h.get("content-security-policy", ""))
+
     def test_request_id(self):
         """요청 ID(O2·I3): 준 것은 그대로, 없으면 nginx 가 만들어 게이트웨이가 응답 머리에 돌려준다"""
         st, h, _ = self.req("GET", "/api/board/workers", headers={"X-Request-Id": "trace-12345678"})
@@ -259,8 +269,9 @@ class NginxFront(unittest.TestCase):
         self.gw.stop()
         try:
             self.assertEqual(self.req("GET", "/kit.js")[0], 200)
-            st, _, data = self.req("GET", "/api/board/workers")
+            st, h, data = self.req("GET", "/api/board/workers")
             self.assertEqual(st, 503)  # nginx 가 못 닿으면 JSON 503(예전 HTML 502)
+            self.assertEqual(h.get("retry-after"), "1")  # 다시 해 볼 때(기준 B14)
             self.assertEqual(json.loads(data)["error"]["code"], "unavailable")
         finally:
             type(self).gw = t.Server({"WORKSPACE_GATEWAY_SOCKET": self.sock, "WORKSPACE_GATEWAY_TCP": "0"},

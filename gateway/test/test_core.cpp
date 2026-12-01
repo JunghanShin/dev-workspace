@@ -774,6 +774,27 @@ void test_mediamtx_yaml() {
 }
 
 // 교차 출처 쓰기(S4): 다른 웹페이지가 보내는 쓰기는 거절, 이 보드 화면·토큰·도구는 통과
+// 불변식(기준 C13): 로그인을 켰을 때 권한 없이 지나간 요청을 판정과 따로 잡는다
+void test_passed_without_right() {
+    struct On : Auth {
+        bool on() const override { return true; }
+        Identity identify(const RequestView&) override { return {}; }
+        Decision authorize(const Identity&, const RequestView&) override { return {}; }  // 다 허락하는 잘못된 판정
+    } on;
+    AuthOff off("", true);
+    auto none = [](const char*) { return std::string(); };
+    RequestView health{"GET", "/health", "", none}, list{"GET", "/workers", "", none}, start{"POST", "/workers/a/start", "", none};
+    Identity anon, viewer;
+    viewer.anonymous = false;
+    viewer.role = Role::Viewer;
+    viewer.user = "v";
+    CHECK(passed_without_right(off, anon, list, true).empty());       // 로그인 끔: 볼 것 없음
+    CHECK(passed_without_right(on, anon, health, true).empty());      // 열린 경로
+    CHECK(passed_without_right(on, anon, list, true).find("anonymous") != std::string::npos);
+    CHECK(passed_without_right(on, viewer, list, true).empty());
+    CHECK(passed_without_right(on, viewer, start, true).find("role viewer") != std::string::npos);
+}
+
 void test_breaker() {
     gw::Breaker b(3, 5.0);
     double retry = -1;
@@ -958,6 +979,7 @@ int main() {
     test_if_match();
     test_request_id();
     test_breaker();
+    test_passed_without_right();
     test_mediamtx_yaml();
     std::cout << (g_fail ? "FAILED " : "OK ") << g_checks - g_fail << "/" << g_checks << " checks\n";
     return g_fail ? 1 : 0;

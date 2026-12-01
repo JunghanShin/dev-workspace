@@ -45,6 +45,10 @@ public:
     virtual Decision authorize(const Identity& who, const RequestView& rq) = 0;
 };
 
+// 불변식(기준 C13): 판정이 허락한 요청을 판정과 따로 다시 본다. 로그인을 켰는데(auth.on()) 열린 경로가 아닌 요청이
+// 익명이거나 역할이 모자란 채 지나갔으면 무엇이 깨졌는지, 멀쩡하면 "". 부르는 쪽(server)이 깨졌으면 끝낸다
+std::string passed_without_right(const Auth& auth, const Identity& who, const RequestView& rq, bool ui_enabled);
+
 class Recorder {
 public:
     virtual ~Recorder() = default;

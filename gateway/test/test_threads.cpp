@@ -26,6 +26,7 @@
 #include <thread>
 #include <vector>
 
+#include "single_flight.hpp"
 #include "auth.hpp"
 #include "httplib/httplib.h"
 #include "hub.hpp"
@@ -784,6 +785,51 @@ void test_manager_cache() {
 
 }  // namespace
 
+// 몰림 방지(기준 D6): 같은 열쇠로 동시에 온 8건은 일을 한 번만, 결과·예외는 모두가 받는다
+void test_single_flight() {
+    SingleFlight<int> sf;
+    std::atomic<int> calls{0};
+    std::vector<std::thread> ts;
+    std::atomic<int> sum{0};
+    for (int i = 0; i < 8; ++i)
+        ts.emplace_back([&] {
+            sum += sf.run("list", [&] {
+                ++calls;
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                return 7;
+            });
+        });
+    for (auto& t : ts) t.join();
+    CHECK(calls.load() == 1);
+    CHECK(sum.load() == 56);
+    CHECK(sf.shared() == 7);
+    CHECK(sf.run("list", [&] { ++calls; return 1; }) == 1);  // 끝난 뒤에는 새로
+    CHECK(calls.load() == 2);
+    std::atomic<int> threw{0};
+    ts.clear();
+    for (int i = 0; i < 4; ++i)
+        ts.emplace_back([&] {
+            try {
+                sf.run("sys", [&]() -> int {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                    throw ManagerUnavailable("down");
+                });
+            } catch (const ManagerUnavailable&) {
+                ++threw;
+            }
+        });
+    for (auto& t : ts) t.join();
+    CHECK(threw.load() == 4);
+    // 앞선 일이 기다림 상한보다 길면 함께 받는 쪽은 혼자 한다(멈춘 앞선 일에 묶이지 않게)
+    SingleFlight<int> quick(0.05);
+    std::thread slow([&] { quick.run("k", [] { std::this_thread::sleep_for(std::chrono::milliseconds(400)); return 1; }); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(quick.run("k", [] { return 2; }) == 2);
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(300));
+    slow.join();
+}
+
 int main() {
     ::signal(SIGPIPE, SIG_IGN);
     test_hub();
@@ -793,6 +839,7 @@ int main() {
     test_recorder();
     test_users_reload();
     test_manager_cache();
+    test_single_flight();
     test_settings_apply_does_not_block_reads();
     std::cout << (g_fail ? "FAILED " : "OK ") << g_checks - g_fail << "/" << g_checks << " checks\n";
     return g_fail ? 1 : 0;

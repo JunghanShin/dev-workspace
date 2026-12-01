@@ -29,6 +29,7 @@
 #include "auth.hpp"
 #include "hub.hpp"
 #include "mgr_cache.hpp"
+#include "single_flight.hpp"
 #include "pipeline.hpp"
 #include "recorder.hpp"
 #include "productbuild.hpp"
@@ -208,6 +209,7 @@ private:
     std::unique_ptr<Recorder> recorder_;
     FileRecorder* file_rec_ = nullptr;    // recorder_가 FileRecorder면 그것(지표)
     ManagerCache cache_;
+    SingleFlight<Json> same_reads_;  // 캐시가 낡았을 때 같은 읽기(list·get·system)를 한 번만 Manager 에
     std::mutex mode_mu_;  // mode_ (I/O 없음)
     std::mutex kinds_mu_;  // kinds_ (I/O 없음: Manager 호출은 잠금 밖)
     std::map<std::string, std::pair<double, CommandKinds>> kinds_;
@@ -222,6 +224,7 @@ private:
     worker::ThreadWatch watch_;
     Pool pool_;
     std::atomic<size_t> in_flight_{0};
+    std::atomic<uint64_t> rejected_{0};  // 동시 상한으로 거절한 요청(503 + Retry-After)
     std::atomic<bool> stopping_{false};
     std::unique_ptr<httplib::Server> tcp_, unix_, media_;
     std::vector<std::thread> listeners_;

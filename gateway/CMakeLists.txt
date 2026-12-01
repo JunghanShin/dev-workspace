@@ -61,6 +61,7 @@ add_library(gw_src STATIC
     src/ui.cpp
     src/productbuild.cpp
     src/server.cpp
+    src/replies.cpp
     src/auth.cpp
     src/recorder.cpp
     src/mgr_cache.cpp

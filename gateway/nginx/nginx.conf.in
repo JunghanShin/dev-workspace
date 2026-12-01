@@ -63,6 +63,13 @@ http {
         proxy_set_header X-Request-Id $rid;
         proxy_read_timeout 60s;
 
+        # 보안 머리(기준 S4): 모든 응답에. 자기 add_header 가 있는 location 에는 render.sh 가 같은 줄을 넣는다(이어지지 않으므로).
+        # 영상(:8889·/media/)·지도·원격 화면을 막지 않게 default-src 는 걸지 않고 끼워 넣기·플러그인·base 만 막는다
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "same-origin" always;
+        add_header Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" always;
+
         # nginx 가 직접 내는 오류도 게이트웨이와 같은 JSON 모양(기준 I3 — 예전에는 HTML). 게이트웨이가 낸 오류는 그대로 지나간다
         error_page 413 = @e413;
         error_page 502 503 504 = @e5xx;
@@ -72,6 +79,11 @@ http {
         }
         location @e5xx {
             default_type application/json;
+            add_header Retry-After "1" always;  # 몰림·게이트웨이 다시 뜸: 1 s 뒤 다시(기준 B14)
+            add_header X-Content-Type-Options "nosniff" always;
+            add_header X-Frame-Options "SAMEORIGIN" always;
+            add_header Referrer-Policy "same-origin" always;
+            add_header Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" always;
             return 503 '{"error": {"code": "unavailable", "message": "gateway not answering"}, "request_id": "$rid"}';
         }
 

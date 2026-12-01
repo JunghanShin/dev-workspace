@@ -29,4 +29,14 @@ Decision AuthOff::authorize(const Identity&, const RequestView& rq) {
     return d;
 }
 
+std::string passed_without_right(const Auth& auth, const Identity& who, const RequestView& rq, bool ui_enabled) {
+    if (!auth.on()) return "";
+    const Need need = classify(rq.method, rq.path, ui_enabled);
+    if (need == Need::Open) return "";
+    if (who.anonymous) return rq.method + " " + rq.path + " passed login on as anonymous";
+    if (!allows(who.role, need))
+        return rq.method + " " + rq.path + " passed with role " + role_name(who.role) + " that may not " + need_name(need);
+    return "";
+}
+
 }  // namespace gw

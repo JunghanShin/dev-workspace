@@ -1919,10 +1919,14 @@ class GatewayOnly(unittest.TestCase):
         try:
             a = SSE(srv.port, "/workers/s3/stream")
             b = SSE(srv.port, "/workers/s3/stream")
-            st, obj, _ = srv.json("GET", "/workers")
+            st, obj, hdrs = srv.json("GET", "/workers")
             self.assertEqual(st, 503)
             self.assertEqual(obj["error"]["code"], "unavailable")
+            self.assertEqual(hdrs.get("retry-after"), "1")  # 다시 해 볼 때(기준 B14)
             a.close()
+            self.assertTrue(wait_for(lambda: srv.json("GET", "/workers")[0] == 200, 5))
+            g = srv.json("GET", "/health?detail=1")[1]["gateway"]["requests"]
+            self.assertEqual((g["limit"], g["rejected"] >= 1), (2, True))  # 거절 수를 센다
             self.assertTrue(wait_for(lambda: srv.json("GET", "/workers")[0] == 200, 5))
             b.close()
         finally:
