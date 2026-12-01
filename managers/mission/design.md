@@ -2,12 +2,12 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 확정·구현(2026-11-24, 0.67). 단위·통합·게이트웨이·process-manager 수락 시험. 보드 확인(2026-11-24): 떠 있음(RSS 3.9 MB), peers.json에 `"*"`·`trusted_from`, 화면 명령(siyi `camera.zoom_abs`)이 mission을 거쳐 성공(`from: mission-manager`). 다시 확인(장치 워커 libworker 0.14): siyi `last_command`에 `from: mission-manager`, `origin: screen` |
+| 상태 | 구현. 단위·통합·게이트웨이·process-manager 수락 시험. 보드 확인: 떠 있음(RSS 3.9 MB), peers.json에 `"*"`·`trusted_from`, 화면 명령(siyi `camera.zoom_abs`)이 mission을 거쳐 성공, siyi `last_command`에 `from: mission-manager`, `origin: screen` |
 | 대상 | **명령 송수신**: 화면·외부에서 온 워커 명령을 받아 맡은 워커로 보내고 결과를 돌려준다. 같은 역할에 동시에 온 명령을 정리한다 |
 | 실행 파일 | `bin/mission-manager`(C++, libworker 호스트 + 모듈 `mission`). 소스 `src/`, `lib/mission/` |
 | 바탕 | `docs/managers.md`(공통 틀, 4장 명령 길), `docs/command-path.md`(허용 목록·모드·`from`), `docs/gateway.md`(지금 명령 전달) |
 
-매니저 공통 틀을 따른다. record·status는 받기만 했지만 mission은 **워커에 명령하는 유일한 매니저**다(원칙 13: 명령 입구는 한 곳). 첫 판은 "입구 하나 + 같은 역할은 한 번에 하나"까지 하고, 우선순위·모드 전환 허가·임대는 규칙과 함께 다음 판에 한다(지금 미룬 것과 같음, design.md 15장).
+매니저 공통 틀을 따른다. record·status는 받기만 했지만 mission은 **워커에 명령하는 유일한 매니저**다(원칙 13: 명령 입구는 한 곳). 기본은 "입구 하나 + 같은 역할은 한 번에 하나"이고, 우선순위·모드 전환 허가는 규칙으로 더한다(`priority.md`·`conditions.md`).
 
 ## 1. 실행 구조
 
@@ -39,8 +39,8 @@
 
 - **"설치돼 있다"를 아는 법:** 계약으로. 역할 `mission`(`io/mission.json`, 명령 `mission.send`)을 내보내는 워커가 있으면 그쪽으로. 게이트웨이는 판단하지 않고 계약대로 보낸다(이름을 박아 두지 않음)
 - **mission이 떠 있지 않으면:** 503 `unavailable "mission-manager is not running"`. 바로 보내면 순서 정리를 건너뛰므로 우회하지 않는다(공통 틀 9장 4)
-- **우선순위·명령 조건(0.74):** `priority.md`(보낸 곳 우선순위, 밀어내기, 잡아 두기), `conditions.md`(상태·지표·모드 조건, 안 맞으면 `forbidden`). 설정이 없으면 지금과 같음
-- **외부 연동 워커:** 0.73부터 mission을 거침(`external-link.md`): libworker가 `mission.send`로 감싸 보내고, mission이 `peers.json` `via`로 허락(운용 모드 범위 포함)을 본 뒤 같은 큐에. 읽기·`lease.renew`는 빠른 줄
+- **우선순위·명령 조건:** `priority.md`(보낸 곳 우선순위, 밀어내기, 잡아 두기), `conditions.md`(상태·지표·모드 조건, 안 맞으면 `forbidden`). 설정이 없으면 먼저 온 것이 먼저, 조건 없음
+- **외부 연동 워커:** mission을 거침(`external-link.md`): libworker가 `mission.send`로 감싸 보내고, mission이 `peers.json` `via`로 허락(운용 모드 범위 포함)을 본 뒤 같은 큐에. 읽기·`lease.renew`는 빠른 줄
 
 ## 3. 같은 역할에 동시에 온 명령
 
@@ -49,7 +49,7 @@
 | 한 번에 하나 | (대상, 역할)마다 보낸 명령의 응답(또는 시간 초과)이 오기 전에는 다음을 보내지 않는다 |
 | 대기 | 그동안 온 명령은 온 순서대로 큐에(기본 4개). 차면 바로 `busy "<대상>.<역할>: N commands waiting"` |
 | 시간 | 명령 하나 `command_timeout_ms`(기본 2000), 큐에서 기다린 시간 포함 상한 `total_timeout_ms`(기본 2800). 넘으면 `timeout`. 보낸 곳이 남은 시간 `deadline_ms`(게이트웨이는 명령 상한 − 200 ms 를 늘 붙임)를 실으면 큐 대기·보낸 뒤 대기 모두 그 안에 `timeout` 으로 답한다 — 화면에서 게이트웨이 상한을 낮춰도 mission 이 더 오래 붙잡지 않는다(아키텍처 기준 B13, 역할 정의 `mission` 1.4). 보낸 뒤 끝을 넘긴 명령은 대상의 답이 올 때까지 그 줄을 바쁨으로 두고, 늦게 온 답은 버린다 |
-| 순서 | 먼저 온 것이 먼저(우선순위 없음, 다음 판 규칙) |
+| 순서 | 먼저 온 것이 먼저(설정 `priority`가 없을 때, `priority.md`) |
 
 예: 화면 두 개가 같은 구동기 각도를 동시에 바꾸면 두 번째는 첫 번째가 끝난 뒤 보내지고, 셋째 넷째가 겹쳐 쌓이다 다섯째부터는 `busy`.
 
@@ -91,9 +91,9 @@
 | libworker | `origin`: 믿는 곳이면 씀, 아니면 무시 |
 | 동시성 | TSan |
 
-## 8. 이번 판에서 하지 않는 것
+## 8. 다른 설계서에 있는 것
 
-우선순위(누가 이기나), 모드 전환 허가, 명령 임대(끊기면 안전 상태), 외부 연동 워커를 mission으로, 화면 표시. 모두 규칙 데이터가 필요하거나 따로 정할 것이라 다음 판(design.md 15장 미룬 것과 같음).
+우선순위(`priority.md`), 모드 전환 허가(`conditions.md`), 명령 임대(`docs/command-lease.md`), 외부 연동 워커(`external-link.md`), 화면 표시(`ui/system-panel.md`).
 
 ## 9. 함께 정한 것 (2026-11-24)
 
@@ -103,6 +103,6 @@
 | 2 | 시간 | 명령 2 s, 기다림 포함 2.8 s(게이트웨이 3 s 안) |
 | 3 | 게이트웨이가 mission을 아는 법 | 계약: 역할 `mission`을 내보내는 워커. 설치됐는데 꺼져 있으면 503 |
 | 4 | 읽기 명령 | 늘 워커로 바로(판단이 없음) |
-| 5 | 외부 연동 워커 | 이번 판은 지금처럼 바로, 다음 판에 mission으로 |
+| 5 | 외부 연동 워커 | mission을 거침(`external-link.md`) |
 | 6 | 워커가 받는 보낸 곳 | `from: mission-manager`, `origin: <처음 보낸 곳>`(libworker, common 1.3) |
 | 7 | 허용 목록 | type `"command_entry": true` 매니저는 게이트웨이처럼 `"*"`·`trusted_from` |
