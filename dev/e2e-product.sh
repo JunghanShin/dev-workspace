@@ -170,6 +170,21 @@ printf 'evil\n' > "$W/evil.txt"; tar -C "$W" -czf "$W/evil.tar.gz" evil.txt
 bash /opt/e2e/current/install.sh --restore "$W/evil.tar.gz" --prefix /opt/e2e >/dev/null 2>&1 && fail "restore took an archive with other paths"
 echo "e2e: restore drill ${rto}s (RTO 120 s); foreign archive refused"
 
+# 5e) 계정 삭제(D5): 사용자를 만들어 로그인 → 지움 → 그 세션은 거절, 설정·상태 저장소 어디에도 이름이 없다
+#     (감사 기록 gw.log·저널은 남긴다 — docs/data-map.md 의 보관 기간까지)
+gw_as_ws() { setpriv --reuid="$(id -u ws)" --regid="$(id -g ws)" --init-groups env WORKSPACE_DATA=/opt/e2e/data HOME=/home/ws /opt/e2e/current/gateway/bin/gateway "$@"; }
+printf 'e2e-pass-1234\ne2e-pass-1234\n' | gw_as_ws user add e2edel viewer >/dev/null || fail "user add"
+cookie="$(curl -sk -D - -o /dev/null -H 'Content-Type: application/json' -d '{"name": "e2edel", "password": "e2e-pass-1234"}' \
+  https://127.0.0.1:8443/api/board/api/auth/login | sed -n 's/^[Ss]et-[Cc]ookie: \(workspace_session=[^;]*\).*/\1/p')"
+[[ -n "$cookie" ]] || fail "login as the new user"
+sleep 1.2  # 사용자 파일 다시 읽기(바뀐 시각)
+[[ "$(curl -sk -o /dev/null -w '%{http_code}' -b "$cookie" https://127.0.0.1:8443/api/board/workers)" == 200 ]] || fail "new user session"
+gw_as_ws user del e2edel >/dev/null || fail "user del"
+sleep 1.2
+[[ "$(curl -sk -o /dev/null -w '%{http_code}' -b "$cookie" https://127.0.0.1:8443/api/board/workers)" == 401 ]] || fail "deleted user's session still works"
+grep -rl e2edel /opt/e2e/data/config /opt/e2e/data/state 2>/dev/null && fail "deleted user's name left in config or state"
+echo "e2e: deleted account gone from config and state, its session refused"
+
 # 6) 고장 난 갱신(게이트웨이가 바로 끝남)은 install.sh 가 건강 확인에서 잡아 바로 전 판으로 되돌린다(O4)
 printf '#!/bin/sh\nexit 1\n' > "$ROOT/gateway/bin/gateway"
 git -C "$ROOT" add -A >/dev/null 2>&1
