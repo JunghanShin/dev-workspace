@@ -18,6 +18,8 @@
 #   /maps/<종류>/<z>/<x>/<y>: <폴더>/<종류>/<z>/<x>/<y>.png|.jpg(오프라인 타일) → 없으면 온라인에서 받아 <폴더>/cache에 캐시 → 그것도 안 되면 204
 #   RENDER_MAPS_ONLINE=on|off(기본 on): off면 오프라인 폴더만. RENDER_MAPS_CACHE_MB(기본 2048): 캐시 상한
 #   RENDER_MAPS_SOURCES: "<종류>=<주소 틀> ..."({z} {x} {y}), 기본 osm(OpenStreetMap)·satellite(Esri World Imagery)
+#     바깥 주소 통제(기준 S10): 루프백·사설망·링크 로컬(클라우드 메타데이터 169.254.*)·localhost 이름은 거절.
+#     RENDER_MAPS_ALLOW_PRIVATE=1 이면 사설망·루프백 허용(현장 안 타일 서버, 시험) — 메타데이터는 늘 거절
 #   로그인 켬이면 /media/와 같이 로그인한 사람만(모듈이 없으면 /maps/도 뺀다)
 # 이 스크립트를 직접 부르는 곳은 apply.sh(시작 셸·설정 탭 바로 적용이 같이 씀)와 시험
 # nginx에 ssl 모듈이 없으면 HTTPS를 빼고(경고), rewrite 모듈이 없으면 넘김만 뺀다.
@@ -154,6 +156,13 @@ if [[ "$maps" != off ]]; then
     name="${s%%=*}" url="${s#*=}"
     [[ "$name" =~ ^[a-z0-9_-]+$ && "$url" == http*://* ]] || { echo "render.sh: bad map source: $s" >&2; continue; }
     host="${url#*://}" host="${host%%/*}"
+    hn="${host%:*}"; hn="${hn#[}"; hn="${hn%]}"
+    if [[ "$hn" =~ ^(169\.254\.|fe80:) || "$hn" == metadata.google.internal ]]; then
+      echo "render.sh: map source $name points at a link-local/metadata address; skipped" >&2; continue
+    fi
+    if [[ "${RENDER_MAPS_ALLOW_PRIVATE:-0}" != 1 && ( "$hn" =~ ^(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|0\.|::1$|f[cd][0-9a-f]{2}:) || "$hn" == localhost || "$hn" == *.localhost ) ]]; then
+      echo "render.sh: map source $name points at a private address; skipped (RENDER_MAPS_ALLOW_PRIVATE=1 for a tile server on this network)" >&2; continue
+    fi
     up="${url//\{z\}/\$mt_z}" up="${up//\{x\}/\$mt_x}" up="${up//\{y\}/\$mt_y}"
     if [[ "$online" == on ]]; then fallback="@maps_$name"; else fallback="/_maps_none"; fi
     mapsloc+="

@@ -89,7 +89,7 @@ class NginxFront(unittest.TestCase):
         sources = "fake=http://127.0.0.1:%d/tiles/{z}/{x}/{y}.png dead=http://127.0.0.1:1/{z}/{y}/{x}" % cls.media.port
         subprocess.check_call(["bash", RENDER, conf, prefix, cls.sock, "127.0.0.1:%d" % cls.port, t.T["root"], "1"],
                               env=dict(os.environ, RENDER_MEDIA="127.0.0.1:%d" % cls.media.port, RENDER_MAPS=cls.maps,
-                                       RENDER_MAPS_SOURCES=sources))
+                                       RENDER_MAPS_SOURCES=sources, RENDER_MAPS_ALLOW_PRIVATE="1"))
         subprocess.check_call([NGINX, "-t", "-q", "-p", prefix, "-c", conf, "-g", "daemon off;"])
         cls.ng_log = open(os.path.join(prefix, "nginx.log"), "wb")
         cls.ng = subprocess.Popen([NGINX, "-p", prefix, "-c", conf, "-g", "daemon off;"], stdout=cls.ng_log, stderr=cls.ng_log)
@@ -612,6 +612,16 @@ class Render(unittest.TestCase):
         bad = self.render(mod, dict(RENDER_MAPS="/m", RENDER_MAPS_SOURCES="Bad=x ok=http://h/{z}/{x}/{y}"))
         self.assertIn("location ~ ^/maps/ok/", bad)
         self.assertNotIn("/maps/Bad/", bad)
+        # 바깥 주소 통제(기준 S10): 메타데이터·사설망·루프백 주소 틀은 거절, 사설망은 명시적으로 켤 때만
+        srcs = ("meta=http://169.254.169.254/{z}/{x}/{y} lan=http://192.168.1.5/{z}/{x}/{y} "
+                "lo=http://localhost:8000/{z}/{x}/{y} v6=http://[fd00::1]/{z}/{x}/{y} pub=https://t.example.org/{z}/{x}/{y}")
+        ssrf = self.render(mod, dict(RENDER_MAPS="/m", RENDER_MAPS_SOURCES=srcs))
+        self.assertIn("location ~ ^/maps/pub/", ssrf)
+        for name in ("meta", "lan", "lo", "v6"):
+            self.assertNotIn("/maps/%s/" % name, ssrf)
+        lan = self.render(mod, dict(RENDER_MAPS="/m", RENDER_MAPS_SOURCES=srcs, RENDER_MAPS_ALLOW_PRIVATE="1"))
+        self.assertIn("location ~ ^/maps/lan/", lan)
+        self.assertNotIn("/maps/meta/", lan)  # 메타데이터는 늘 거절
 
     def test_with_and_without_limit_conn(self):
         full = self.render("configure arguments: --with-http_ssl_module")
