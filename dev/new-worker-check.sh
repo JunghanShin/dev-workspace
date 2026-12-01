@@ -5,7 +5,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 TMP="$(mktemp -d /tmp/new-worker-check-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
-(cd "$ROOT" && git ls-files -co --exclude-standard -z | xargs -0 tar cf - 2>/dev/null) | (cd "$TMP" && tar xf -)
+# 목록은 tar 하나가 받는다(xargs 로 나누면 tar 가 여러 묶음을 이어 쓰고 받는 쪽은 첫 묶음만 푼다 — 파일이 많으면 빠짐)
+(cd "$ROOT" && git ls-files -co --exclude-standard -z | tar cf - --null -T - 2>/dev/null) | (cd "$TMP" && tar xf -)
 cd "$TMP" || exit 1
 git init -q && git add -A >/dev/null 2>&1  # 검사가 git ls-files 로 파일을 찾는다
 ok=1
