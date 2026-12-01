@@ -291,6 +291,22 @@ class EntryPoints(unittest.TestCase):
                 self.assertRegex(mtx, r"(?m)^%s:\s*(false|no)\s*$" % key)
 
 
+class Outbound(unittest.TestCase):
+    """바깥으로 나가는 주소는 통제한다(아키텍처 기준 S10). 플랫폼 C++ 에는 HTTP·이름 풀이 클라이언트가 없고(사용자가 준 URL 로
+    요청할 길이 없다), nginx 가 넘기는 곳은 게이트웨이·보드 안 MediaMTX·지도 타일(고정 목록, render.sh 가 사설망·메타데이터 거절)뿐"""
+    PROXY_TARGETS = {"http://gateway;", "http://gateway/api/auth/check;", "http://$media/;", "$up;"}
+
+    def test_no_outbound_client_in_platform(self):
+        got = WaitsAndThreads.scan(self, r"httplib::(?:SSL)?Client|curl_easy|getaddrinfo\(|gethostbyname")
+        self.assertEqual(got, {}, "플랫폼이 바깥으로 요청한다 — 주소를 통제하고(허용 목록·사설망 거절) 이 검사에 이유와 함께")
+
+    def test_proxy_targets_are_fixed(self):
+        seen = set()
+        for rel in ("gateway/nginx/render.sh", "gateway/nginx/nginx.conf.in"):
+            seen |= set(re.findall(r"^\s*proxy_pass\s+(\S+)", read(os.path.join(ROOT, rel)), re.M))
+        self.assertEqual(seen - self.PROXY_TARGETS, set(), "nginx 가 새 곳으로 넘긴다 — 요청 값($arg_·$http_)으로 주소를 만들지 않는다")
+
+
 class Secrets(unittest.TestCase):
     """저장소에 비밀값이 없다(아키텍처 기준 S3): 개인 키, 클라우드·깃허브·슬랙 키 모양, 코드에 박은 비밀번호·토큰 글자.
     자리 표시(@이름@, <이름>, ${…})는 비밀이 아니다"""
