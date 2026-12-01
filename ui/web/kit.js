@@ -37,6 +37,7 @@
 //   inputRows(w)                   워커 상태 inputs(입력 연결, design.md 6.6.7.4) → kvList 줄 [[입력, "상대 · 방법 · 문제"], ...]
 
 import { t as tr, addTexts } from "/i18n.js";
+import { checkObject, optVal } from "/config_check.js";
 const SVG = "http://www.w3.org/2000/svg";
 
 // 24x24, 선 굵기는 CSS(.icon)에서. 선(path d) 또는 [태그, 속성] 목록
@@ -535,80 +536,11 @@ export function download(name, text, type = "text/csv") {
 // 설정은 워커 폴더의 프리셋 파일(presets/<이름>.json, 깃)에 있다(design.md 6.3.1). 창 위에서 프리셋을 고르고,
 // 적용(임시: 저장하지 않고 이번 부팅 동안) / 저장(사용 중 프리셋에) / 새 이름으로 저장 / 이름 바꾸기 / 삭제
 
-const IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-const HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$/;
-const STREAM_URL_RE = /^(rtsp|rtsps|srt|udp|rtmp):\/\/[^/\s:]+(:\d{1,5})?(\/\S*)?$/;
-const optVal = (o) => (Array.isArray(o) ? o[0] : o);
 const optName = (o) => (Array.isArray(o) ? tr(String(o[1])) : String(o));  // 선택지 이름은 언어팩 아이디(워커 팩)
+const presetShown = (x) => (!x || !x.label || (x.name === "default" && x.label === "default") ? tr("kit.preset_default") : tr(x.label));  // 프리셋 이름(I6)
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const groupsOf = (schema) => (schema && schema.groups) || [];
-
-function checkNum(f, v, integer) {
-  if (typeof v !== "number" || !Number.isFinite(v) || (integer && !Number.isInteger(v))) return integer ? tr("kit.033") : tr("kit.034");
-  const lo = f.min, hi = f.max;
-  if ((lo != null && v < lo) || (hi != null && v > hi)) {
-    if (lo != null && hi != null) return tr("kit.035", lo, hi);
-    return lo != null ? tr("kit.036", lo) : tr("kit.037", hi);
-  }
-  return null;
-}
-
-function checkStr(f, v) {
-  if (typeof v !== "string") return tr("kit.038");
-  if (f.format === "ipv4" && !IPV4_RE.test(v)) return tr("kit.039");
-  if (f.format === "host_port") {
-    const i = v.lastIndexOf(":"), host = v.slice(0, i), port = v.slice(i + 1);
-    if (i <= 0 || !/^\d+$/.test(port) || +port < 1 || +port > 65535 || !HOST_RE.test(host)) return tr("kit.040");
-  }
-  if (f.format === "stream_url" && !STREAM_URL_RE.test(v)) return tr("kit.041");
-  if (f.format === "worker_id" && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(v)) return tr("kit.042");
-  if (f.pattern && !new RegExp(f.pattern).test(v)) return tr("kit.043");
-  return null;
-}
-
-function checkValue(f, v, path, errs) {
-  let m = null;
-  if (f.type === "string") m = checkStr(f, v);
-  else if (f.type === "int" || f.type === "number") m = checkNum(f, v, f.type === "int");
-  else if (f.type === "bool") m = typeof v === "boolean" ? null : tr("kit.044");
-  else if (f.type === "enum") m = (f.options || []).some((o) => optVal(o) === v) ? null : tr("kit.045");
-  else if (f.type === "list") {
-    if (!Array.isArray(v)) m = tr("kit.046");
-    else {
-      const seen = new Set();
-      v.forEach((item, i) => {
-        const p = `${path}[${i}]`;
-        if (!item || typeof item !== "object" || Array.isArray(item)) { errs[p] = tr("kit.047"); return; }
-        checkObject(f.fields || [], item, p + ".", errs);
-        const k = f.item_key && item[f.item_key];
-        if (typeof k === "string") {
-          if (seen.has(k)) errs[`${p}.${f.item_key}`] = tr("kit.048") + k;
-          seen.add(k);
-        }
-      });
-    }
-  } else if (f.type === "map") {
-    if (!v || typeof v !== "object" || Array.isArray(v)) m = tr("kit.049");
-    else for (const [k, x] of Object.entries(v)) {
-      const p = `${path}.${k}`;
-      const num = f.value_type === "int" || f.value_type === "number";
-      const e = f.key_pattern && !new RegExp(f.key_pattern).test(k) ? tr("kit.050") + (k || tr("kit.051"))
-        : num ? checkNum(f, x, f.value_type === "int") : typeof x === "string" ? null : tr("kit.038");
-      if (e) errs[p] = e;
-    }
-  }
-  if (m) errs[path] = m;
-}
-
-function checkObject(fields, obj, prefix, errs) {
-  for (const f of fields) {
-    const v = obj[f.key];
-    if (v === undefined || v === null) { if (f.required) errs[prefix + f.key] = tr("kit.052"); continue; }
-    checkValue(f, v, prefix + f.key, errs);
-  }
-  return errs;
-}
 
 // 입력 글자 → 값. 숫자 칸에 숫자가 아닌 글자는 그대로 두어 오류로 보여 준다
 function parseInput(raw, numType) {
@@ -678,7 +610,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     const pending = changedKeys(st.current);  // 워커가 지금 쓰는 값과 다른 칸
     const live = pending.length && pending.every((k) => st.liveKeys.includes(k));
     const n = Object.keys(errs).length;
-    const label = (st.presets.find((x) => x.name === st.preset) || {}).label || st.preset;
+    const label = presetShown(st.presets.find((x) => x.name === st.preset) || { label: st.preset });
     status.textContent = n ? tr("kit.067", n)
       : `${changed.length ? tr("kit.068", changed.length) : tr("kit.069", label)}`
         + (pending.length ? tr("kit.072", live ? tr("kit.070") : tr("kit.071")) : "")
@@ -869,7 +801,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
   }
 
   function renderPresets() {
-    presetSel.replaceChildren(...st.presets.map((x) => { const shown = !x.label || (x.name === "default" && x.label === "default") ? tr("kit.preset_default") : x.label; const o = el("option", null, shown + (x.name !== shown ? ` (${x.name})` : "") + (x.unreadable ? " " + tr("kit.preset_unreadable") : "")); o.value = x.name; return o; }));
+    presetSel.replaceChildren(...st.presets.map((x) => { const shown = presetShown(x); const o = el("option", null, shown + (x.name !== shown ? ` (${x.name})` : "") + (x.unreadable ? " " + tr("kit.preset_unreadable") : "")); o.value = x.name; return o; }));
     if (!st.presets.some((x) => x.name === st.preset)) {  // 파일이 아직 없는 프리셋(type 기본값으로 도는 중)
       const o = el("option", null, tr("kit.088", st.preset));
       o.value = st.preset;
@@ -910,7 +842,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
 
   async function usePreset(name) {
     if (name === st.preset) return;
-    const label = (st.presets.find((x) => x.name === name) || {}).label || name;
+    const label = presetShown(st.presets.find((x) => x.name === name) || { label: name });
     if (!confirm(tr("kit.093", label, running() ? tr("kit.091") : "", changedKeys().length ? tr("kit.092") : ""))) {
       presetSel.value = st.preset;
       return;

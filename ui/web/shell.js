@@ -8,7 +8,7 @@
 // 실시간 값은 ctx.stream(id, hz, onLine) → 끊기 함수(streams.js: 화면 하나에 스트림 연결 하나, docs/stream-mux.md).
 // mount에서 부르고 unmount에서 돌려받은 함수를 부른다(빠뜨려도 셸이 패널을 내릴 때 끊는다).
 
-import { t as tr, addPanelPack } from "/i18n.js";
+import { t as tr, addPanelPack, addTexts } from "/i18n.js";
 import * as ui from "/kit.js";
 import * as sys from "/system.js";
 import * as streams from "/streams.js";
@@ -142,10 +142,14 @@ async function confirmText(id, cmd) {
       for (const part of Object.values(io.includes || {})) add((part || {}).commands);
       for (const role of Object.values(io.provides || {})) add((role || {}).commands);
     }
+    try {  // 계약의 확인 글은 아이디(I6): 그 워커의 팩(get_schema texts)으로 찾는다
+      const r = await fetch(`/api/board/workers/${encodeURIComponent(id)}/schema`);
+      if (r.ok) addTexts((await r.json()).texts);
+    } catch { /* 팩이 없으면 아이디 그대로 */ }
     c = ioCache[id] = { at: Date.now(), defs };
   }
   const d = c.defs[cmd];
-  return d && typeof d.confirm === "string" && d.confirm.trim() ? d.confirm : null;
+  return d && typeof d.confirm === "string" && d.confirm.trim() ? tr(d.confirm) : null;
 }
 
 // 같은 명령 한 번만(docs/command-path.md 4.3): 명령마다 request_id 를 붙이고, 답을 못 받고 끝난(504·망 오류) 같은 명령을
