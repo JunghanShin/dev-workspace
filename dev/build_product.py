@@ -357,6 +357,12 @@ def stage_tree(product, info, stage, version):
                       ("PRODUCT_LOGIN", login_of(product)),
                       ("PRODUCT_CONFIG_WRITE", "1" if product.get("config_write") else "0")):
         open(os.path.join(stage, name), "w").write(val + "\n")
+    # 포트(기준 C14): 같은 보드의 다른 제품과 겹치지 않게 제품이 선언한다. install.sh 가 처음 한 번 넣고 겹침을 검사
+    ports = product.get("ports") or {}
+    with open(os.path.join(stage, "PRODUCT_PORTS"), "w") as f:
+        for key, env in (("rest", "WORKSPACE_REST_PORT"), ("https", "WORKSPACE_HTTPS_PORT")):
+            if key in ports:
+                f.write("%s=%d\n" % (env, ports[key]))
 
 
 def compile_apps(stage, version, runner):
@@ -482,6 +488,11 @@ def build(a):
         product["power_mode"] = a.power_mode
     if a.login:  # 로그인 넣기(on/off): 고른 값이 product.json보다 우선
         product["login"] = a.login == "on"
+    ports = product.get("ports") or {}
+    if not isinstance(ports, dict) or set(ports) - {"rest", "https"} or \
+            any(not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= 65535 for v in ports.values()) or \
+            len(set(ports.values())) != len(ports):
+        raise BuildError("srv.build.bad_ports", "bad ports: {0} (rest, https: distinct integers 1-65535)", repr(product.get("ports")))
     if not re.match(r"^[A-Za-z0-9_]{1,32}$", product.get("power_mode") or "keep"):
         raise BuildError("srv.build.bad_power_mode", "bad power_mode: {0}", repr(product.get("power_mode")))
     benv = board_env()

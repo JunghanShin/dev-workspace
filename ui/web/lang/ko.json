@@ -192,6 +192,7 @@
  "srv.build.no_board": "컴파일할 aarch64 보드를 WORKSPACE_BOARD(dev/board.env)에 정하세요(Nuitka)",
  "srv.build.no_release": "{0}/{1} 없음: dev/release-worker.sh {2} 로 확정하세요",
  "srv.build.bad_power_mode": "전원 모드 값이 맞지 않습니다: {0}",
+ "srv.build.bad_ports": "포트 값이 맞지 않습니다(rest·https, 1–65535 서로 다른 정수): {0}",
  "srv.build.checks_failed": "점검 실패: {0}",
  "srv.build.failed": "빌드 실패: {0}",
  "srv.build.exit": "끝남(코드 {0})",
