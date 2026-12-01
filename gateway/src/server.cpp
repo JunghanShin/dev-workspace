@@ -851,6 +851,7 @@ Reply Gateway::health(const std::string& query) {
     Json o = Json::object();
     o["rest"] = "ok";
     o["manager"] = manager;
+    if (const std::string rel = env_or("WORKSPACE_RELEASE", ""); !rel.empty()) o["release"] = rel;  // 실행 중 판 = 설치한 판(O11)
     // ?detail=1: 게이트웨이 속사정(신분 확인·모드·명령 기록·캐시). 기본 답은 지금 REST와 같게 둔다
     const Params p = parse_qs(query);
     auto it = p.find("detail");

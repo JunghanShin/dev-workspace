@@ -196,6 +196,9 @@ done < "$DATA/run/payload.env"
 
 # ---- 3. 실행·감시 ---------------------------------------------------------------------
 export WORKSPACE_DATA="$DATA" WORKSPACE_ROOT="$ROOT" PYTHONDONTWRITEBYTECODE=1
+# 실행 중인 판(기준 O11): 제품 묶음이면 VERSION(설치한 판), 워크스페이스면 비움. 게이트웨이 /health 가 내보인다
+WORKSPACE_RELEASE="$(cat "$ROOT/VERSION" 2>/dev/null || true)"  # 워크스페이스(개발)에는 VERSION 이 없다
+export WORKSPACE_RELEASE
 unset WORKSPACE_MANAGER_SETTINGS WORKSPACE_MANAGER_SOCKET
 
 OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)"
