@@ -869,8 +869,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
   }
 
   function renderPresets() {
-    presetSel.replaceChildren(...st.presets.map((x) => { const shown = !x.label || (x.name === "default" && x.label === "default") ? tr("kit.preset_default") : x.label;  // 기본 프리셋 이름은 언어팩 글
-      const o = el("option", null, shown + (x.name !== shown ? ` (${x.name})` : "") + (x.unreadable ? " " + tr("kit.preset_unreadable") : "")); o.value = x.name; return o; }));
+    presetSel.replaceChildren(...st.presets.map((x) => { const shown = !x.label || (x.name === "default" && x.label === "default") ? tr("kit.preset_default") : x.label; const o = el("option", null, shown + (x.name !== shown ? ` (${x.name})` : "") + (x.unreadable ? " " + tr("kit.preset_unreadable") : "")); o.value = x.name; return o; }));
     if (!st.presets.some((x) => x.name === st.preset)) {  // 파일이 아직 없는 프리셋(type 기본값으로 도는 중)
       const o = el("option", null, tr("kit.088", st.preset));
       o.value = st.preset;
