@@ -179,7 +179,7 @@ Python 판과 다른 점(더한 것): 위 3장 경로 전부, `GET /health?detai
 | 시작 셸 | 게이트웨이만 띄운다(`WORKSPACE_REST_IMPL`·`config/rest_impl` 없어짐). 실행 파일이 없으면 화면·REST 없이 Manager만 돌고 로그에 `dev/release-worker.sh gateway`를 안내. nginx 규칙은 그대로 |
 | PC 개발 실행 | `dev/workspace-dev.sh`가 process-manager·게이트웨이를 `~/.cache/workspace-dev/<저장소 폴더>/`에 PC용으로 빌드(바뀐 것만)해 띄운다. 다른 빌드는 `WORKSPACE_MANAGER_BIN`·`WORKSPACE_GATEWAY_BIN`. nginx 없이 게이트웨이가 포트를 직접 |
 | 제품 묶음 | `build_product.py`가 C++ 확정 실행 파일(`manager/bin/process-manager`, `gateway/bin/gateway`)과 `gateway/nginx/`를 넣고 심볼을 지운다. Python Manager·REST 컴파일은 뺌(logger·시스템 모니터만 남음). 확정 파일이 없으면 빌드 실패 |
-| 제품 첫 계정 | `install.sh`가 사용자가 없으면 `admin`(maintainer, 무작위 비밀번호)과 원격 화면 토큰 `remote`를 만들어 설치 출력에 한 번 보여 준다(옛 `WORKSPACE_REST_TOKEN` 만들기 대신). 7장 두 미결 해결 |
+| 제품 첫 계정 | `install.sh`가 사용자가 없으면 `admin`(maintainer, 무작위 비밀번호)과 원격 화면 토큰 `remote`를 만들어 root 만 읽는 파일 `<PREFIX>/first-account.txt`(0600)에 둔다 — 설치 출력·로그에는 찍지 않는다(기준 S3). 읽고 비밀번호를 바꾼 뒤 지운다(`--purge` 도 지움). 7장 두 미결 해결 |
 | 지운 것 | `rest/workspace_rest/`(약 1,600줄), `rest/test_stream.py`(같은 SSE 동작은 수락 시험·`test_nginx_front`가 봄) |
 | 시험 | `rest/test_rest_accept.py`는 게이트웨이 전용(`REST_BIN` 없으면 건너뜀). 정답 기준: 워크스페이스 정보는 `rest/reference_profile.py`(옛 Python 코드를 시험 기준으로만 남김), 로그 끝은 시험 안 `tail()`, 지난 지표는 logger의 `workspace_history`. 같은 포트 재시작 시험은 게이트웨이 → 게이트웨이 |
 

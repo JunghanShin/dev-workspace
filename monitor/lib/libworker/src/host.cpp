@@ -270,6 +270,7 @@ void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
     try {
         req = Json::parse(line);
     } catch (const std::exception&) {
+        // 깨진 줄: req 가 비어 아래 검사가 bad_request 로 답한다
     }
     if (!req.is_object() || !req.contains("cmd") || !req["cmd"].is_string())
         return reply(error_reply("bad_request", "request must be {\"cmd\": \"...\", \"args\": {...}}"));

@@ -121,6 +121,8 @@ private:
     std::vector<int> last_pgids_;
     bool stopping_ = false;
     std::string access_mode_ = "operation";  // 게이트웨이가 알려 줌(set_access_mode). 저장하지 않음
+    // 운용/개발 판단은 여기 한 곳(아키텍처 기준 A2)
+    bool development() const { return access_mode_ == "development"; }
     Json connections_ = Json::object();      // connections.json 내용(없으면 빈 객체)
     std::string connections_error_;          // 마지막 읽기 오류(깨진 파일이면 직전 값을 씀)
     long long connections_mtime_ = -1;

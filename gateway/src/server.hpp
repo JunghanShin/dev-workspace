@@ -135,6 +135,8 @@ public:
         std::string mode = "development", since, by;
     };
     Mode mode();
+    // 운용/개발 판단은 여기 한 곳(아키텍처 기준 A2). 관리 조작·쓰기는 개발에서만 — 아니면 development_required()
+    bool development();
 
     // 신분 확인 묶음: 설정 탭에서 로그인을 켜고 끄면 통째로 바꿔 끼운다(docs/live-settings.md).
     // 요청은 시작할 때 하나를 잡아 끝까지 쓴다(중간에 바뀌어도 그 요청은 같은 것으로)

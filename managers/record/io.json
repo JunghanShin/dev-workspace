@@ -2,5 +2,6 @@
   "provides": [],
   "uses": {
     "streams": {"from": "*", "many": true, "description": "기록할 스트림: 자기 말고 모든 워커·매니저(docs/managers.md 5장)"}
-  }
+  },
+  "check": {"description": "출력 대조(design.md 6.6.7.2, 기준 I1): 기본 프리셋으로 혼자 띄워(Manager·다른 매니저 없음) 실제 출력을 정의와 대조", "preset": "default", "listen_s": 3}
 }

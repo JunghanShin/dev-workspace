@@ -44,7 +44,7 @@ bin_ok() { [[ -f "$BIN" ]] && [[ "$(sha "$BIN")" == "$BIN_SHA256" ]]; }
 
 # 원격 중계 대상(설정의 runOnAvailable 끝 주소). relay_target <설정 파일>
 relay_target() {
-  grep -E '^[[:space:]]*runOnAvailable:' "$1" 2>/dev/null | grep -oE 'rtsps?://[^ ]+$' | grep -v 127.0.0.1 | head -1 || true
+  grep -E '^[[:space:]]*runOnAvailable:' "$1" 2>/dev/null | grep -oE 'rtsps?://[^ ]+$' | grep -v 127.0.0.1 | head -1 || true  # 원격 중계 주소가 없을 수 있다(빈 값)
 }
 
 # ---- 1. 이미 설치되어 있는지 ------------------------------------------------------------
@@ -66,7 +66,7 @@ ours_pid="$(systemctl show -p MainPID --value "$UNIT" 2>/dev/null || echo 0)"
 foreign_pids=()
 while read -r pid; do
   if [[ -n "$pid" && "$pid" != "$ours_pid" ]]; then foreign_pids+=("$pid"); fi
-done < <(pgrep -x mediamtx || true)
+done < <(pgrep -x mediamtx || true)  # 떠 있는 것이 없으면 빈 목록
 port_user=""
 if [[ "$ours_active" == no ]] && ss -Hltn "sport = :$RTSP_PORT" 2>/dev/null | grep -q .; then
   port_user="$(ss -Hltnp "sport = :$RTSP_PORT" 2>/dev/null | grep -oE 'users:\(\("[^"]+"' | head -1 | cut -d'"' -f2)"
@@ -76,7 +76,7 @@ fi
 if (( ${#foreign_units[@]} > 0 || ${#foreign_pids[@]} > 0 )) || [[ -n "$port_user" ]]; then
   log "a media server is already installed outside the workspace; leaving it as is"
   for f in "${foreign_units[@]}"; do
-    log "  service: $f ($(systemctl is-active "$(basename "$f")" 2>/dev/null || true))"
+    log "  service: $f ($(systemctl is-active "$(basename "$f")" 2>/dev/null || true))"  # 상태 글만 보여 줌
   done
   for pid in "${foreign_pids[@]}"; do
     log "  process: $pid $(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"

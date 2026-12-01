@@ -601,7 +601,7 @@ std::optional<Json> App::check_write(const Json& req, const std::optional<std::s
         if (cfg.is_object() && cfg.contains("sim")) return error("bad_request", "sim (fake device) not allowed in product");
     }
     // 매니저는 운용 모드에서 정지·설정 바꾸기를 막는다(docs/managers.md 9장 2). 다시 켜기(start)는 됨. 모든 클라이언트에
-    if (op != "start" && op != "set_connections" && jget(req, "id").is_string() && access_mode_ != "development" &&
+    if (op != "start" && op != "set_connections" && jget(req, "id").is_string() && !development() &&
         sup_.is_manager(jget(req, "id").get<std::string>())) {
         Json e = error("forbidden", "managers can be stopped or reconfigured only in development mode");
         e["need"] = "development";
@@ -619,7 +619,7 @@ std::optional<Json> App::check_write(const Json& req, const std::optional<std::s
     }
     // 운용 모드에서는 관리 조작(시작·정지·설정·연결 선언)을 개발 모드에서만(docs/command-path.md 3·5장 ③).
     // 화면의 같은 요청은 게이트웨이가 먼저 막는다. 게이트웨이(rest)는 사용자 역할과 함께 직접 판단하므로 여기서 보지 않음
-    if (cfg_.api_workers.count(*client) && access_mode_ != "development") {
+    if (cfg_.api_workers.count(*client) && !development()) {
         Json e = error("forbidden", "development mode required");
         e["need"] = "development";
         return e;

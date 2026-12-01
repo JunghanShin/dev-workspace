@@ -62,7 +62,7 @@ if (( $# == 0 )); then
   fi
   stop_previous
   systemctl start "$UNIT"
-  systemctl --no-pager status "$UNIT" --lines=15 || true
+  systemctl --no-pager status "$UNIT" --lines=15 || true  # 보여 주기만(멈춰 있어도 3을 돌려줌)
   exit 0
 fi
 
@@ -198,15 +198,6 @@ export WORKSPACE_DATA="$DATA" WORKSPACE_ROOT="$ROOT" PYTHONDONTWRITEBYTECODE=1
 unset WORKSPACE_MANAGER_SETTINGS WORKSPACE_MANAGER_SOCKET
 
 OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)"
-run_as_owner() {  # run_as_owner <PYTHONPATH> <모듈> [환경 KEY=VALUE...]
-  local pypath="$1" module="$2" cmd; shift 2
-  # 제품 묶음: app/<모듈>/<모듈>(Nuitka로 컴파일한 실행 파일)이 있으면 그것을, 없으면 python3 -m <모듈>
-  if [[ -x "$ROOT/app/$module/$module" ]]; then cmd=("$ROOT/app/$module/$module"); else cmd=("$PY" -m "$module"); fi
-  env "$@" PYTHONPATH="$pypath" HOME="$OWNER_HOME" USER="$OWNER" LOGNAME="$OWNER" \
-    setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups \
-    "${cmd[@]}" &
-}
-
 alive() { [[ -n "${1:-}" ]] && kill -0 "$1" 2>/dev/null; }
 
 stop_pid() {  # stop_pid <pid> <이름> <timeout s>

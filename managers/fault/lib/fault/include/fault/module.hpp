@@ -60,6 +60,8 @@ private:
     std::map<uint64_t, std::pair<std::string, size_t>> sent_;  // CommandClient 번호 → (이상, 대응 칸)
     std::vector<Json> pending_events_;
     std::string access_mode_ = "operation";
+    // 운용/개발 판단은 여기 한 곳(아키텍처 기준 A2)
+    bool development() const { return access_mode_ == "development"; }
     bool dirty_ = true;
     uint64_t seq_ = 0, ev_seq_ = 0, ticks_ = 0, raised_ = 0, escalated_ = 0, actions_ = 0, action_failed_ = 0;
     worker::TimePoint next_pub_{}, next_kf_{}, next_sync_{}, next_eval_{};

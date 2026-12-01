@@ -1,0 +1,59 @@
+{
+  "name": "self",
+  "version": "1.0",
+  "description": "매니저 정의: payload-manager 의 상태(get_status payload 칸)·지표(워크스페이스 design.md 6.6.7.1, 아키텍처 기준 I1). 출력 대조(dev/test_io_output.py)가 혼자 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
+  "include": [],
+  "status": {
+    "payload": {
+      "type": "object",
+      "required": [
+        "health_link",
+        "modules",
+        "pm_link",
+        "running"
+      ],
+      "properties": {
+        "health_link": {
+          "type": "boolean"
+        },
+        "modules": {
+          "type": "integer"
+        },
+        "pm_link": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "metrics": {
+    "payload_modules": {
+      "type": "integer"
+    },
+    "payload_running": {
+      "type": "integer"
+    },
+    "payload_power_requests": {
+      "type": "integer"
+    },
+    "payload_power_failed": {
+      "type": "integer"
+    },
+    "payload_pm_link": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    },
+    "payload_health_link": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    }
+  }
+}

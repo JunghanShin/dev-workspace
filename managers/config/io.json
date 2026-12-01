@@ -1,4 +1,5 @@
 {
   "provides": ["config"],
-  "uses": {}
+  "uses": {},
+  "check": {"description": "출력 대조(design.md 6.6.7.2, 기준 I1): 기본 프리셋으로 혼자 띄워(Manager·다른 매니저 없음) 실제 출력을 정의와 대조", "preset": "default", "listen_s": 3, "calls": [{"cmd": "config.versions"}, {"cmd": "config.snapshots"}]}
 }

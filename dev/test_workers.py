@@ -93,6 +93,246 @@ class LibCopies(unittest.TestCase):
                 _, diff, err = filecmp.cmpfiles(orig, copy, got, shallow=False)
                 self.assertEqual(diff + err, [], "내용이 다른 파일")
 
+    def test_third_party_copies_match(self):
+        """바깥 라이브러리 사본(third_party)은 같은 판 하나(A11): 원본 = 틀 lib/libworker/third_party"""
+        orig = os.path.join(TEMPLATE, "lib", "libworker", "third_party")
+        for path in glob.glob(os.path.join(ROOT, "**", "third_party", "nlohmann", "*"), recursive=True):
+            if "/build" in path:
+                continue
+            rel = os.path.relpath(path, ROOT)
+            with self.subTest(copy=rel):
+                self.assertTrue(filecmp.cmp(path, os.path.join(orig, "nlohmann", os.path.basename(path)), shallow=False), "판이 다르다")
+
+
+class Swallowing(unittest.TestCase):
+    """이유 없이 실패를 삼키지 않는다(아키텍처 기준 C11): 셸의 `|| true` 는 값 받기 `$(…)` 안이거나 같은 줄에 이유(#),
+    C++ 빈 catch 는 안에 이유 주석"""
+
+    def shell_files(self):
+        out = []
+        for path in glob.glob(os.path.join(ROOT, "**", "*.sh"), recursive=True) + glob.glob(os.path.join(ROOT, "install", "bin", "*")):
+            rel = os.path.relpath(path, ROOT)
+            if rel.startswith(("build", ".git")) or "/build" in rel or not os.path.isfile(path):
+                continue
+            out.append(path)
+        return sorted(set(out))
+
+    def test_shell_or_true_has_a_reason(self):
+        bad = []
+        for path in self.shell_files():
+            for n, line in enumerate(read(path).splitlines(), 1):
+                code = line.split(" #", 1)[0]
+                if not re.search(r"\|\|\s*(true|:)\b", code) or line.lstrip().startswith("#"):
+                    continue
+                inside_capture = re.search(r"\$\([^)]*\|\|\s*(true|:)", code)
+                if not inside_capture and " #" not in line:
+                    bad.append("%s:%d" % (os.path.relpath(path, ROOT), n))
+        self.assertEqual(bad, [], "`|| true` 에 이유가 없다(같은 줄 # 이유)")
+
+    def test_cpp_empty_catch_has_a_reason(self):
+        bad = []
+        tops = [os.path.join(ROOT, t) for t in ("gateway", "manager", "monitor")] + workers(with_template=True) + list(PLATFORM_WORKERS)
+        seen = set()
+        for top in tops:
+            for path in sources(top):
+                rel = os.path.relpath(path, ROOT)
+                if rel in seen or "/third_party/" in rel or "/test/" in rel or ("/lib/libworker/" in rel and not rel.startswith("workers/_template/")):
+                    continue
+                seen.add(rel)
+                for m in re.finditer(r"catch\s*\([^)]*\)\s*\{\s*\}", read(path)):
+                    bad.append("%s:%d" % (rel, read(path)[:m.start()].count("\n") + 1))
+        self.assertEqual(bad, [], "빈 catch — 왜 삼켜도 되는지 안에 적는다")
+
+
+class SizeRatchet(unittest.TestCase):
+    """파일 크기 래칫(아키텍처 기준 A19): 새 파일은 LIMIT 줄까지, 이미 넘은 파일은 장부의 줄 수를 넘지 못한다.
+    줄면 장부를 낮춘다(50줄 넘게 줄었는데 장부가 그대로면 실패 — 줄기만)"""
+    LIMIT = 800
+    OVER = {
+        "gateway/src/server.cpp": 1380,
+        "manager/core/supervisor.cpp": 1320,
+        "ui/web/kit.js": 1015,
+        "manager/src/app.cpp": 960,
+        "workers/_template/lib/libworker/src/host.cpp": 955,
+    }
+
+    def test_sizes(self):
+        import subprocess
+        files = subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp", "*.py", "*.js", "*.sh"],
+                               capture_output=True, text=True).stdout.split()
+        grown, stale = [], []
+        for rel in files:
+            if "third_party/" in rel or "/test/" in rel or os.path.basename(rel).startswith("test_"):
+                continue
+            if "/lib/libworker/" in rel and not rel.startswith("workers/_template/"):
+                continue  # 사본(원본과 같음 검사)
+            path = os.path.join(ROOT, rel)
+            if not os.path.exists(path):
+                continue
+            n = sum(1 for _ in open(path, encoding="utf-8", errors="replace"))
+            cap = self.OVER.get(rel, self.LIMIT)
+            if n > cap:
+                grown.append("%s: %d > %d" % (rel, n, cap))
+            elif rel in self.OVER and n + 50 < cap:
+                stale.append("%s: %d (장부 %d)" % (rel, n, cap))
+        self.assertEqual(grown, [], "파일이 상한을 넘었다 — 나눈다")
+        self.assertEqual(stale, [], "줄어든 파일의 장부를 낮춘다")
+
+
+class WaitsAndThreads(unittest.TestCase):
+    """상한 없는 대기(B5)·감시 밖 스레드(B8) 장부. 새로 생기면 실패 — 상한을 두거나, 정말 필요하면 이유와 함께 장부에"""
+    RAW_WAITS = {  # 파일 → 개수(이유)
+        "gateway/src/server.cpp": 1,                     # HTTP 풀 쉬는 스레드: 일이 오거나 멈출 때만 깸(1 s 마다 깨면 48개가 CPU 0.5 %)
+        "gateway/src/proc.cpp": 1,                       # SIGKILL 뒤 회수(바로 끝난다)
+        "manager/src/spawner.cpp": 1,                    # exec 실패 자식 회수(이미 끝남)
+        "workers/_template/lib/libworker/src/child.cpp": 1,  # SIGKILL 뒤 회수
+    }
+    UNWATCHED_THREADS = {  # ThreadWatch(beat) 밖에서 도는 스레드를 만드는 파일(이유)
+        "gateway/src/productbuild.cpp": "빌드 출력 읽기 — 빌드가 끝나면 끝남, 멈춰도 요청을 막지 않음",
+        "gateway/src/recorder.cpp": "명령 기록 쓰기 — 큐가 차면 버림(요청을 막지 않음)",
+        "gateway/src/server.hpp": "HTTP 받기(gw.listen) — 받기는 httplib 안, 풀 스레드가 beat",
+        "manager/src/store.cpp": "파일 쓰기 작업 — 상한 있는 큐, 결과는 루프가 시간 상한으로 기다림",
+        "workers/_template/lib/libframebus/src/framebus.cpp": "프레임 버스 연결 받기 — 쓰는 쪽 루프와 따로",
+        "workers/_template/lib/libvideo/src/feeder.cpp": "영상 넣기 — 외부 파이프라인 속도",
+        "workers/_template/lib/libvideo/src/tap.cpp": "영상 자식 출력 읽기",
+    }
+    WATCHED_THREADS = {"gateway/src/hub.cpp", "gateway/src/mgr_cache.cpp", "workers/_template/lib/libworker/src/thread.cpp"}
+
+    def scan(self, pattern):
+        import subprocess
+        got = {}
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "*.cpp", "*.hpp"], capture_output=True, text=True).stdout.split():
+            if "third_party/" in rel or "/test/" in rel or re.match(r"(managers/[a-z]+|monitor|workers/replay|gateway|manager)/lib/", rel):
+                continue
+            path = os.path.join(ROOT, rel)
+            if not os.path.exists(path):
+                continue
+            n = sum(len(re.findall(pattern, l.split("//", 1)[0])) for l in open(path, encoding="utf-8", errors="replace"))
+            if n:
+                got[rel] = n
+        return got
+
+    def test_raw_waits_are_ledgered(self):
+        got = self.scan(r"\.wait\(\s*(?:lock|lk|l)\s*[,)]|waitpid\([^;]*,\s*0\s*\)|\bpoll\([^;]*,\s*-1\s*\)")
+        self.assertEqual(got, self.RAW_WAITS, "상한 없는 대기가 장부와 다르다")
+
+    def test_python_command_replies_are_bounded(self):
+        """Python CommandClient 응답 큐도 상한(B6): 꺼내지 않으면 오래된 답부터 버리고 센다"""
+        import time
+        sys.path.insert(0, os.path.join(TEMPLATE, "python"))
+        try:
+            import workspace_worker as ww
+        finally:
+            sys.path.pop(0)
+        c = ww.CommandClient("nobody", socket_path="/nonexistent/x.sock", timeout=0.1, queue_size=2)
+        c.start()
+        try:
+            for _ in range(5):  # 보내는 큐도 2칸이라 하나씩(답이 쌓이는 쪽을 본다)
+                self.assertNotEqual(c.send("x.y"), 0)
+                end = time.monotonic() + 2
+                while time.monotonic() < end and not c._req.empty():
+                    time.sleep(0.01)
+                time.sleep(0.05)
+            end = time.monotonic() + 5
+            while time.monotonic() < end and c.dropped_replies < 3:
+                time.sleep(0.02)
+            got = [c.next(), c.next(), c.next()]
+            self.assertEqual(c.dropped_replies, 3)
+            self.assertEqual([g[0] for g in got if g], [4, 5])
+        finally:
+            c.stop()
+
+    def test_threads_are_watched_or_ledgered(self):
+        got = set(self.scan(r"std::thread\s*\(|std::thread\s*>|pthread_create"))
+        self.assertEqual(sorted(got - set(self.UNWATCHED_THREADS) - self.WATCHED_THREADS), [], "새 스레드: WorkerThread·beat 로 감시하거나 장부에")
+        self.assertEqual(sorted((set(self.UNWATCHED_THREADS) | self.WATCHED_THREADS) - got), [], "장부에 있는데 스레드를 더 만들지 않는다 — 지운다")
+
+
+class EntryPoints(unittest.TestCase):
+    """입구 표(docs/entrypoints.md, 기준 S1·S8)와 설정이 같다: 열린 포트 집합, 닫아 둔 MediaMTX 기능"""
+
+    def documented(self):
+        return {int(p) for p in re.findall(r"^\| `:(\d+)` \|", read(os.path.join(ROOT, "docs", "entrypoints.md")), re.M)}
+
+    def configured(self):
+        ports = set()
+        mtx = read(os.path.join(ROOT, "install", "config", "mediamtx.yml"))
+        on = {k for k, v in re.findall(r"^(\w+):\s*(true|yes)\s*$", mtx, re.M)}
+        for key, port in re.findall(r"^(\w+?)(?:Local\w*)?Address:\s*:(\d+)\s*$", mtx, re.M):
+            proto = "rtsp" if key in ("rtp", "rtcp") else key
+            if proto in on:
+                ports.add(int(port))
+        env = read(os.path.join(ROOT, "install", "config", "workspace.env"))
+        ports.add(int(re.search(r"^WORKSPACE_REST_PORT=(\d+)", env, re.M).group(1)))
+        ports.add(int(re.search(r"^#?WORKSPACE_HTTPS_PORT=(\d+)", env, re.M).group(1)))
+        main = read(os.path.join(ROOT, "gateway", "src", "main.cpp"))
+        ports.add(int(re.search(r'map_text\.empty\(\) \? "(\d+)"', main).group(1)))  # 영상 로그인 판정
+        return ports
+
+    def test_ports_match_the_table(self):
+        self.assertEqual(sorted(self.configured()), sorted(self.documented()))
+
+    def test_mediamtx_extras_stay_off(self):
+        mtx = read(os.path.join(ROOT, "install", "config", "mediamtx.yml"))
+        for key in ("api", "metrics", "pprof", "playback", "rtmp", "moq"):
+            with self.subTest(key=key):
+                self.assertRegex(mtx, r"(?m)^%s:\s*(false|no)\s*$" % key)
+
+
+class Secrets(unittest.TestCase):
+    """저장소에 비밀값이 없다(아키텍처 기준 S3): 개인 키, 클라우드·깃허브·슬랙 키 모양, 코드에 박은 비밀번호·토큰 글자.
+    자리 표시(@이름@, <이름>, ${…})는 비밀이 아니다"""
+    PATTERNS = {
+        "private key": r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----",
+        "aws key": r"AKIA[0-9A-Z]{16}",
+        "github token": r"gh[pousr]_[A-Za-z0-9]{36}",
+        "slack token": r"xox[baprs]-[A-Za-z0-9-]{10,}",
+        "hard-coded secret": r"(?i)\b(?:password|passwd|secret|api_key|token)\s*[:=]\s*['\"]([^'\"\s]{8,})['\"]",
+    }
+
+    def test_no_secrets_in_repo(self):
+        import subprocess
+        found = []
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split():
+            if rel.endswith((".png", ".jpg", ".gz", ".svg", ".ico")) or "/bin/" in rel or rel.startswith("install/mediamtx/"):
+                continue
+            path = os.path.join(ROOT, rel)
+            if not os.path.isfile(path):
+                continue
+            text = read(path)
+            for name, pat in self.PATTERNS.items():
+                for m in re.finditer(pat, text):
+                    value = m.group(1) if m.groups() else m.group(0)
+                    if re.match(r"^(@\w+@|<[^>]+>|\$\{?\w+)", value):
+                        continue
+                    found.append("%s:%d %s" % (rel, text[:m.start()].count("\n") + 1, name))
+        self.assertEqual(found, [], "비밀값처럼 보이는 글자 — 지우고(이미 올렸으면 바꾸고) 환경·파일로")
+
+
+class RunUnits(unittest.TestCase):
+    """설계서 4장 실행 단위 표(띄우는 쪽 = 시작 셸)와 시작 셸이 실제로 띄우는 것이 같다(아키텍처 기준 B11).
+    시작 셸이 뒤로 띄우는 명령(`… &`)은 아래 표의 것뿐 — 새로 띄우면 설계서 표와 여기에 같이 적는다"""
+    LAUNCHES = {  # 설계서 표 이름 → 시작 셸에서 그것을 띄우는 줄에 있는 글자
+        "Manager": '"$MGR_BIN" --data "$DATA" &',
+        "게이트웨이(REST)": '--init-groups "$GW_BIN" &',
+        "nginx": "\"$NGINX_BIN\" -p",
+        "tegrastats 수집기": "workspace-tegrastats-collect",
+    }
+    TIMER = "sleep $(( next > SECONDS"  # 다시 띄울 때까지 깨우는 타이머(프로그램 아님)
+
+    def test_table_matches_start_shell(self):
+        design = read(os.path.join(ROOT, "design.md"))
+        rows = re.findall(r"^\| ([^|]+?) \| [^|]+ \| [^|]+ \| [^|]+ \| 시작 셸 \|$", design, re.M)
+        self.assertEqual(sorted(r.strip() for r in rows), sorted(self.LAUNCHES), "설계서 4장 표(띄우는 쪽 시작 셸)")
+        shell = read(os.path.join(ROOT, "workspace-start.sh"))
+        for name, marker in self.LAUNCHES.items():
+            with self.subTest(unit=name):
+                self.assertIn(marker, shell)
+        bg = [l.strip() for l in shell.splitlines()
+              if re.search(r"[^&]&\s*(#.*)?$", l) and not l.lstrip().startswith("#")]
+        unknown = [l for l in bg if self.TIMER not in l and not any(m in l for m in self.LAUNCHES.values())]
+        self.assertEqual(unknown, [], "시작 셸이 표에 없는 것을 뒤로 띄운다")
+
 
 class RealtimePath(unittest.TestCase):
     """실시간 경로 금지 목록(아키텍처 기준 R2) — 단계 큐는 실시간 스레드와 보통 스레드가 같이 쓴다.
@@ -177,6 +417,82 @@ class Layers(unittest.TestCase):
                 with self.subTest(file=os.path.relpath(f, ROOT)):
                     self.assertNotIn('#include "worker/', text)
                     self.assertNotIn("#include <worker/", text)
+
+    # 코어(규칙, 시스템 호출 없음)가 쓰는 OS 헤더 장부(아키텍처 기준 A6). 줄기만 한다: 새로 쓰면 실패, 안 쓰게 되면 여기서 지운다.
+    # 남은 것은 파일 이름 짜맞추기(fnmatch)·폴더 훑기(dirent·stat) — 포트 뒤로 옮길 때 지운다
+    CORE_OS_HEADERS = {
+        "manager/core/log.cpp": {"sys/time.h"},
+        "managers/config/lib/config/core/src/core.cpp": {"dirent.h", "sys/stat.h"},
+        "managers/fault/lib/fault/core/src/engine.cpp": {"fnmatch.h"},
+        "managers/payload/lib/payload/core/src/modules.cpp": {"fnmatch.h"},
+        "managers/record/lib/record/core/src/store.cpp": {"dirent.h", "fnmatch.h", "sys/stat.h", "sys/statvfs.h", "unistd.h"},
+        "managers/record/lib/record/core/src/topics.cpp": {"fnmatch.h"},
+        "managers/status/lib/status/core/src/health.cpp": {"fnmatch.h"},
+        "monitor/lib/sysmon/core/src/extras.cpp": {"dirent.h", "sys/statvfs.h", "unistd.h"},
+        "workers/replay/lib/replay/core/src/recording.cpp": {"dirent.h", "fcntl.h", "sys/stat.h", "unistd.h"},
+    }
+    OS_HEADER = re.compile(r"#include <((?:sys|linux|netinet|arpa)/[^>]+|unistd\.h|dirent\.h|fnmatch\.h|fcntl\.h|poll\.h|pthread\.h|"
+                           r"signal\.h|termios\.h|dlfcn\.h|spawn\.h|sched\.h|semaphore\.h|mqueue\.h)>")
+
+    @staticmethod
+    def core_dirs():
+        """코어 폴더: 모듈 lib/<모듈>/core, 플랫폼 manager/core·gateway/core"""
+        dirs = [os.path.join(ROOT, "manager", "core"), os.path.join(ROOT, "gateway", "core")]
+        for w in workers(with_template=True) + list(PLATFORM_WORKERS):
+            dirs += [os.path.join(d, "core") for d in sorted(glob.glob(os.path.join(w, "lib", "*"))) if os.path.isdir(os.path.join(d, "core"))]
+        return dirs
+
+    def test_core_os_headers_are_ledgered(self):
+        """코어의 OS 헤더는 장부에 있는 것만(A6). 장부에 있는데 더 안 쓰면 장부를 줄이라고 실패"""
+        seen = {}
+        for d in self.core_dirs():
+            for f in sources(d):
+                rel = os.path.relpath(f, ROOT)
+                if "/test/" in rel:
+                    continue
+                code = "\n".join(l.split("//", 1)[0] for l in read(f).splitlines())
+                got = set(self.OS_HEADER.findall(code))
+                if got:
+                    seen[rel] = got
+        new = {f: sorted(h - self.CORE_OS_HEADERS.get(f, set())) for f, h in seen.items() if h - self.CORE_OS_HEADERS.get(f, set())}
+        self.assertEqual(new, {}, "코어가 장부에 없는 OS 헤더를 쓴다(포트 뒤로 옮기거나, 정말 필요하면 장부에 이유와 함께)")
+        stale = {f: sorted(h - seen.get(f, set())) for f, h in self.CORE_OS_HEADERS.items() if h - seen.get(f, set())}
+        self.assertEqual(stale, {}, "장부에 있지만 더 쓰지 않는 헤더 — 장부에서 지운다(줄기만)")
+
+    def test_platform_core_includes_only_core(self):
+        """manager/core·gateway/core 는 같은 core 폴더 헤더와 JSON 만 include(바깥 층 src/ 를 모른다 — A1)"""
+        for top in ("manager", "gateway"):
+            d = os.path.join(ROOT, top, "core")
+            for f in sources(d):
+                for h in re.findall(r'#include "([^"]+)"', read(f)):
+                    with self.subTest(file=os.path.relpath(f, ROOT), include=h):
+                        self.assertTrue(h.startswith("nlohmann/") or os.path.exists(os.path.join(d, h)), "core 밖 헤더")
+
+    # 운용/개발 판단 장부(아키텍처 기준 A2): 모드 글자를 비교하는 곳은 여기 적힌 것만. 판단은 프로그램마다 development() 하나,
+    # 나머지는 입력 검사(받은 값이 둘 중 하나인가)
+    MODE_SITES = {
+        "gateway/src/main.cpp": 3,          # 환경 값 검사(둘 중 하나인가), 제품이면 operation 고정
+        "gateway/src/server.cpp": 1,        # Gateway::development()
+        "manager/src/app.hpp": 1,           # App::development()
+        "manager/src/app.cpp": 2,           # set_access_mode 값 검사(둘 중 하나인가)
+        "manager/core/peers.cpp": 1,        # 허용 목록 표에 모드를 적음
+        "managers/fault/lib/fault/include/fault/module.hpp": 1,  # Module::development()
+        "managers/mission/lib/mission/src/module.cpp": 1,        # 명령 조건: 개발이면 막지 않고 advisory
+    }
+
+    def test_mode_decided_in_one_place(self):
+        pat = re.compile(r'[!=]=\s*"(?:development|operation)"')
+        got = {}
+        for top in ("gateway", "manager", "managers", "monitor", "workers"):
+            for f in sources(os.path.join(ROOT, top)):
+                rel = os.path.relpath(f, ROOT)
+                if "/test/" in rel or "/lib/libworker/" in rel or "/third_party/" in rel:
+                    continue
+                code = "\n".join(l.split("//", 1)[0] for l in read(f).splitlines())
+                n = len(pat.findall(code))
+                if n:
+                    got[rel] = n
+        self.assertEqual(got, self.MODE_SITES, "모드 판단이 장부 밖에서 생겼거나 줄었다 — development() 를 쓰거나 장부를 고친다")
 
 
 class Compliance(unittest.TestCase):

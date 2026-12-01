@@ -264,7 +264,7 @@ WORKSPACE_ROOT="$SRC" WORKSPACE_DATA="$DATA" bash "$HERE/install_mediamtx.sh" ||
 # 프로필이 미디어 서버 설정을 바꿨으면, 이미 돌고 있던 서비스에 적용(워커가 쓰는 서비스는 워커 install.sh가 맡음)
 for f in "${changed[@]}"; do
   case "$f" in
-    mediamtx.yml) systemctl try-restart workspace-mediamtx.service 2>/dev/null || true ;;
+    mediamtx.yml) systemctl try-restart workspace-mediamtx.service 2>/dev/null || true ;;  # 서비스가 없는 보드면 건너뜀
   esac
 done
 

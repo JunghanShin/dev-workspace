@@ -96,7 +96,7 @@
 | 워크스페이스(개발) | **없음.** 늘 끔 | 시작 셸(`workspace-start.sh`)이 `WORKSPACE_AUTH=off`로 넘김. `workspace.env`에 적어도 읽지 않고 로그 한 줄. 설정 탭에도 칸 없음 |
 | 제품 | **빌드할 때 고름**(기본 넣음 — 빼려면 `--login off`·product.json `"login": false`, 빌드가 경고를 남김) | `dev/build_product.py --login on\|off`, 화면 빌드 창 "로그인", product.json `"login": true`. 묶음의 `PRODUCT_LOGIN`을 시작 셸이 읽음 |
 
-- 로그인을 넣은 제품: 화면·REST·영상(`/media/`, MediaMTX 포트) 모두 로그인한 사람만(`docs/media-auth.md`). 설치가 첫 계정 `admin`과 원격 토큰을 만들어 한 번 보여 준다
+- 로그인을 넣은 제품: 화면·REST·영상(`/media/`, MediaMTX 포트) 모두 로그인한 사람만(`docs/media-auth.md`). 설치가 첫 계정 `admin`과 원격 토큰을 만들어 root 만 읽는 파일 `<PREFIX>/first-account.txt` 에 둔다(설치 출력에는 찍지 않음)
 - 게이트웨이는 받은 값만 따른다(정책은 시작 셸 한 곳). 그래서 시험은 게이트웨이에 `WORKSPACE_AUTH=on`을 직접 넘겨 로그인 동작을 본다
 - **로그인이 꺼진 곳(전부):** ① 워크스페이스(개발) — 늘 끔, ② 제품을 `--login off`·`"login": false` 로 빌드한 것 — 빌드 출력에 경고. 둘 다 게이트웨이가 **다른 웹페이지에서 온 쓰기**(Origin·`Sec-Fetch-Site` 가 다른 출처, 폼·글 본문)는 거절한다(403 `cross_origin`·415, 0.92) — 같은 망의 웹페이지가 브라우저를 빌려 워커·장치 명령을 보내지 못하게. 토큰(`Authorization: Bearer`)을 실은 요청과 브라우저 아닌 도구는 그대로
 - 0.89까지: 제품은 늘 켬, 워크스페이스는 설정 탭에서 켜고 끌 수 있었다. "개발 상태에는 로그인이 없고, 넣는 것은 제품 빌드의 선택"으로 바꿈

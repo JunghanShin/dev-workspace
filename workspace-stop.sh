@@ -16,7 +16,7 @@ UNIT=workspace.service
 
 if systemctl is-active --quiet "$UNIT"; then
   systemctl stop "$UNIT"
-  systemctl --no-pager status "$UNIT" --lines=15 || true
+  systemctl --no-pager status "$UNIT" --lines=15 || true  # 보여 주기만
   exit 0
 fi
 

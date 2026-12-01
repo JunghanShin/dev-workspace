@@ -24,7 +24,7 @@ import os
 import signal
 import socket
 
-VERSION = "py-1.1"  # READY의 libworker 칸으로 알린다(화면 워커 목록에 보임)
+VERSION = "py-1.2"  # READY의 libworker 칸으로 알린다(화면 워커 목록에 보임)
 
 EXIT_OK = 0
 EXIT_CONFIG = 1
@@ -469,7 +469,8 @@ class CommandClient:
         self.path = socket_path or default_command_socket(peer_id)
         self.timeout = timeout
         self._req = queue.Queue(maxsize=queue_size)
-        self._rep = queue.Queue()
+        self._rep = queue.Queue(maxsize=queue_size)  # 상한(기준 B6): 꺼내지 않으면 오래된 답부터 버리고 센다(C++ replies DropOldest)
+        self.dropped_replies = 0
         self._next_id = 1
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -508,7 +509,16 @@ class CommandClient:
             resp = send_command(self.path, cmd, args, self.timeout)
             err = (resp.get("error") or {}).get("code") if not resp.get("ok") else None
             self.reachable = err not in ("unavailable", "timeout")
-            self._rep.put((rid, cmd, resp))
+            while True:
+                try:
+                    self._rep.put_nowait((rid, cmd, resp))
+                    break
+                except queue.Full:
+                    try:
+                        self._rep.get_nowait()
+                        self.dropped_replies += 1
+                    except queue.Empty:
+                        pass
 
 
 class FramebusConsumer:

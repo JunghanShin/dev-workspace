@@ -46,7 +46,7 @@ case "$ACTION" in
     echo "current: $(readlink "$PREFIX/current" 2>/dev/null || echo none)"
     echo "previous: $(cat "$PREFIX/previous" 2>/dev/null || echo none)"
     ls "$PREFIX/releases" 2>/dev/null | sed 's/^/release: /'
-    systemctl --no-pager status "$UNIT" --lines=5 || true
+    systemctl --no-pager status "$UNIT" --lines=5 || true  # 보여 주기만(멈춰 있어도 3을 돌려줌)
     exit 0 ;;
   rollback)
     prev="$(cat "$PREFIX/previous" 2>/dev/null || true)"
@@ -58,12 +58,12 @@ case "$ACTION" in
     systemctl restart "$UNIT"
     exit 0 ;;
   uninstall)
-    systemctl disable --now "$UNIT" 2>/dev/null || true
+    systemctl disable --now "$UNIT" 2>/dev/null || true  # 이미 지운 서비스여도 계속 정리
     rm -f "$UNIT_FILE" "/etc/systemd/system.conf.d/$NAME-watchdog.conf"
     systemctl daemon-reexec
     systemctl daemon-reload
     rm -rf "$PREFIX/releases" "$PREFIX/current" "$PREFIX/previous"
-    if (( PURGE )); then rm -rf "$DATA"; rm -f "$PREFIX/release.pub"; rmdir "$PREFIX" 2>/dev/null || true; log "removed with data"
+    if (( PURGE )); then rm -rf "$DATA"; rm -f "$PREFIX/release.pub" "$PREFIX/first-account.txt"; rmdir "$PREFIX" 2>/dev/null || true; log "removed with data"  # rmdir: 다른 판이 남아 있으면 폴더는 둔다
     else log "removed (data kept: $DATA)"; fi
     exit 0 ;;
 esac
@@ -106,7 +106,7 @@ chmod 600 "$ENV_FILE"
 chown -R "$(id -u "$OWNER"):$(id -g "$OWNER")" "$DATA"
 
 # 첫 계정(docs/gateway.md 3장): 로그인을 넣은 묶음(PRODUCT_LOGIN=on, 빌드에서 고름)만. 그때는 사용자 파일(config/users.json)이 있어야 열린다.
-# 사용자가 하나도 없으면 관리 계정 admin(maintainer)과 원격 화면용 토큰 remote를 만들어 한 번만 보여 준다.
+# 사용자가 하나도 없으면 관리 계정 admin(maintainer)과 원격 화면용 토큰 remote를 만들어 root 만 읽는 파일(<PREFIX>/first-account.txt)에 둔다.
 # 나중에 바꾸기: sudo -u <계정> WORKSPACE_DATA=<데이터> <PREFIX>/current/gateway/bin/gateway user passwd admin / token add …
 GW="$REL/gateway/bin/gateway"
 gw_cli() { sudo -u "$OWNER" env WORKSPACE_DATA="$DATA" "$GW" "$@"; }
@@ -115,8 +115,11 @@ if [[ "$LOGIN" == on && -x "$GW" ]] && [[ -z "$(gw_cli user list 2>/dev/null)" ]
   PASS="$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   if printf '%s\n%s\n' "$PASS" "$PASS" | gw_cli user add admin maintainer >/dev/null \
      && RTOKEN="$(gw_cli token add admin remote 2>/dev/null)"; then
-    log "first account created (shown once, keep it): user admin / password $PASS"
-    log "remote UI token (Authorization: Bearer): $RTOKEN"
+    # 비밀번호·토큰은 화면·로그에 찍지 않는다(설치 출력이 기록에 남는다, 기준 S3): root 만 읽는 파일 하나에
+    FIRST="$PREFIX/first-account.txt"
+    ( umask 077; printf 'user: admin\npassword: %s\nremote UI token (Authorization: Bearer): %s\n' "$PASS" "$RTOKEN" > "$FIRST" )
+    chown root:root "$FIRST"; chmod 600 "$FIRST"
+    log "first account created: user admin — password and remote token are in $FIRST (root only). Read it, change the password, then delete the file"
   else
     log "warning: could not create the first account; add one: sudo -u $OWNER WORKSPACE_DATA=$DATA $GW user add <name> maintainer"
   fi

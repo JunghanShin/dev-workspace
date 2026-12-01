@@ -36,7 +36,7 @@ import threading
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-APPS = {  # app/<모듈>/<모듈>: 시작 셸이 python3 -m <모듈> 대신 쓴다(workspace-start.sh run_as_owner)
+APPS = {  # app/<모듈>/<모듈>: 컴파일한 Python 앱 자리(지금 없음 — 시작 셸도 띄우지 않는다)
     # Manager·게이트웨이·시스템 모니터·매니저는 C++ 확정 실행 파일을 그대로 넣는다(PLATFORM_BINS).
     # 예전 workspace_logger는 record-manager가 대신한다(managers/record). 지금 컴파일할 Python 앱은 없다
 }

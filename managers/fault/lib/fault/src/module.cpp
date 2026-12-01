@@ -156,7 +156,7 @@ void Module::event(const Json& e) {
 
 void Module::evaluate() {
     ++ticks_;
-    auto out = engine_->tick(mono_ns(), access_mode_ != "development");
+    auto out = engine_->tick(mono_ns(), !development());
     for (const auto& e : out.events) {
         if (e.value("code", "") == "fault_raised") ++raised_;
         if (e.value("code", "") == "fault_escalated") ++escalated_;
@@ -242,7 +242,7 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
         return true;
     }
     if (cmd == "run_action") {  // 잡아 둔 대응 보내기(개발 모드만, docs/modes.md 3장)
-        if (access_mode_ != "development") {
+        if (!development()) {
             reply(worker::error_reply("forbidden", "actions run automatically in operation"));
             return true;
         }

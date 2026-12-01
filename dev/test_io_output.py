@@ -34,16 +34,20 @@ OUT = os.environ.get("WORKSPACE_CHECK_OUT", "")
 
 def checked_workers():
     out = []
-    for w in sorted(glob.glob(os.path.join(ic.ROOT, "workers", "*"))):
+    # 워커와 매니저(managers/*, 기준 I1 — 매니저도 정의대로 내보내는지)
+    for w in sorted(glob.glob(os.path.join(ic.ROOT, "workers", "*"))) + sorted(glob.glob(os.path.join(ic.ROOT, "managers", "*"))):
         p = os.path.join(w, "io.json")
         if os.path.isdir(w) and os.path.exists(p) and "check" in ic.load_json(p):
             out.append(w)
     return out
 
 
-def find_exec(name):
+def find_exec(name, manager=False):
     if not OUT:
         return None
+    if manager:  # dev/check.sh 가 <OUT>/manager-<이름>/<이름>-manager 로 빌드
+        p = os.path.join(OUT, "manager-" + name, name + "-manager")
+        return p if os.access(p, os.X_OK) else None
     for p in sorted(glob.glob(os.path.join(OUT, name + "-ON", "*-worker"))):
         if os.access(p, os.X_OK) and os.path.isfile(p):
             return p
@@ -102,7 +106,7 @@ class OutputMatchesDefinition(unittest.TestCase):
         self.assertTrue(ws, "check가 있는 워커가 없음(틀 workers/_template에는 있어야 함)")
         for w in ws:
             name = os.path.basename(w)
-            exe = find_exec(name)
+            exe = find_exec(name, manager=os.path.basename(os.path.dirname(w)) == "managers")
             with self.subTest(worker=name):
                 if not exe:
                     print("\n%s: 빌드 없음, 건너뜀" % name)
@@ -117,7 +121,10 @@ class OutputMatchesDefinition(unittest.TestCase):
 def run_check(w, exe):
     contract = ic.Contract(w)
     check = contract.io["check"]
-    preset = ic.load_json(os.path.join(w, "workspace", "presets", check["preset"] + ".json"))
+    pdir = os.path.join(w, "workspace", "presets")
+    if not os.path.isdir(pdir):
+        pdir = os.path.join(w, "presets")  # 매니저는 폴더 맨 위
+    preset = ic.load_json(os.path.join(pdir, check["preset"] + ".json"))
     errs, notes = [], []
     tmp = tempfile.mkdtemp(prefix="io-check-")
     env = dict(os.environ, WORKSPACE_DATA=tmp, XDG_RUNTIME_DIR=tmp)

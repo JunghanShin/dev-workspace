@@ -1,0 +1,84 @@
+{
+  "name": "self",
+  "version": "1.0",
+  "description": "매니저 정의: mission-manager 의 상태(get_status mission 칸)·지표(워크스페이스 design.md 6.6.7.1, 아키텍처 기준 I1). 출력 대조(dev/test_io_output.py)가 혼자 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
+  "include": [],
+  "status": {
+    "mission": {
+      "type": "object",
+      "required": [
+        "busy",
+        "contracts",
+        "lanes",
+        "pm_link",
+        "sent",
+        "timeouts"
+      ],
+      "properties": {
+        "busy": {
+          "type": "integer"
+        },
+        "contracts": {
+          "type": "integer"
+        },
+        "lanes": {
+          "type": "integer"
+        },
+        "pm_link": {
+          "type": "boolean"
+        },
+        "sent": {
+          "type": "integer"
+        },
+        "timeouts": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "metrics": {
+    "mission_sent": {
+      "type": "integer"
+    },
+    "mission_busy": {
+      "type": "integer"
+    },
+    "mission_timeouts": {
+      "type": "integer"
+    },
+    "mission_unavailable": {
+      "type": "integer"
+    },
+    "mission_forbidden": {
+      "type": "integer"
+    },
+    "mission_fast_sent": {
+      "type": "integer"
+    },
+    "mission_preempted": {
+      "type": "integer"
+    },
+    "mission_held": {
+      "type": "integer"
+    },
+    "mission_blocked": {
+      "type": "integer"
+    },
+    "mission_would_block": {
+      "type": "integer"
+    },
+    "mission_queues": {
+      "type": "integer"
+    },
+    "mission_waiting": {
+      "type": "integer"
+    },
+    "mission_pm_link": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    }
+  }
+}

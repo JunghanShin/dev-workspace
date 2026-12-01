@@ -386,6 +386,7 @@ void Gateway::setup(httplib::Server& svr, int watch_slot, bool via_unix) {
         } catch (const std::exception& e) {
             what = e.what();
         } catch (...) {
+            // 표준 예외가 아니면 what 은 "unknown" 그대로 — 아래에서 기록하고 500
         }
         GW_ERROR("request failed: %s", what.c_str());
         res.status = 500;
@@ -630,6 +631,8 @@ Gateway::Mode Gateway::mode() {
     return mode_;
 }
 
+bool Gateway::development() { return mode().mode == "development"; }
+
 namespace {
 Json mode_json(const Gateway::Mode& m) {
     Json o = Json::object();
@@ -807,7 +810,7 @@ Reply Gateway::forward(const RequestView& rq, const std::function<Body()>& body,
             return json_error(404, "not_found", "not available in product mode");
         case RouteKind::ProductBuild:
             ctx.cmd = "product_build";
-            if (m != "GET" && mode().mode != "development") return development_required();  // 관리 조작(command-path 3장)
+            if (m != "GET" && !development()) return development_required();  // 관리 조작(command-path 3장)
             return product_build(m, rstrip_char(path, '/'), rt.sub, rq.query, body);
         case RouteKind::Settings:
             return settings(m, body, ctx);
@@ -822,7 +825,7 @@ Reply Gateway::forward(const RequestView& rq, const std::function<Body()>& body,
         case RouteKind::Manager:
             ctx.cmd = rt.op;
             // 쓰기(시작·정지·설정·프리셋·자동 시작·연결 선언)는 개발 모드에서만(docs/command-path.md 3장)
-            if (m != "GET" && mode().mode != "development") return development_required();
+            if (m != "GET" && !development()) return development_required();
             return manager_op(rt, body, rq.header("If-Match"));
         case RouteKind::MethodNotAllowed:
             return json_error(405, "method_not_allowed", m + " not allowed on " + path);
@@ -990,7 +993,7 @@ Reply Gateway::settings(const std::string& method, const std::function<Body()>& 
 
     // PUT: 제품은 잠금(design.md 11.4), 운용 모드면 관리 쓰기와 같이 막음(docs/modes.md)
     if (cfg_.product) return json_error(403, "forbidden", "settings are locked in product");
-    if (mode().mode != "development") return development_required();
+    if (!development()) return development_required();
     if (cfg_.data_dir.empty()) return json_error(500, "internal", "no data folder (WORKSPACE_DATA)");
     Body b = body();
     if (!b.ok) return json_error(400, "bad_request", "invalid JSON body: " + b.error);
@@ -1125,7 +1128,7 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
     ctx.cmd = b.value["cmd"].get<std::string>();  // 기록에는 명령 이름만(인자는 넣지 않음)
     ctx.read = kinds_of(id).of(ctx.cmd) == CmdKind::Read;
     // 운용 모드: 읽기·역할 명령만(워커 전용·계약에 없는 명령은 개발 모드에서, docs/command-path.md 3장)
-    if (mode().mode != "development" && kinds_of(id).of(ctx.cmd) == CmdKind::Other) return development_required();
+    if (!development() && kinds_of(id).of(ctx.cmd) == CmdKind::Other) return development_required();
     // 위험 명령 확인(기준 F3, docs/command-confirm.md): 계약에 confirm 이 있는 명령은 보내는 쪽이 사람에게 물었다는 표시가 있어야 한다.
     // 화면만 묻던 것을 게이트웨이도 본다 — 다른 도구·스크립트가 확인 없이 SD 포맷 같은 일을 보내지 못하게
     if (kinds_of(id).confirm.count(ctx.cmd) && get_or(b.value, "confirmed", Json(nullptr)) != Json(true))

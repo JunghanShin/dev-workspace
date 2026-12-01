@@ -1,0 +1,53 @@
+{
+  "name": "self",
+  "version": "1.0",
+  "description": "매니저 정의: config-manager 의 상태(get_status config 칸)·지표(워크스페이스 design.md 6.6.7.1, 아키텍처 기준 I1). 출력 대조(dev/test_io_output.py)가 혼자 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
+  "include": [],
+  "status": {
+    "config": {
+      "type": "object",
+      "required": [
+        "data",
+        "drift",
+        "mismatch",
+        "root",
+        "snapshots"
+      ],
+      "properties": {
+        "data": {
+          "type": "string"
+        },
+        "drift": {
+          "type": "boolean"
+        },
+        "mismatch": {
+          "type": "array"
+        },
+        "root": {
+          "type": "string"
+        },
+        "snapshots": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "metrics": {
+    "config_snapshots": {
+      "type": "integer"
+    },
+    "config_mismatch": {
+      "type": "integer"
+    },
+    "config_drift": {
+      "type": "integer"
+    },
+    "config_pm_link": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    }
+  }
+}
