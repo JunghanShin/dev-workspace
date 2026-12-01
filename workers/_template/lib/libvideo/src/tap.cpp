@@ -1,4 +1,5 @@
 #include "video/tap.hpp"
+#include "worker/clock.hpp"
 
 #include <cmath>
 #include <fcntl.h>
@@ -25,10 +26,7 @@ namespace {
 
 std::chrono::milliseconds ms(double sec) { return std::chrono::milliseconds(static_cast<long>(sec * 1000)); }
 
-long long now_ns() {
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
-        .count();
-}
+long long now_ns() { return worker::mono_ns(); }  // worker/clock.hpp
 
 // 알림 소켓 폴더(없으면 만든다. 워크스페이스에서는 <데이터>/run/frames)
 bool make_dirs(const std::string& dir) {
