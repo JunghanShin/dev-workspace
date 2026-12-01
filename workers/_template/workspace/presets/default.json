@@ -1,5 +1,5 @@
 {
-  "label": "기본",
+  "label": "default",
   "config": {
     "source": {
       "rate_hz": 10,

@@ -16,7 +16,7 @@ const char* overflow_name(Overflow o) {
 StageOptions parse_stage_options(const Json& j, const std::string& name, StageOptions base) {
     const std::string at = "config.stages." + name;
     require(j.is_object(), at + " must be an object");
-    check_keys(j, {"queue", "overflow", "wait_ms", "priority", "rt_priority", "nice", "cpu"});
+    check_keys(j, {"queue", "overflow", "wait_ms", "deadline_ms", "priority", "rt_priority", "nice", "cpu"});
     int queue = static_cast<int>(base.queue);
     read(j, "queue", queue);
     require(queue >= 1 && queue <= 1000000, at + ".queue must be 1..1000000");
@@ -31,6 +31,8 @@ StageOptions parse_stage_options(const Json& j, const std::string& name, StageOp
     }
     read(j, "wait_ms", base.wait_ms);
     require(base.wait_ms >= 1 && base.wait_ms <= 10000, at + ".wait_ms must be 1..10000");
+    read(j, "deadline_ms", base.deadline_ms);
+    require(base.deadline_ms >= 0 && base.deadline_ms <= 60000, at + ".deadline_ms must be 0..60000 (0 = none)");
     read(j, "priority", base.thread.priority);
     require(base.thread.priority == "normal" || base.thread.priority == "realtime",
             at + ".priority must be normal or realtime");

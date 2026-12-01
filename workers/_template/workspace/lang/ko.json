@@ -58,5 +58,7 @@
  "cfg.source.bus_socket.empty_label": "기본 위치(<데이터>/run/frames/<id>.sock)",
  "cfg.source.helper_cmd.empty_label": "없음",
  "cfg.peer.peer.empty_label": "없음(꺼짐)",
- "cfg.peer.bus_socket.empty_label": "상대 id의 기본 위치"
+ "cfg.peer.bus_socket.empty_label": "상대 id의 기본 위치",
+ "preset.sim": "가짜 장치(시험)",
+ "confirm.source.reset": "셈(표본 번호·평균)을 처음부터 다시 시작합니다. 계속할까요?"
 }

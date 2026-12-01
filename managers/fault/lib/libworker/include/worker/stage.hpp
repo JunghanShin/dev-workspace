@@ -45,11 +45,12 @@ struct StageOptions {
     size_t queue = 1024;
     Overflow overflow = Overflow::DropOldest;
     int wait_ms = 100;
+    int deadline_ms = 0;  // 들어와서 처리될 때까지 마감(0 = 없음). 넘으면 <단계>_misses(기준 R1 — 주기·마감 표는 워커 설계서)
     ThreadOptions thread;
 };
 
 const char* overflow_name(Overflow o);
-// 설정 한 칸 {"queue", "overflow", "wait_ms", "priority", "rt_priority", "nice", "cpu"} → base 위에 덮어씀.
+// 설정 한 칸 {"queue", "overflow", "wait_ms", "deadline_ms", "priority", "rt_priority", "nice", "cpu"} → base 위에 덮어씀.
 // 잘못된 값이면 ConfigError
 StageOptions parse_stage_options(const Json& j, const std::string& name, StageOptions base);
 
@@ -107,6 +108,7 @@ protected:
     }
     void note_lag(Clock::time_point enqueued) {
         const int64_t us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - enqueued).count();
+        if (opts_.deadline_ms > 0 && us > static_cast<int64_t>(opts_.deadline_ms) * 1000) misses_.fetch_add(1);
         int64_t cur = lag_max_us_.load();
         while (us > cur && !lag_max_us_.compare_exchange_weak(cur, us)) {
         }
@@ -115,11 +117,13 @@ protected:
     std::string base_metrics(size_t size, size_t high, uint64_t dropped) {
         std::string k = name_;
         std::replace(k.begin(), k.end(), '.', '_');
-        char buf[256];
+        char buf[320];
         std::snprintf(buf, sizeof buf, "%s_q=%zu %s_q_max=%zu %s_lag_ms=%.1f %s_drops=%llu %s_errors=%llu", k.c_str(), size,
                       k.c_str(), high, k.c_str(), static_cast<double>(lag_max_us_.exchange(0)) / 1000.0, k.c_str(),
                       static_cast<unsigned long long>(dropped), k.c_str(), static_cast<unsigned long long>(errors_.load()));
-        return buf;
+        std::string out = buf;
+        if (opts_.deadline_ms > 0) out += " " + k + "_misses=" + std::to_string(misses_.load());  // 마감을 정한 단계만
+        return out;
     }
     Json base_status(size_t cap, size_t size, size_t high, uint64_t dropped) const {
         Json j = {{"kind", kind()},
@@ -129,6 +133,8 @@ protected:
                   {"dropped", dropped},
                   {"overflow", overflow_name(opts_.overflow)},
                   {"wait_ms", opts_.wait_ms},
+                  {"deadline_ms", opts_.deadline_ms},
+                  {"misses", misses_.load()},
                   {"lag_ms", static_cast<double>(lag_last_us_.load()) / 1000.0},
                   {"errors", errors_.load()}};
         {
@@ -142,7 +148,7 @@ protected:
     std::string name_;
     StageOptions opts_;
     std::unique_ptr<WorkerThread> thread_;
-    std::atomic<uint64_t> errors_{0};
+    std::atomic<uint64_t> errors_{0}, misses_{0};
     std::atomic<int64_t> lag_max_us_{0}, lag_last_us_{0};
     std::atomic<int64_t> pause_until_ns_{0};
     mutable Mutex err_mu_;  // 실시간 단계 스레드와 호스트 루프가 같이 쥔다 → 우선순위 상속(R2)

@@ -5,6 +5,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -28,6 +29,7 @@
 #include "worker/backoff.hpp"
 #include "worker/client.hpp"
 #include "worker/logline.hpp"
+#include "worker/invariant.hpp"
 #include "worker/fs.hpp"
 #include "worker/guard.hpp"
 #include "worker/inputs.hpp"
@@ -945,6 +947,25 @@ static void client_dependency_faults() {
 }
 
 // 로그 한 줄(기준 O1): 초당 200줄 예산 — 넘친 것은 버리고 다음 줄 앞에 버린 수, JSON 글 이스케이프
+// 불변식이 깨지면(기준 C13) CRITICAL 한 줄과 종료 코드 70 — 관리자가 다시 띄운다
+static void invariant_exits_70() {
+    char path[] = "/tmp/lw-inv-XXXXXX";
+    const int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    const pid_t pid = fork();
+    if (pid == 0) {
+        dup2(fd, 2);
+        worker::invariant_broken("t", "two owners of one thing");
+    }
+    int st = 0;
+    waitpid(pid, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == worker::kExitInvariant);
+    const std::string text = read_all(path);
+    CHECK(text.find("CRITICAL t: invariant broken: two owners of one thing") != std::string::npos);
+    close(fd);
+    std::remove(path);
+}
+
 static void log_budget_and_escape() {
     CHECK(worker::log_json_escape("a\"b\\c\nd\x01") == "a\\\"b\\\\c\\nd\\u0001");
     char path[] = "/tmp/lw-log-XXXXXX";
@@ -970,6 +991,34 @@ static void log_budget_and_escape() {
     CHECK(text.find("after") != std::string::npos);
     close(fd);
     std::remove(path);
+}
+
+// 마감(R1): deadline_ms 를 정한 단계는 들어와서 처리될 때까지 늦은 항목을 센다(<단계>_misses, status misses)
+static void stage_deadline_misses() {
+    ThreadWatch watch(1000ms);
+    worker::StageOptions o;
+    o.queue = 64;
+    o.wait_ms = 5;
+    o.deadline_ms = 20;
+    std::atomic<int> n{0};
+    worker::Input<int> in("m.dl", o, watch, [&](worker::Input<int>::Context& ctx) {
+        if (n.load() < 5) ctx.push(n++);
+        std::this_thread::sleep_for(5ms);
+    }, [](int&) {});
+    CHECK(wait_until([&] { return n.load() >= 5; }, 2000));
+    std::this_thread::sleep_for(60ms);              // 처리를 늦춘다: 다섯 다 마감(20 ms) 넘김
+    in.process(worker::Stage::Clock::now() + 50ms);
+    const std::string m = in.metrics();
+    CHECK(m.find("m_dl_misses=5") != std::string::npos);
+    CHECK(in.status()["misses"] == 5 && in.status()["deadline_ms"] == 20);
+    in.stop();
+    bool threw = false;
+    try {
+        worker::parse_stage_options(nlohmann::json{{"deadline_ms", -1}}, "x", worker::StageOptions{});
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    CHECK(threw);
 }
 
 static void guard_table() {
@@ -1507,6 +1556,8 @@ int main() {
     backoff_grows_with_jitter();
     client_dependency_faults();
     log_budget_and_escape();
+    invariant_exits_70();
+    stage_deadline_misses();
     host_request_once();
     command_args_checked();
     host_guard_and_last_command();

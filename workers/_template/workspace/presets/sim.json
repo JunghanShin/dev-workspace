@@ -1,5 +1,5 @@
 {
-  "label": "가짜 장치(시험)",
+  "label": "preset.sim",
   "config": {
     "sim": {
       "cmd": "@EXEC_DIR@/example-sim 0"

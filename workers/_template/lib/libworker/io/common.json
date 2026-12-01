@@ -1,6 +1,6 @@
 {
   "name": "common",
-  "version": "1.5",
+  "version": "1.6",
   "description": "공통 정의: 모든 워커가 같은 것(워크스페이스 design.md 6.6.7.1). get_status 겉모양, 공통 명령, 오류 code, heartbeat 지표(호스트·단계), 스트림 겉모양, 이벤트, 시각. 워커가 고치지 않는다(플랫폼 버전)",
   "errors": ["bad_request", "unavailable", "timeout", "busy", "forbidden", "internal"],
   "status": {
@@ -46,7 +46,7 @@
     "<단계>_q_max": {"type": "integer", "description": "큐 최대"},
     "<단계>_lag_ms": {"type": "number", "unit": "ms", "description": "넣고 꺼내기까지 최대"},
     "<단계>_drops": {"type": "integer", "description": "넘쳐서 버린 수"},
-    "<단계>_errors": {"type": "integer", "description": "단계 처리 예외 수"}
+    "<단계>_errors": {"type": "integer", "description": "단계 처리 예외 수"}, "<단계>_misses": {"type": "integer", "optional": true, "description": "마감(deadline_ms)을 넘긴 항목 수 — 마감을 정한 단계만(기준 R1)"}
   },
   "commands": {
     "get_status": {
