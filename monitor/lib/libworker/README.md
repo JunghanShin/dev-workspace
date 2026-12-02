@@ -14,7 +14,7 @@
 | `worker/child.hpp` | 자식 프로세스(ffmpeg 등) 띄우기·끝내기 |
 | 가짜 장치 모드(`host.hpp`) | 설정 맨 위 `"sim": {"cmd": "@EXEC_DIR@/<이름>-sim ..."}`(또는 `{}`): 호스트가 가짜 장치 프로그램을 모듈보다 먼저 자식으로 띄우고 죽으면 2 s 뒤 다시, 끝날 때 정리. READY `sim=1`, `get_status`의 `sim`, `Host::sim()`. `exec_dir()`·`expand_exec_dir()`(실행 파일 폴더, `@EXEC_DIR@`) (design.md 6.6.8) |
 | `worker/stage.hpp` | **제공 도구: 입력·출력 단계**(design.md 6.6.9 ③): `host.input<T>(이름, 읽기, 처리)`, `host.output<T>(이름, 쓰기)`. 스레드 + 큐 + 대기 상한 + 멈춤 감지 + 지표(`<단계>_q`, `_q_max`, `_lag_ms`, `_drops`, `_errors`)를 한 번에, 읽기·쓰기 예외는 세고 계속, 처리 예외는 그 항목만 버림, 처리 시간 예산. 설정 `stages`로 크기·넘칠 때·대기 상한·우선순위·CPU. `worker::Fatal` |
-| `worker/mutex.hpp` | 제공 도구: 우선순위 상속 잠금 `worker::Mutex`(실시간 스레드와 같이 쓰는 잠금) |
+| `worker/mutex.hpp` | 제공 도구: 우선순위 상속 잠금 `worker::Mutex`(실시간 스레드와 같이 쓰는 잠금). 커널이 PI futex를 지원하지 않으면(ENOTSUP, Jetson QEMU 시험 등) 보통 잠금으로 물러남, `priority_inherit()`로 확인 |
 | `worker/queue.hpp` | 스레드 사이 큐 `BoundedQueue<T>`: 용량 제한, 넘칠 때 정책(`DropOldest`/`Reject`/`DropNewest`), push는 막히지 않음, `pop_for`(시간 제한) 또는 `wake_fd()`를 `poll()`에 넣어 대기, `close()`, 통계 |
 | `worker/thread.hpp` | `WorkerThread`(이름 있는 스레드. 이름은 운영체제 스레드 이름으로도 붙음(15자, 규칙 `<모듈>.<역할>`), 정지 요청, `beat()`, 예외 → `failed()`), `ThreadWatch`(스레드 멈춤 감지, `all_alive()`일 때만 워치독 갱신. 실행 중 언제 등록해도 안전, 할 일을 다 하고 끝난 스레드는 검사에서 빠짐). 제공 도구: `ThreadOptions`(실시간·nice·CPU 고정)를 `set_options` 또는 `apply_thread_options`로. 권한이 없으면 경고하고 보통으로 계속, `info()`에 적용 결과 |
 | `third_party/nlohmann/json.hpp` | JSON (v3.11.3, MIT) |
