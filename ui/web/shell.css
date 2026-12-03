@@ -490,3 +490,4 @@ table.fixed.cells tr.detail > td { white-space: normal; overflow: visible; }
 .searchbox { position: relative; display: inline-flex; align-items: center; }
 .searchbox > .icon { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
 .searchbox > input { padding-left: 32px; width: 240px; }
+td.center-t { text-align: center; color: var(--muted); }  /* 줄 끝 펼치기 표시 */
