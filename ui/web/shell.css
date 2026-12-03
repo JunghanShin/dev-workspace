@@ -496,3 +496,5 @@ table.fixed.cells td.center-t { visibility: hidden; }
 table.fixed.cells tr:hover > td.center-t, table.fixed.cells tr.open > td.center-t { visibility: visible; }
 tr.detail > td { color: var(--text); }
 tr.detail .muted, tr.detail .hint, tr.detail th { color: var(--log-fg); }
+/* 방향 칸: 머리 고르기와 화살표를 칸 가운데에 맞춤 */
+td.dir-tx, td.dir-rx, th:has(> select.th-sel) { text-align: center; }
