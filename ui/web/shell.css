@@ -480,3 +480,6 @@ td.center { text-align: center; padding: var(--sp-block) 0; }  /* 빈 목록 줄
 .col-main.tabbed { display: flex; flex-direction: column; overflow: hidden; padding-right: 0; }
 .col-main.tabbed > .tabs { flex: none; }
 .col-main.tabbed > .tab-scroll { flex: 1; min-height: 0; overflow: auto; padding-right: var(--sp-item); }
+/* 로그 방향: 보냄 → 파랑, 받음 ← 초록(글자 대신 화살표). 표 머리 칸 안의 작은 고르기 */
+.dir-tx { color: var(--info); font-weight: 700; font-size: 16px; } .dir-rx { color: var(--ok); font-weight: 700; font-size: 16px; }
+th > select.th-sel { min-height: 0; padding: 2px 6px; font-size: 12px; font-weight: 500; }
