@@ -495,6 +495,6 @@ tr.detail .muted, tr.detail .hint, tr.detail th { color: var(--log-fg); }
 /* 방향 칸: 머리 고르기와 화살표를 칸 가운데에 맞춤 */
 td.dir-tx, td.dir-rx, th:has(> select.th-sel) { text-align: center; }
 /* 누르는 줄(tr.click): 마우스를 올리면 밝게, 펼친 줄(tr.open)은 계속 표시. 펼친 상세는 밝은 글자 */
-tbody tr.click:hover > td { background: var(--panel-2); }
+tbody tr.click:hover > td { background: var(--elev); }
 tbody tr.click.open > td { background: var(--info-bg); }
 th:has(> select.th-sel) { padding-left: var(--sp-tight); padding-right: var(--sp-tight); }  /* 좁은 칸에도 고르기가 들어가게 */
