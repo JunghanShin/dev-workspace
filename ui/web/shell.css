@@ -491,3 +491,8 @@ table.fixed.cells tr.detail > td { white-space: normal; overflow: visible; }
 .searchbox > .icon { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
 .searchbox > input { padding-left: 32px; width: 240px; }
 td.center-t { text-align: center; color: var(--muted); }  /* 줄 끝 펼치기 표시 */
+/* 줄 끝 펼치기 표시는 마우스를 올린 줄과 펼친 줄에만. 펼친 상세는 밝게(바이트·보조 글자도 읽히게) */
+table.fixed.cells td.center-t { visibility: hidden; }
+table.fixed.cells tr:hover > td.center-t, table.fixed.cells tr.open > td.center-t { visibility: visible; }
+tr.detail > td { color: var(--text); }
+tr.detail .muted, tr.detail .hint, tr.detail th { color: var(--log-fg); }
