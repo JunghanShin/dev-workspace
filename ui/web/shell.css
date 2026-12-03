@@ -498,3 +498,7 @@ td.dir-tx, td.dir-rx, th:has(> select.th-sel) { text-align: center; }
 tbody tr.click:hover > td { background: var(--elev); }
 tbody tr.click.open > td { background: var(--info-bg); }
 th:has(> select.th-sel) { padding-left: var(--sp-tight); padding-right: var(--sp-tight); }  /* 좁은 칸에도 고르기가 들어가게 */
+table.cells td.c, table.cells th.c { text-align: center; }  /* 짧고 모양이 같은 칸(번호·시각·크기)은 가운데 */
+/* 공용 툴팁(tip.js가 title을 띄움): 검은 바탕 · 회색 테두리 · 흰 글씨 */
+.tip { position: fixed; z-index: 1000; max-width: 360px; padding: var(--sp-tight) var(--sp-snug); background: #000; border: 1px solid var(--line-3);
+  border-radius: 6px; color: #fff; font-size: 12px; line-height: 1.45; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.6); }

@@ -749,7 +749,7 @@ class I18n(unittest.TestCase):
     def screens(self):
         """(코드 파일, 그 파일이 쓰는 팩들)"""
         shell = os.path.join(ROOT, "ui", "web", "lang", "ko.json")
-        out = [(os.path.join(ROOT, "ui", "web", f), [shell]) for f in ("kit.js", "shell.js", "system.js", "streams.js", "config_check.js", "i18n.js")]
+        out = [(os.path.join(ROOT, "ui", "web", f), [shell]) for f in ("kit.js", "shell.js", "system.js", "streams.js", "tip.js", "config_check.js", "i18n.js")]
         for d in sorted(glob.glob(os.path.join(ROOT, "ui", "web", "panels", "*"))) + sorted(glob.glob(os.path.join(ROOT, "workers", "*", "workspace", "panel"))):
             pack = os.path.join(d, "lang", "ko.json")
             for f in sorted(glob.glob(os.path.join(d, "*.js")) + glob.glob(os.path.join(d, "tabs", "*.js"))):

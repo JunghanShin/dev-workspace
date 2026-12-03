@@ -12,10 +12,12 @@ import { t as tr, addPanelPack, addTexts } from "/i18n.js";
 import * as ui from "/kit.js";
 import * as sys from "/system.js";
 import * as streams from "/streams.js";
+import * as tip from "/tip.js";
 
 const HISTORY = 180;          // 워커별 지표 기록 개수(그래프용)
 const nav = document.getElementById("nav");
 const main = document.getElementById("main");
+tip.install();                // title 툴팁을 공용 모양으로(tip.js)
 
 let panels = [];              // panel.json 목록
 const modules = {};           // id → 불러온 panel.js
