@@ -489,7 +489,7 @@ table.fixed.cells tr.detail > td { white-space: normal; overflow: visible; }
 /* 검색칸: 돋보기 아이콘을 칸 안 왼쪽에 */
 .searchbox { position: relative; display: inline-flex; align-items: center; }
 .searchbox > .icon { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
-.searchbox > input { padding-left: 32px; width: 240px; }
+.toolbar .searchbox > input, .searchbox > input { padding-left: 32px; width: 300px; }  /* 안내 글이 안 잘리게(툴바 칸 180px보다 우선) */
 tr.detail > td { color: var(--text); }
 tr.detail .muted, tr.detail .hint, tr.detail th { color: var(--log-fg); }
 /* 방향 칸: 머리 고르기와 화살표를 칸 가운데에 맞춤 */
