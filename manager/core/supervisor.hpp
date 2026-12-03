@@ -133,7 +133,8 @@ public:
 
     // ---- 쓰기(ApiError, 둘로 나눔) ----
     // if_version: 요청한 쪽이 읽은 config_version(null 이면 보지 않음). 다르면 conflict — 두 화면이 서로 덮지 않게(기준 D2)
-    OpPlan set_config(const Json& id, const Json& config, bool save, const Json& if_version = nullptr);
+    // preset: 그 프리셋으로 바꿔서(사용 중으로) 적용·저장. null이면 사용 중 프리셋
+    OpPlan set_config(const Json& id, const Json& config, bool save, const Json& if_version = nullptr, const Json& preset = nullptr);
     OpPlan use_preset(const Json& id, const Json& name);
     OpPlan save_preset(const Json& id, const Json& spec, const Json& if_version = nullptr);
     OpPlan rename_preset(const Json& id, const Json& name, const Json& spec);

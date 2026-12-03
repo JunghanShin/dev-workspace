@@ -71,9 +71,9 @@ export default {
     els.consumers = ui.tile(tr("panel.replay.025"));
     els.state = ui.kvList();
 
-    const source = h("input", { type: "text", placeholder: tr("panel.replay.026"), style: "width:150px" });
-    const name = h("input", { type: "text", placeholder: tr("panel.replay.027"), style: "width:170px" });
-    const seconds = h("input", { type: "text", inputmode: "decimal", placeholder: tr("panel.replay.028"), style: "width:80px" });
+    const source = h("input", { type: "text", placeholder: tr("panel.replay.026"), class: "in-md" });
+    const name = h("input", { type: "text", placeholder: tr("panel.replay.027"), class: "in-md" });
+    const seconds = h("input", { type: "text", inputmode: "decimal", placeholder: tr("panel.replay.028"), class: "in-sm" });
     const recStart = ui.iconButton({ icon: "record", label: tr("panel.replay.006"), title: tr("panel.replay.029"),
       onClick: () => act(tr("panel.replay.006"), () => {
         const args = { source: source.value.trim(), name: name.value.trim() || stamp() };
@@ -82,25 +82,25 @@ export default {
       }) });
     const recStop = ui.iconButton({ icon: "stop", label: tr("panel.replay.030"), title: "replay.record_stop",
       onClick: () => act(tr("panel.replay.030"), () => command(ctx, "replay.record_stop")) });
-    els.speed = h("input", { type: "text", inputmode: "decimal", value: "1", title: tr("panel.replay.031"), style: "width:60px" });
+    els.speed = h("input", { type: "text", inputmode: "decimal", value: "1", title: tr("panel.replay.031"), class: "in-xs" });
     els.loop = h("input", { type: "checkbox" });
     const playStop = ui.iconButton({ icon: "stop", label: tr("panel.replay.032"), title: "replay.play_stop",
       onClick: () => act(tr("panel.replay.032"), () => command(ctx, "replay.play_stop")) });
     els.list = h("tbody");
 
     // 탭(ui/worker-panels.md): 운용 = 녹화·재생·녹화 목록, 상태 = 셈 타일·상태. 개발 도구라 도구 탭 없음
-    const run = h("div", {},
+    const run = h("div", { class: "stack" },
       h("div", { class: "cols2" },
         ui.card(tr("panel.replay.006"), h("div", { class: "btnrow" }, source, name, seconds, recStart, recStop),
-          h("div", { class: "hint", style: "margin-top:6px" }, tr("panel.replay.033"))),
+          h("div", { class: "hint mt-snug" }, tr("panel.replay.033"))),
         ui.card(tr("panel.replay.010"), h("div", { class: "btnrow" }, h("span", {}, tr("panel.replay.034")), els.speed,
           h("label", {}, els.loop, tr("panel.replay.035")), playStop),
-          h("div", { class: "hint", style: "margin-top:6px" }, tr("panel.replay.036")))),
-      h("div", { style: "margin-top:12px" }, ui.card(tr("panel.replay.037"), h("table", {},
+          h("div", { class: "hint mt-snug" }, tr("panel.replay.036")))),
+      ui.card(tr("panel.replay.037"), h("table", {},
         h("thead", {}, h("tr", {}, [tr("panel.replay.038"), tr("panel.replay.039"), tr("panel.replay.040"), tr("panel.replay.041"), tr("panel.replay.042"), tr("panel.replay.043"), tr("panel.replay.044"), ""].map((t) => h("th", {}, t)))),
-        els.list))));
-    const status = h("div", {}, ui.tiles(els.recFrames, els.recMb, els.playFrames, els.consumers),
-      h("div", { style: "margin-top:12px" }, ui.card(tr("panel.replay.015"), els.state)));
+        els.list)));
+    const status = h("div", { class: "stack" }, ui.tiles(els.recFrames, els.recMb, els.playFrames, els.consumers),
+      ui.card(tr("panel.replay.015"), els.state));
     el.append(
       ui.panelHead({ title: id, badges: [els.pill, els.recPill, els.playPill],
         actions: [settingsBtn, h("span", { class: "ph-sep" }), els.controls] }),

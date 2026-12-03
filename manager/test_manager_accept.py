@@ -412,7 +412,7 @@ class Accept(unittest.TestCase):
         self.assertEqual(set(d), {"id", "config", "saved", "temp", "preset", "presets", "autostart", "config_version", "files"})
         self.assertEqual(d["config"], {"mod": {"level": 2}})
         self.assertEqual(d["saved"], {"mod": {"level": 2}})
-        self.assertEqual(d["presets"], [{"name": "default", "label": "기본"}])
+        self.assertEqual(d["presets"], [{"name": "default", "label": "기본", "config": {"mod": {"level": 2}}}])
         self.assertEqual(d["files"], e.ws["w"])
         d = e.call("manager.sock", {"op": "get_config", "id": "bad"})["data"]
         self.assertEqual(set(d["config_errors"]), {"mod.level"})
@@ -605,8 +605,7 @@ class Accept(unittest.TestCase):
         self.assertEqual(d["preset"], "outdoor")
         self.assertEqual(read_json(p("b")), {"label": "b", "config": {"mod": {"level": 5}}})
         d = e.call("manager.sock", {"op": "get_config", "id": "w"})["data"]
-        self.assertEqual(d["presets"], [{"name": "b", "label": "b"}, {"name": "default", "label": "기본"},
-                                        {"name": "outdoor", "label": "야외"}])
+        self.assertEqual([(x["name"], x["label"]) for x in d["presets"]], [("b", "b"), ("default", "기본"), ("outdoor", "야외")])
         # 이름 바꾸기
         d = e.ok({"op": "rename_preset", "id": "w", "name": "b", "preset": {"name": "c", "label": "씨"}})
         self.assertFalse(os.path.exists(p("b")))
@@ -641,6 +640,26 @@ class Accept(unittest.TestCase):
         self.assertEqual(d["config_version"], v + 1)
         d = e.call("manager.sock", {"op": "get_config", "id": "w"})["data"]
         self.assertEqual((d["config"], d["saved"], d["preset"]), ({"mod": {"level": 9}}, {"mod": {"level": 9}}, "hi"))
+        # 설정 창: 다른 프리셋을 고른 채 적용(name + save false) → 그 프리셋으로 바꾸고 칸 값으로, 파일은 그대로
+        d = e.ok({"op": "set_config", "id": "w", "name": "default", "config": {"mod": {"level": 7}}, "save": False})
+        self.assertEqual((d["preset"], d["temp"]), ("default", True))
+        self.assertEqual(cfgjson()["active"], "default")
+        self.assertEqual(read_json(p("default"))["config"], {"mod": {"level": 1}})
+        d = e.call("manager.sock", {"op": "get_config", "id": "w"})["data"]
+        self.assertEqual((d["config"], d["saved"]), ({"mod": {"level": 7}}, {"mod": {"level": 1}}))
+        # 고른 프리셋 값 그대로 적용하면 temp 아님(= 프리셋 고르기)
+        d = e.ok({"op": "set_config", "id": "w", "name": "hi", "config": {"mod": {"level": 9}}, "save": False})
+        self.assertEqual((d["preset"], d["temp"]), ("hi", False))
+        # 다른 프리셋을 고른 채 저장 → 그 파일에 쓰고 사용 중으로
+        d = e.ok({"op": "set_config", "id": "w", "name": "default", "config": {"mod": {"level": 3}}})
+        self.assertEqual((d["preset"], d["temp"]), ("default", False))
+        self.assertEqual(read_json(p("default")), {"label": "기본", "config": {"mod": {"level": 3}}})
+        self.assertEqual(read_json(p("hi"))["config"], {"mod": {"level": 9}})
+        r = e.rest({"op": "set_config", "id": "w", "name": "zz", "config": {}})
+        self.assertEqual(r["error"], {"code": "not_found", "message": "no preset 'zz'"})
+        # 프리셋 목록에 값(설정 창이 고르기만으로 칸을 채움)
+        d = e.call("manager.sock", {"op": "get_config", "id": "w"})["data"]
+        self.assertEqual({x["name"]: x["config"] for x in d["presets"]}, {"default": {"mod": {"level": 3}}, "hi": {"mod": {"level": 9}}, "out2": {"mod": {"level": 1}}})
 
     def test_set_autostart(self):
         e = self.env({"w": {"config": {}, "autostart": False}, "n": {"config": {}}}).start()

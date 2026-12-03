@@ -16,7 +16,7 @@ function inputFor(ctx, f) {
     const num = f.type === "number" || f.type === "integer";
     inp = h("input", { type: num ? "number" : "text", placeholder: f.default === "" || f.default == null ? "" : tr("panel.workspace.settings.002", f.default),
                        min: f.min, max: f.max, step: f.type === "integer" ? 1 : num ? "any" : undefined,
-                       style: num ? "width:120px" : "width:min(420px,100%)" });
+                       class: num ? "in-num" : "in-text" });
     inp.value = String(cur);
   }
   inp.disabled = !ctx.ui.isDevMode();
@@ -66,7 +66,7 @@ function render(ctx, d) {
       const err = h("div", { class: "field-err" });
       const row = h("div", { class: "set-row" },
         h("div", { class: "set-k" }, h("div", {}, tr(f.label || f.key)), h("div", { class: "mono faint" }, f.key)),
-        h("div", { class: "set-v" }, h("div", { class: "btnrow", style: "align-items:center" }, inp, f.unit ? h("span", { class: "muted" }, f.unit) : null, tag),
+        h("div", { class: "set-v" }, h("div", { class: "btnrow" }, inp, f.unit ? h("span", { class: "muted" }, f.unit) : null, tag),
           f.description ? h("div", { class: "hint" }, tr(f.description)) : null, err));
       els.rows.push({ f, inp, row, err });
       return row;
@@ -109,7 +109,7 @@ export default {
     els.pending = h("div");
     els.form = h("div");
     els.status = h("span", { class: "hint" });
-    els.file = h("div", { class: "hint", style: "margin-top:10px" });
+    els.file = h("div", { class: "hint mt-item" });
     els.save = ui.iconButton({ icon: "check", label: tr("panel.workspace.settings.013"), kind: "primary", onClick: () => save(ctx) });
     els.undo = ui.iconButton({ icon: "refresh", label: tr("panel.workspace.settings.014"), onClick: () => load(ctx) });
     el.append(

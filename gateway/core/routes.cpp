@@ -84,6 +84,9 @@ const std::vector<ManagerRoute>& manager_routes() {
         {"POST", {"workers", ":id", "config", "apply"}, "set_config", 202, "config", true},
         {"POST", {"workers", ":id", "presets"}, "save_preset", 202, "preset", false},
         {"POST", {"workers", ":id", "presets", ":name", "use"}, "use_preset", 202, "", false},
+        // 설정 창: 고른 프리셋(:name)으로 바꿔서 저장(그 프리셋 파일에) / 적용(파일은 그대로)
+        {"PUT", {"workers", ":id", "presets", ":name", "config"}, "set_config", 202, "config", false},
+        {"POST", {"workers", ":id", "presets", ":name", "apply"}, "set_config", 202, "config", true},
         {"PUT", {"workers", ":id", "presets", ":name"}, "rename_preset", 202, "preset", false},
         {"DELETE", {"workers", ":id", "presets", ":name"}, "delete_preset", 202, "", false},
         {"GET", {"workers", ":id", "schema"}, "get_schema", 200, "", false},

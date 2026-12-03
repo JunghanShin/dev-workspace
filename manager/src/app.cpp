@@ -649,7 +649,7 @@ void App::run_write(int fd) {
     try {
         if (op == "set_config")
             plan = sup_.set_config(id, jget(req, "config"), !(req.contains("save") && req["save"] == Json(false)),
-                                   jget(req, "if_version"));
+                                   jget(req, "if_version"), jget(req, "name"));
         else if (op == "use_preset") plan = sup_.use_preset(id, jget(req, "name"));
         else if (op == "save_preset") plan = sup_.save_preset(id, jget(req, "preset"), jget(req, "if_version"));
         else if (op == "rename_preset") plan = sup_.rename_preset(id, jget(req, "name"), jget(req, "preset"));

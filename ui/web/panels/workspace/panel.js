@@ -18,7 +18,7 @@ function tabUi(ui) {
     panelHead(o = {}) {
       const head = ui.panelHead({ ...o, title: "" });
       head.classList.add("ph-tool");
-      if (!(o.badges || []).length && !(o.actions || []).filter(Boolean).length) head.style.display = "none";
+      if (!(o.badges || []).length && !(o.actions || []).filter(Boolean).length) head.hidden = true;
       return head;
     },
   });

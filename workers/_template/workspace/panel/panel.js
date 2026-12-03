@@ -77,7 +77,7 @@ export default {
     els.src = ui.kvList();
     els.proc = ui.kvList();
     els.peer = ui.kvList();
-    const rateIn = h("input", { type: "text", inputmode: "decimal", placeholder: "Hz", style: "width:80px" });
+    const rateIn = h("input", { type: "text", inputmode: "decimal", placeholder: "Hz", class: "in-sm" });
     const setRate = ui.iconButton({ icon: "send", label: tr("panel._template.028"), title: tr("panel._template.029"),
       onClick: () => act(tr("panel._template.030"), () => command(ctx, "source.set_rate", { hz: Number(rateIn.value) })) });
     els.peerRate = ui.iconButton({ icon: "send", label: tr("panel._template.031"), title: tr("panel._template.032"),
@@ -87,14 +87,14 @@ export default {
         await command(ctx, "source.reset"); await command(ctx, "processor.reset"); await command(ctx, "peer.reset");
       }) });
     // 탭(ui/worker-panels.md): 운용 = 주 값과 운용 조작(역할 명령), 상태 = 모듈별 상세 값, 도구 = 정비·시험(개발할 때만)
-    const run = h("div", {}, ui.tiles(els.seq, els.mean, els.rate),
-      h("div", { style: "margin-top:12px" }, ui.card(tr("panel._template.030"), h("div", { class: "btnrow" }, rateIn, setRate, els.peerRate))));
+    const run = h("div", { class: "stack" }, ui.tiles(els.seq, els.mean, els.rate),
+      ui.card(tr("panel._template.030"), h("div", { class: "btnrow" }, rateIn, setRate, els.peerRate)));
     const status = h("div", { class: "cols2" },
       ui.card(tr("panel._template.034"), els.src),
       ui.card(tr("panel._template.035"), els.proc),
       ui.card(tr("panel._template.036"), els.peer));
     const tools = h("div", {}, ui.card(tr("panel._template.037"), h("div", { class: "btnrow" }, reset),
-      h("div", { class: "hint", style: "margin-top:6px" }, tr("panel._template.038"))));
+      h("div", { class: "hint mt-snug" }, tr("panel._template.038"))));
     el.append(
       ui.panelHead({ title: id, badges: [els.pill, els.live], actions: [settingsBtn, h("span", { class: "ph-sep" }), els.controls] }),
       ui.panelTabs([{ id: "run", label: tr("panel._template.039"), body: run }, { id: "status", label: tr("panel._template.010"), body: status },

@@ -342,12 +342,15 @@ export function actions(...children) {
   return el("div", "dsec-a", ...children);
 }
 
-// 켜기·끄기 한 줄: 이름 + 설명 + 스위치. onChange(checked)
+// 설명 ⓘ: 화면에는 작은 표시만, 글은 마우스를 올리면(title). 설정 창이 칸 아래 설명 줄 대신 씀
+export const infoDot = (text) => Object.assign(el("i", "cfg-i", "i"), { title: text });
+
+// 켜기·끄기 한 줄: 이름(+ 설명 ⓘ) + 스위치. onChange(checked)
 export function toggleRow(label, hint, onChange) {
   const input = el("input");
   input.type = "checkbox";
   input.addEventListener("change", () => onChange && onChange(input.checked));
-  const row = el("label", "tgl", el("span", "tgl-t", el("span", "tgl-l", label), hint ? el("span", "tgl-d", hint) : null),
+  const row = el("label", "tgl", el("span", "tgl-t", el("span", "tgl-l", label, hint ? infoDot(hint) : null)),
     el("span", "switch", input));
   row.input = input;
   row.set = (v) => { input.checked = !!v; };
@@ -492,8 +495,9 @@ export function download(name, text, type = "text/csv") {
 // 검사 규칙은 Manager(workspace_manager/schema.py)와 같다. 저장할 때 Manager가 같은 스키마로 다시 검사한다.
 // 스키마에 없는 키(내부 값)는 폼에 나오지 않고 저장할 때 그대로 간다. 빈 칸 = 키를 지움(워커 기본값)
 // 묶음에 "section": "<모듈>"이 있으면 그 칸들은 config["<모듈>"] 안에 있다(워커 모듈 구조, 경로 "<모듈>.<키>")
-// 설정은 워커 폴더의 프리셋 파일(presets/<이름>.json, 깃)에 있다(design.md 6.3.1). 창 위에서 프리셋을 고르고,
-// 적용(임시: 저장하지 않고 이번 부팅 동안) / 저장(사용 중 프리셋에) / 새 이름으로 저장 / 이름 바꾸기 / 삭제
+// 설정은 워커 폴더의 프리셋 파일(presets/<이름>.json, 깃)에 있다(design.md 6.3.1). 프리셋 고르기 = 칸을 그 파일 값으로 채우기만
+// (워커는 그대로). 적용 = 칸 값으로 반영(파일은 그대로, 고른 프리셋이 다르면 그것을 사용 중으로) / 저장 = 고른 프리셋 파일에 쓰고 반영 /
+// 새 이름으로 저장 / 이름 바꾸기 / 삭제. 창을 닫으면 적용 안 한 칸 값은 버림(다시 열면 지금 값). 칸 설명은 이름 옆 ⓘ(툴팁)
 
 const optName = (o) => (Array.isArray(o) ? tr(String(o[1])) : String(o));  // 선택지 이름은 언어팩 아이디(워커 팩)
 const presetShown = (x) => (!x || !x.label || (x.name === "default" && x.label === "default") ? tr("kit.preset_default") : tr(x.label));  // 프리셋 이름(I6)
@@ -512,30 +516,30 @@ function parseInput(raw, numType) {
 export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], after = [] } = {}) {
   if (PRODUCT) return { show() {}, update() {}, dispose() {} };  // 제품 모드: 설정 잠김(창 없음, 스키마도 안 읽음)
   const st = { schema: null, liveKeys: [], saved: {}, current: {}, draft: {}, version: 0, worker: null,
-               preset: null, presets: [], temp: false, files: null,
+               preset: null, sel: null, presets: [], temp: false, files: null,
                rows: {}, top: {}, serverErrs: {}, openItems: new Set() };
   const auto = autostartRow(ctx, id);
   const form = el("div", "cfg");
   const extraErr = el("div", "cfg-err");
   const status = el("span", "hint");
-  // 프리셋 줄: 고르기(바꾸면 그 값으로 다시 시작) + 새 이름으로 저장 / 이름 바꾸기 / 삭제
+  // 프리셋 줄: 고르기(칸만 그 프리셋 값으로) + 새 이름으로 저장 / 이름 바꾸기 / 삭제(아이콘만, 뜻은 툴팁)
   const presetSel = el("select", null);
-  presetSel.addEventListener("change", () => usePreset(presetSel.value));
-  const saveAs = iconButton({ icon: "plus", label: tr("kit.053"), title: tr("kit.054"), onClick: () => savePresetAs() });
+  presetSel.addEventListener("change", () => selectPreset(presetSel.value));
+  const saveAs = iconButton({ icon: "plus", title: tr("kit.054"), onClick: () => savePresetAs() });
   const rename = iconButton({ icon: "wrench", title: tr("kit.055"), onClick: () => renamePreset() });
   const del = iconButton({ icon: "trash", title: tr("kit.056"), onClick: () => deletePreset() });
-  const presetInfo = el("div", "hint");
-  const presetBox = section({ title: tr("kit.057"), hint: tr("kit.058") },
-    el("div", "cfg-mrow", presetSel, saveAs, rename, del), presetInfo);
-  const revert = iconButton({ icon: "undo", label: tr("kit.059"), title: tr("kit.060"), onClick: () => {
-    st.draft = clone(st.saved); st.serverErrs = {}; render();
-  } });
+  const presetBox = section({ title: tr("kit.057") }, el("div", "cfg-prow", presetSel, saveAs, rename, del));
   const applyBtn = iconButton({ icon: "play", label: tr("kit.061"), title: tr("kit.062"), onClick: () => save(false) });
   const saveBtn = iconButton({ icon: "check", label: tr("kit.063"), kind: "primary", title: tr("kit.064"), onClick: () => save(true) });
-  const foot = el("div", "cfg-foot", status, el("span", "spacer"), revert, applyBtn, saveBtn);
+  const foot = el("div", "cfg-foot", status, el("span", "spacer"), applyBtn, saveBtn);
   const d = dialog(title, section({ title: tr("kit.065") }, auto), presetBox, ...before, form, extraErr, foot, ...after);
 
+  // 프리셋 값(파일). 고른 것이 사용 중이면 저장된 값(st.saved), 아니면 목록에 온 그 파일 값
+  const presetCfg = (name) => (name === st.preset ? st.saved : fill(clone((st.presets.find((x) => x.name === name) || {}).config || {})));
+  const switching = () => st.sel !== null && st.sel !== st.preset;
   const sectionObj = (cfg, g) => (g.section ? cfg[g.section] || {} : cfg);
+  // 모듈 칸이 아직 없으면 빈 객체로 둔다(입력하면 그 안에 들어간다. 바뀐 것으로 보지 않음)
+  const fill = (cfg) => groupsOf(st.schema).reduce((c, g) => ((g.section && (typeof c[g.section] !== "object" || c[g.section] === null)) && (c[g.section] = {}), c), cfg);
   const errors = () => {
     const errs = {};
     for (const g of groupsOf(st.schema)) {
@@ -545,8 +549,8 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     }
     return Object.assign(errs, st.serverErrs);
   };
-  // 바뀐 칸 경로("<키>" 또는 "<모듈>.<키>"). 기준: base(기본은 저장된 값)
-  const changedKeys = (base = st.saved) => groupsOf(st.schema).flatMap((g) => (g.fields || [])
+  // 바뀐 칸 경로("<키>" 또는 "<모듈>.<키>"). 기준: base(기본은 고른 프리셋의 파일 값)
+  const changedKeys = (base = presetCfg(st.sel)) => groupsOf(st.schema).flatMap((g) => (g.fields || [])
     .filter((f) => !same(sectionObj(base, g)[f.key], sectionObj(st.draft, g)[f.key]))
     .map((f) => (g.section ? g.section + "." : "") + f.key));
 
@@ -569,12 +573,12 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     const pending = changedKeys(st.current);  // 워커가 지금 쓰는 값과 다른 칸
     const live = pending.length && pending.every((k) => st.liveKeys.includes(k));
     const n = Object.keys(errs).length;
-    const label = presetShown(st.presets.find((x) => x.name === st.preset) || { label: st.preset });
+    const label = presetShown(st.presets.find((x) => x.name === st.sel) || { label: st.sel });
     status.textContent = n ? tr("kit.067", n)
-      : `${changed.length ? tr("kit.068", changed.length) : tr("kit.069", label)}`
+      : (switching() ? tr("kit.122", label) : `${changed.length ? tr("kit.068", changed.length) : tr("kit.069", label)}`)
         + (pending.length ? tr("kit.072", live ? tr("kit.070") : tr("kit.071")) : "")
-        + (st.temp ? tr("kit.073") : "");
-    status.className = n ? "hint bad" : st.temp ? "hint warn" : "hint";
+        + (st.temp && !switching() ? tr("kit.073") : "");
+    status.className = n ? "hint bad" : st.temp || switching() ? "hint warn" : "hint";
   }
 
   // 칸 한 줄. holder(): 값을 가진 객체(설정 전체 또는 목록 항목)
@@ -625,9 +629,8 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       onClick: () => { delete holder()[f.key]; render(); } });
     const err = el("div", "cfg-err");
     const row = el("div", "cfg-row",
-      el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.required ? " *" : ""),
-      el("div", "cfg-v", control, f.unit ? el("span", "frm-u", f.unit) : null, reset),
-      f.hint ? el("div", "cfg-h", tr(f.hint)) : null, err);
+      el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.required ? " *" : "", f.hint ? infoDot(tr(f.hint)) : null),
+      el("div", "cfg-v", control, f.unit ? el("span", "frm-u", f.unit) : null, reset), err);
     st.rows[path] = { row, err, reset, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
@@ -667,9 +670,8 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     const reset = iconButton({ icon: "undo", title: tr("kit.077"), onClick: () => { delete holder()[f.key]; render(); } });
     const err = el("div", "cfg-err");
     const row = el("div", "cfg-row",
-      el("label", "cfg-k", f.label ? tr(f.label) : f.key),
-      el("div", "cfg-map", ...rows, el("div", "cfg-mrow", add, reset)),
-      f.hint ? el("div", "cfg-h", tr(f.hint)) : null, err);
+      el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.hint ? infoDot(tr(f.hint)) : null),
+      el("div", "cfg-map", ...rows, el("div", "cfg-mrow", add, reset)), err);
     st.rows[path] = { row, err, reset, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
@@ -710,7 +712,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       render();
     } });
     const err = el("div", "cfg-err");
-    const row = el("div", "cfg-list", ...cards, el("div", "cfg-mrow", add), f.hint ? el("div", "hint", tr(f.hint)) : null, err);
+    const row = el("div", "cfg-list", ...cards, el("div", "cfg-mrow", add, f.hint ? infoDot(tr(f.hint)) : null), err);
     st.rows[path] = { row, err, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
@@ -746,29 +748,32 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       return;
     }
     foot.style.display = "";
-    form.replaceChildren(...(st.schema.groups || []).map((g) => {
-      const fields = g.fields || [];
-      const holder = g.section ? () => st.draft[g.section] : () => st.draft;
-      const prefix = g.section ? g.section + "." : "";
-      if (g.advanced) {
-        return section({ title: tr(g.title || ""), hint: g.hint && tr(g.hint) },
-          folding("grp:" + g.title, tr("kit.087", fields.length), fields.map((f) => fieldRow(f, holder, prefix + f.key, true))));
-      }
-      return section({ title: tr(g.title || ""), hint: g.hint && tr(g.hint) }, ...fieldRows(fields, holder, prefix, true));
-    }));
+    // 묶음 설명은 제목 옆 ⓘ. 고급 묶음은 모두 맨 아래 "고급" 하나에 접어 둠(안에서 묶음 이름으로 나눔)
+    const titled = (g) => (g.hint ? el("span", null, tr(g.title || ""), infoDot(tr(g.hint))) : tr(g.title || ""));
+    const groups = st.schema.groups || [], basic = groups.filter((g) => !g.advanced), adv = groups.filter((g) => g.advanced);
+    const holderOf = (g) => (g.section ? () => st.draft[g.section] : () => st.draft), prefixOf = (g) => (g.section ? g.section + "." : "");
+    const out = basic.map((g) => section({ title: titled(g) }, ...fieldRows(g.fields || [], holderOf(g), prefixOf(g), true)));
+    if (adv.length) {
+      const n = adv.reduce((s, g) => s + (g.fields || []).length, 0);
+      out.push(section({ title: tr("kit.123") }, folding("grp:advanced", tr("kit.087", n), adv.flatMap((g) => [
+        el("div", "cfg-sub", titled(g)), ...(g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))]))));
+    }
+    form.replaceChildren(...out);
     refresh();
   }
 
   function renderPresets() {
-    presetSel.replaceChildren(...st.presets.map((x) => { const shown = presetShown(x); const o = el("option", null, shown + (x.name !== shown ? ` (${x.name})` : "") + (x.unreadable ? " " + tr("kit.preset_unreadable") : "")); o.value = x.name; return o; }));
+    // 사용 중인 것에 ●. 파일 경로는 고르기 칸 툴팁으로
+    presetSel.replaceChildren(...st.presets.map((x) => Object.assign(el("option", null, (x.name === st.preset ? "● " : "") + presetShown(x)
+      + (x.unreadable ? " " + tr("kit.preset_unreadable") : "")), { value: x.name, disabled: !!x.unreadable })));
     if (!st.presets.some((x) => x.name === st.preset)) {  // 파일이 아직 없는 프리셋(type 기본값으로 도는 중)
-      const o = el("option", null, tr("kit.088", st.preset));
+      const o = el("option", null, "● " + tr("kit.088", st.preset));
       o.value = st.preset;
       presetSel.prepend(o);
     }
-    presetSel.value = st.preset;
+    presetSel.value = st.sel;
+    presetSel.title = st.files ? tr("kit.089", st.files, st.sel) : "";
     del.disabled = st.presets.length <= 1;
-    presetInfo.textContent = st.files ? tr("kit.089", st.files, st.preset) : "";
   }
 
   // 409: 다른 화면·도구가 먼저 바꿨다. 고친 칸은 그대로 두고 알린다(다시 열면 새 값)
@@ -779,16 +784,12 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     addTexts(s.texts);  // 워커 설정 스키마 글(아이디)의 팩
     st.schema = s.schema;
     st.liveKeys = s.live_keys || [];
-    const fill = (cfg) => {
-      // 모듈 칸이 아직 없으면 빈 객체로 둔다(입력하면 그 안에 들어간다. 바뀐 것으로 보지 않음)
-      for (const g of groupsOf(st.schema)) if (g.section && (typeof cfg[g.section] !== "object" || cfg[g.section] === null)) cfg[g.section] = {};
-      return cfg;
-    };
     st.saved = fill(c.saved || c.config || {});
     st.current = fill(c.config || {});
     st.draft = clone(st.current);
     st.version = c.config_version;
     st.preset = c.preset || "default";
+    st.sel = st.preset;
     st.presets = c.presets || [];
     st.temp = !!c.temp;
     st.files = c.files;
@@ -799,18 +800,13 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
 
   const running = () => st.worker && st.worker.actual_state === "running";
 
-  async function usePreset(name) {
-    if (name === st.preset) return;
-    const label = presetShown(st.presets.find((x) => x.name === name) || { label: name });
-    if (!confirm(tr("kit.093", label, running() ? tr("kit.091") : "", changedKeys().length ? tr("kit.092") : ""))) {
-      presetSel.value = st.preset;
-      return;
-    }
-    try {
-      await ctx.api("POST", `/workers/${id}/presets/${name}/use`);
-      ctx.toast(tr("kit.094", label), "ok");
-      await load();
-    } catch (e) { presetSel.value = st.preset; ctx.toast(tr("kit.095") + e.message, "bad"); }
+  // 프리셋 고르기: 칸만 그 프리셋 파일 값으로 채움(워커는 그대로, 적용·저장해야 반영)
+  function selectPreset(name) {
+    st.sel = name;
+    st.draft = clone(presetCfg(name));
+    st.serverErrs = {};
+    renderPresets();
+    render();
   }
 
   async function savePresetAs() {
@@ -828,7 +824,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
   }
 
   async function renamePreset() {
-    const cur = st.presets.find((x) => x.name === st.preset);
+    const cur = st.presets.find((x) => x.name === st.sel);  // 고른 프리셋
     if (!cur) { ctx.toast(tr("kit.101")); return; }
     const label = prompt(tr("kit.102"), cur.label);
     if (!label) return;
@@ -864,16 +860,18 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       return;
     }
     const pending = changedKeys(st.current);
-    if (!persist && !pending.length && same(st.current, st.draft)) { ctx.toast(tr("kit.112")); return; }
-    if (persist && !st.temp && !changedKeys().length && same(st.saved, st.draft)
+    const sw = switching();
+    if (!sw && !persist && !pending.length && same(st.current, st.draft)) { ctx.toast(tr("kit.112")); return; }
+    if (!sw && persist && !st.temp && !changedKeys().length && same(st.saved, st.draft)
         && st.presets.some((x) => x.name === st.preset)) { ctx.toast(tr("kit.113")); return; }
     const live = pending.every((k) => st.liveKeys.includes(k));
     if (running() && pending.length && !live
         && !confirm(tr("kit.115", pending.length, persist ? tr("kit.114") : ""))) return;
     try {
-      // 읽은 판을 같이 보낸다: 그새 다른 화면·도구가 바꿨으면 덮지 않고 409
-      if (persist) await ctx.api("PUT", `/workers/${id}/config`, st.draft, { ifVersion: st.version });
-      else await ctx.api("POST", `/workers/${id}/config/apply`, st.draft, { ifVersion: st.version });
+      // 읽은 판을 같이 보낸다: 그새 다른 화면·도구가 바꿨으면 덮지 않고 409. 다른 프리셋을 골랐으면 그 프리셋으로 바꿔서
+      const base = sw ? `/workers/${id}/presets/${st.sel}` : `/workers/${id}`;
+      if (persist) await ctx.api("PUT", `${base}/config`, st.draft, { ifVersion: st.version });
+      else await ctx.api("POST", sw ? `${base}/apply` : `${base}/config/apply`, st.draft, { ifVersion: st.version });
       ctx.toast(persist ? tr("kit.116") : tr("kit.117"), "ok");
       await load();
     } catch (e) {

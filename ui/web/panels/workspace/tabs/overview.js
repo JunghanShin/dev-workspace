@@ -34,8 +34,8 @@ function makeCard(ui, h, title) {
   const body = h("div");
   const c = ui.card(title, h("div", { class: "row" }, pill), body);
   c.show = (bad, nodes) => {
-    if (bad) { pill.set(bad[1] === "idle" ? "stop" : "alert", bad[0], bad[1]); pill.style.display = ""; body.replaceChildren(); return; }
-    pill.style.display = "none";
+    if (bad) { pill.set(bad[1] === "idle" ? "stop" : "alert", bad[0], bad[1]); pill.hidden = false; body.replaceChildren(); return; }
+    pill.hidden = true;
     body.replaceChildren(...nodes);
   };
   c.pill = pill;

@@ -62,7 +62,7 @@ function showLogin(message) {
   const otpRow = ui.formRows([[tr("shell.036"), otp]]);
   let needOtp = false;
   otpRow.style.display = "none";
-  const note = h("div", { class: "hint", style: "margin-top:8px" }, message || tr("shell.006"));
+  const note = h("div", { class: "hint mt-snug" }, message || tr("shell.006"));
   const submit = async () => {
     if (!name.value || !pass.value) { note.textContent = tr("shell.007"); return; }
     let r;
@@ -88,9 +88,9 @@ function showLogin(message) {
       : r.status === 401 ? (needOtp ? tr("shell.038") : tr("shell.010")) : tr("shell.011", r.status);
   };
   for (const i of [name, pass, otp]) i.addEventListener("keydown", (e) => { if (e.key === "Enter") submit(); });
-  main.replaceChildren(h("div", { style: "max-width:380px; margin:60px auto" },
+  main.replaceChildren(h("div", { class: "login" },
     ui.card(tr("shell.012"), ui.formRows([[tr("shell.004"), name], [tr("shell.005"), pass]]), otpRow, note,
-      h("div", { class: "btnrow", style: "margin-top:12px; justify-content:flex-end" },
+      h("div", { class: "btnrow end mt-item" },
         ui.iconButton({ icon: "lock", label: tr("shell.012"), kind: "primary", onClick: submit })))));
   name.focus();
 }
@@ -313,7 +313,7 @@ function fmt(v, digits = 0, unit = "") {
 function stateBadge(s) { return h("span", { class: "badge st-" + (s || "idle") }, s || "—"); }
 
 // 작은 꺾은선. values: 숫자 배열(null은 끊김)
-function spark(canvas, values, { min = 0, max = null, color = "#5aa9ff" } = {}) {
+function spark(canvas, values, { min = 0, max = null, color = "#3b82f6" } = {}) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, hgt = canvas.clientHeight;
   if (!w || !hgt) return;
@@ -326,7 +326,7 @@ function spark(canvas, values, { min = 0, max = null, color = "#5aa9ff" } = {}) 
   const hi = max ?? Math.max(...nums, min + 1e-9);
   const lo = min ?? Math.min(...nums);
   const span = hi - lo || 1;
-  g.strokeStyle = "#2a313b"; g.lineWidth = 1;
+  g.strokeStyle = "#2a2a2a"; g.lineWidth = 1;
   g.beginPath(); g.moveTo(0, hgt - 0.5); g.lineTo(w, hgt - 0.5); g.stroke();
   g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath();
   let pen = false;

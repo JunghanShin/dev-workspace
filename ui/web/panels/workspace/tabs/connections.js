@@ -109,7 +109,7 @@ function drawTable(ctx) {
       if (!ui.isDevMode()) sel.title = ui.DEV_ONLY_TITLE;
       els.pick[key] = sel;
       const st = (((data.conn || {}).inputs || {})[w.id] || {})[name] || {};
-      const state = st.error ? h("span", { style: "color:var(--bad)" }, st.error)
+      const state = st.error ? h("span", { class: "err" }, st.error)
         : h("span", { class: "muted" }, [st.from || tr("panel.workspace.connections.008"), HOW_KO[st.how] || ""].filter(Boolean).join(" · "));
       rows.push(h("tr", null, h("td", { class: "mono" }, key + (u.required ? " *" : "")), h("td", { class: "mono" }, `${u.from} ${u.version || ""}`),
         h("td", null, sel), h("td", null, state)));
@@ -120,7 +120,7 @@ function drawTable(ctx) {
         h("tbody", null, ...rows))
     : h("div", { class: "muted" }, tr("panel.workspace.connections.013")));
   const errs = (data.conn && data.conn.errors) || [];
-  els.errors.replaceChildren(...errs.map((e) => h("div", { style: "color:var(--bad)" }, tr("panel.workspace.connections.014") + e)));
+  els.errors.replaceChildren(...errs.map((e) => h("div", { class: "err" }, tr("panel.workspace.connections.014") + e)));
   els.save.disabled = !ui.isDevMode() || !rows.length;
   els.save.title = ui.isDevMode() ? tr("panel.workspace.connections.015") : ui.DEV_ONLY_TITLE;
 }
@@ -168,22 +168,22 @@ export default {
   async mount(el, ctx) {
     const { h, ui } = ctx;
     els = {};
-    els.note = h("div", { style: "color:var(--bad)" });
-    els.graph = h("div", { style: "overflow-x:auto" });
+    els.note = h("div", { class: "err" });
+    els.graph = h("div", { class: "scroll-x" });
     els.table = h("div");
     els.errors = h("div");
     els.save = ui.iconButton({ icon: "check", label: tr("panel.workspace.connections.025"), kind: "primary", onClick: () => save(ctx) });
     els.commanders = ui.kvList([]);
-    els.guard = h("div", { class: "muted", style: "margin-top:6px" });
+    els.guard = h("div", { class: "muted mt-snug" });
     el.appendChild(h("div", { class: "stack" },
       ui.panelHead({ title: tr("panel.workspace.connections.026"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.connections.027"), onClick: () => load(ctx) })] }),
-      h("div", { class: "hint", style: "font-size:12px;color:var(--muted)" },
+      h("div", { class: "hint" },
         tr("panel.workspace.connections.028")),
       els.note,
       ui.card(tr("panel.workspace.connections.029"), els.graph,
-        h("div", { class: "hint", style: "margin-top:6px" }, tr("panel.workspace.connections.030"))),
+        h("div", { class: "hint mt-snug" }, tr("panel.workspace.connections.030"))),
       ui.card(tr("panel.workspace.connections.031"), els.table, els.errors,
-        h("div", { class: "btnrow", style: "margin-top:8px; justify-content:flex-end" }, els.save),
+        h("div", { class: "btnrow end mt-snug" }, els.save),
         h("div", { class: "hint" }, tr("panel.workspace.connections.032"))),
       ui.card(tr("panel.workspace.connections.033"), els.commanders, els.guard,
         h("div", { class: "hint" }, tr("panel.workspace.connections.034")))));

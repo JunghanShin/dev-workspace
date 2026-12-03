@@ -35,29 +35,28 @@ export default {
     els.buildInfo = ui.kvList();
     els.buildBtn = ui.iconButton({ icon: "play", label: tr("panel.workspace.manage.010"), kind: "primary",
       title: tr("panel.workspace.manage.011"), onClick: () => openBuild(ctx) });
-    els.buildDl = h("a", { class: "ib", href: "/api/board/system/product-build/download", download: "", style: "display:none" },
+    els.buildDl = h("a", { class: "ib", href: "/api/board/system/product-build/download", download: "", hidden: true },
       ui.icon("rx"), h("span", { class: "ib-label" }, tr("panel.workspace.manage.012")));
     els.buildDlg = buildDialog(ctx);
-    const fold = (title, body) => h("details", { class: "cfg-item", style: "margin-top:12px" },
-      h("summary", {}, h("b", {}, title)), h("div", { style: "margin-top:8px" }, body));
-    el.append(
+    const fold = (title, body) => h("details", { class: "cfg-item" },
+      h("summary", {}, h("b", {}, title)), h("div", { class: "mt-snug" }, body));
+    el.append(h("div", { class: "stack" },
       ui.panelHead({ title: tr("panel.workspace.manage.013"), badges: [els.prof, els.link],
         actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.manage.014"), onClick: () => load(ctx) })] }),
       els.err,
       ui.card(tr("panel.workspace.manage.010"), els.buildInfo,
-        h("div", { class: "hint", style: "margin-top:6px" },
+        h("div", { class: "hint mt-snug" },
           tr("panel.workspace.manage.015")
           + tr("panel.workspace.manage.016")),
-        h("div", { class: "btnrow", style: "margin-top:8px" }, els.buildBtn, els.buildDl)),
-      h("div", { style: "margin-top:12px" }, ui.card(tr("panel.workspace.manage.017"), els.summary)),
-      h("div", { style: "margin-top:12px" }, ui.card(tr("panel.workspace.manage.018"),
+        h("div", { class: "btnrow mt-item" }, els.buildBtn, els.buildDl)),
+      ui.card(tr("panel.workspace.manage.017"), els.summary),
+      ui.card(tr("panel.workspace.manage.018"),
         h("table", {}, h("thead", {}, h("tr", {}, [tr("panel.workspace.manage.019"), tr("panel.workspace.manage.020"), tr("panel.workspace.manage.021")].map((t) => h("th", {}, t)))), els.env),
-        h("div", { class: "hint", style: "margin-top:6px" },
+        h("div", { class: "hint mt-snug" },
           tr("panel.workspace.manage.022")
-          + tr("panel.workspace.manage.023")))),
+          + tr("panel.workspace.manage.023"))),
       fold(tr("panel.workspace.manage.024"), els.files),
-      fold(tr("panel.workspace.manage.025"), els.state),
-    );
+      fold(tr("panel.workspace.manage.025"), els.state)));
     load(ctx);
     timer = setInterval(() => load(ctx), RELOAD_MS);
   },
@@ -104,29 +103,29 @@ function buildDialog(ctx) {
   b.start = ui.iconButton({ icon: "play", label: tr("panel.workspace.manage.037"), kind: "primary", onClick: () => startBuild(ctx) });
   b.recheck = ui.iconButton({ icon: "refresh", label: tr("panel.workspace.manage.038"), onClick: () => runCheck(ctx) });
   b.checkBox = h("div", {},
-    h("div", { class: "btnrow", style: "align-items:center" }, h("span", { class: "muted" }, tr("panel.workspace.manage.039")), b.profile,
-      h("span", { class: "muted", style: "margin-left:12px" }, tr("panel.workspace.manage.040")), b.power,
-      h("span", { class: "muted", style: "margin-left:12px" }, tr("panel.workspace.manage.041")), b.login),
-    h("table", { style: "margin-top:8px" }, b.checks), b.checkHint,
-    h("div", { class: "btnrow", style: "margin-top:10px" }, b.start, b.recheck));
+    h("div", { class: "btnrow spread" }, h("span", { class: "inl" }, h("span", { class: "muted" }, tr("panel.workspace.manage.039")), b.profile),
+      h("span", { class: "inl" }, h("span", { class: "muted" }, tr("panel.workspace.manage.040")), b.power),
+      h("span", { class: "inl" }, h("span", { class: "muted" }, tr("panel.workspace.manage.041")), b.login)),
+    h("table", { class: "mt-snug" }, b.checks), b.checkHint,
+    h("div", { class: "btnrow mt-item" }, b.start, b.recheck));
   b.step = h("div", { class: "muted" });
   b.fill = h("span", { class: "mtr-f" });
   b.pct = h("span", { class: "hint" });
   b.cancel = ui.iconButton({ icon: "stop", label: tr("panel.workspace.manage.042"), kind: "danger", onClick: () => cancelBuild(ctx) });
   b.runBox = h("div", {}, b.step,
-    h("div", { class: "mtr-b", style: "margin:8px 0 4px" }, b.fill), b.pct,
-    h("div", { class: "btnrow", style: "margin-top:10px" }, b.cancel));
+    h("div", { class: "mtr-b mt-snug" }, b.fill), b.pct,
+    h("div", { class: "btnrow mt-item" }, b.cancel));
   b.result = ui.kvList();
   b.dl = h("a", { class: "ib primary", href: "/api/board/system/product-build/download", download: "" },
     ui.icon("rx"), h("span", { class: "ib-label" }, tr("panel.workspace.manage.043")));
   b.again = ui.iconButton({ icon: "refresh", label: tr("panel.workspace.manage.044"), onClick: () => showCheck(ctx) });
   b.doneBox = h("div", {}, b.result,
-    h("div", { class: "hint", style: "margin-top:6px" }, tr("panel.workspace.manage.045")),
-    h("div", { class: "btnrow", style: "margin-top:10px" }, b.dl, b.again));
-  b.log = h("pre", { class: "log", style: "max-height:30vh; margin:0" });
+    h("div", { class: "hint mt-snug" }, tr("panel.workspace.manage.045")),
+    h("div", { class: "btnrow mt-item" }, b.dl, b.again));
+  b.log = h("pre", { class: "log short" });
   b.logBox = h("details", {}, h("summary", { class: "muted" }, tr("panel.workspace.manage.046")), b.log);
   const d = ui.dialog(tr("panel.workspace.manage.010"), b.checkBox, b.runBox, b.doneBox, b.logBox);
-  d.style.width = "min(560px, 94vw)";
+  d.classList.add("narrow");
   d.b = b;
   d.addEventListener("close", () => { clearInterval(els.buildTimer); els.buildTimer = null; });
   return d;
@@ -182,7 +181,7 @@ async function runCheck(ctx) {
   if (!els.buildDlg) return;
   b.checks.replaceChildren(...c.items.map((i) => h("tr", {},
     h("td", {}, ui.iconTag(i.ok ? "check" : "alert", "", i.ok ? "ok" : "bad")),
-    h("td", { style: "white-space:nowrap" }, tr.msg(i.label)), h("td", { class: i.ok ? "muted" : "err" }, tr.msg(i.detail)))));
+    h("td", { class: "nowrap" }, tr.msg(i.label)), h("td", { class: i.ok ? "muted" : "err" }, tr.msg(i.detail)))));
   b.start.disabled = !c.ok;
   b.checkHint.textContent = c.ok ? tr("panel.workspace.manage.052")
     : tr("panel.workspace.manage.053");
@@ -260,7 +259,7 @@ async function loadBuild(ctx) {
     [tr("panel.workspace.manage.067"), s.last ? `${s.last.file} · ${s.last.mb} MB · ${s.last.created.replace("T", " ")}` : tr("panel.workspace.manage.004")],
     [tr("panel.workspace.manage.068"), s.state === "running" ? tr("panel.workspace.manage.069", s.pct || 0, tr.msg(s.step)) : s.state === "failed" ? tr("panel.workspace.manage.070", tr.msg(s.error)) : "—"],
   ]);
-  els.buildDl.style.display = s.last ? "" : "none";  // .ib는 display를 정해 hidden 속성이 안 먹음
+  els.buildDl.hidden = !s.last;
 }
 
 async function load(ctx) {
@@ -303,11 +302,11 @@ async function load(ctx) {
     const head = h("summary", {}, h("span", { class: "mono" }, f.name), " ", badge,
       h("span", { class: "muted" }, ` ${FILE_DESC[f.name] || ""}`));
     const body = f.exists
-      ? h("pre", { class: "log", style: "max-height:40vh" }, f.text + (f.truncated ? tr("panel.workspace.manage.087") : ""))
+      ? h("pre", { class: "log mid" }, f.text + (f.truncated ? tr("panel.workspace.manage.087") : ""))
       : h("div", { class: "muted" }, tr("panel.workspace.manage.088"));
     const keep = els.open && els.open.has(f.name);
-    const d = h("details", { class: "cfg-item", style: "margin-top:6px" }, head,
-      h("div", { class: "muted", style: "margin:6px 0" }, f.path), body);
+    const d = h("details", { class: "cfg-item" }, head,
+      h("div", { class: "muted mt-snug" }, f.path), body);
     if (keep) d.open = true;
     d.addEventListener("toggle", () => {
       els.open = els.open || new Set();

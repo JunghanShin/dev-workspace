@@ -87,6 +87,7 @@ Json WorkerFiles::presets() const {
         try {
             auto p = read_preset(name);
             item["label"] = p ? p->label : Json(name);
+            item["config"] = p ? p->config : Json::object();  // 설정 창이 고르기만으로 칸을 채움(적용 전)
         } catch (const WorkerFileError&) {
             item["label"] = name;
             item["unreadable"] = true;  // 화면이 언어팩 글로 표시(I6)

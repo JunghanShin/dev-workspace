@@ -256,7 +256,7 @@
 | `get_config` / `get_schema` | `id` | | `GET /workers/{id}/config`, `/schema` |
 | `get_io` | `id` | 입출력 정의(6.6.7.1): `common`, `self`, `includes`(조각), `provides`(역할), `uses`(입력별 + 사본 `definition`). 워커 폴더 파일을 읽음, `io.json`이 없으면 `not_found` | `GET /workers/{id}/io` |
 | `subscribe` | `topics`, `period_ms` | | (logger, Manager API를 쓰는 워커) |
-| `set_config` | `id`, `config`, `save`(기본 true), `if_version`? | ✓ | 저장 `PUT /workers/{id}/config`, 임시 `POST /workers/{id}/config/apply` |
+| `set_config` | `id`, `config`, `save`(기본 true), `if_version`?, `name`?(그 프리셋으로 바꿔서) | ✓ | 저장 `PUT /workers/{id}/config`, 임시 `POST /workers/{id}/config/apply`. 고른 프리셋으로: 저장 `PUT /workers/{id}/presets/{name}/config`, 적용 `POST /workers/{id}/presets/{name}/apply`(설정 창, 파일은 그대로) |
 | `use_preset` | `id`, `name` | ✓ | `POST /workers/{id}/presets/{name}/use` |
 | `save_preset` | `id`, `preset` {`name`, `label`, `config`?, `use`?}, `if_version`? | ✓ | `POST /workers/{id}/presets` |
 | `rename_preset` | `id`, `name`, `preset` {`name`?, `label`?} | ✓ | `PUT /workers/{id}/presets/{name}` |

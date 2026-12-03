@@ -595,7 +595,7 @@ void check_if_version(const Worker& w, const Json& if_version) {
 }
 }  // namespace
 
-OpPlan Supervisor::set_config(const Json& id, const Json& config, bool save, const Json& if_version) {
+OpPlan Supervisor::set_config(const Json& id, const Json& config, bool save, const Json& if_version, const Json& preset) {
     Worker& w = valid(id);
     check_if_version(w, if_version);
     if (!config.is_object()) throw api_error("bad_request", "config must be an object");
@@ -603,29 +603,32 @@ OpPlan Supervisor::set_config(const Json& id, const Json& config, bool save, con
     check_unique(w.id, config);
     Worker* wp = &w;
     OpPlan plan;
+    // 다른 프리셋을 고른 채 적용·저장(설정 창): 그 프리셋을 사용 중으로 바꾼다
+    const bool switching = !preset.is_null() && !py_eq(preset, w.preset);
+    const Json name = switching ? preset : w.preset;
+    auto p = files_call([&] { return w.files->read_preset(name); });
+    if (switching && !p) throw api_error("not_found", "no preset " + py_repr(name));
+    bool write_cfg = switching;
     if (save) {
-        auto p = files_call([&] { return w.files->read_preset(w.preset); });
         const Json label = p && py_truthy(p->label) ? p->label : Json("");  // 이름 없는 기본 프리셋: 화면이 언어팩 글로 보여 줌(저장 데이터에 사람 글 없음, I6)
-        plan.pre.push_back(files_call([&] { return w.files->write_preset(w.preset, label, config); }));
+        plan.pre.push_back(files_call([&] { return w.files->write_preset(name, label, config); }));
         std::optional<WorkerConfig> cur;
         try {
             cur = w.files->read_config();
         } catch (const WorkerFileError& e) {
             throw api_error("internal", e.what());
         }
-        if (!cur) plan.pre.push_back(w.files->write_config(w.preset.get<std::string>(), w.autostart));
-        plan.commit = [this, wp, config] {
-            PM_INFO("%s: saved to preset %s", wp->id.c_str(), py_str(wp->preset).c_str());
-            change_config(*wp, config, &config, false);
-            return status(*wp, clock_.mono());
-        };
-    } else {
-        plan.commit = [this, wp, config] {
-            PM_INFO("%s: applied (temporary, not saved)", wp->id.c_str());
-            change_config(*wp, config, nullptr, !py_eq(config, wp->saved));
-            return status(*wp, clock_.mono());
-        };
+        if (!cur) write_cfg = true;
     }
+    if (write_cfg) plan.pre.push_back(w.files->write_config(name.get<std::string>(), w.autostart));
+    const Json saved = save ? config : switching ? p->config : w.saved;
+    plan.commit = [this, wp, config, save, switching, name, saved] {
+        if (switching) wp->preset = name;
+        if (save) PM_INFO("%s: saved to preset %s", wp->id.c_str(), py_str(name).c_str());
+        else PM_INFO("%s: applied%s", wp->id.c_str(), py_eq(config, saved) ? "" : " (temporary, not saved)");
+        change_config(*wp, config, &saved, !py_eq(config, saved));
+        return status(*wp, clock_.mono());
+    };
     return plan;
 }
 

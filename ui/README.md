@@ -97,6 +97,17 @@ export default {
 - **워커 패널은 머리 + 탭 셋**(`ui/worker-panels.md`): **운용**(주 화면·운용 조작, 처음 탭), **상태**(장치·링크 상세 값·셈·이벤트, 보기만), **도구**(정비·시험·직접 보내기, `devOnly`라 제품 화면에 없음). `ui.panelTabs([{id, label, body, devOnly?}], {onChange})`, 탭은 주소 `?tab=`. 설정 칸은 본문에 두지 않고 설정 창(이 브라우저 값 포함). 영상은 운용 탭에서만 받는다
 - 글자보다 아이콘: 버튼은 `iconButton`(이름은 `title`, 마우스를 올리면 보임). 글자가 꼭 필요한 동작(저장, 재시작 등)만 `label`
 - 글자 단계로 위계: 로고 20, 화면 제목 22, 큰 숫자 26(`readout`)·24(`tile`), 대화창 제목 16, 본문·메뉴 14, 이름표·블록 제목 12, 메뉴 묶음·보조 11. 굵기는 제목·숫자·메뉴 항목만
+- **색 규칙**(다크 팔레트): 틀(머리·메뉴·패널·대화창·입력)은 중립 검정~진회색(`--bg` #0d0d0d · `--panel` #141414 · `--panel-2`/`--input` #1a1a1a · `--box` #242424 상자·hex · `--elev` #2e2e2e, 선 `--line` #2a2a2a · `--line-2` #3a3a3a). 색은 강조(`--info`·`--primary` #3b82f6)와 상태(`--ok` #10b981 · `--warn` #fbbf24 · `--bad` #f87171)에만. 상태 배경·테두리는 그 색을 깐 것(`--*-bg` 16%, `--*-bd` 45%). hex는 `shell.css` 맨 위 `:root` 팔레트에만 쓰고, 나머지는 모두 변수로(그래프 선 색처럼 캔버스에 칠하는 값만 같은 팔레트 값을 JS에)
+- **간격 규칙**(디자인 시스템 간격 값. 간격은 크기가 아니라 **관계 이름**으로 고른다 — 숫자로 고르면 값이 흩어진다)
+  - 토큰(`shell.css`): `--sp-hair` 2(배지·알약 안쪽) · `--sp-tight` 4(아이콘↔글자, 라벨↔입력) · `--sp-snug` 8(같은 묶음: 머리 줄 요소, 버튼 묶음) · `--sp-item` 12(항목 사이: 양식 칸, hex 상자 안) · `--sp-block` 16(블록 사이: 카드 안쪽, 카드·영역 사이, 단락) · `--sp-section` 24(구역 사이: 두 열 본문) · `--sp-page` 32(페이지 여백). 이 밖의 값은 쓰지 않는다
+  - 카드: 안쪽 block 16, 둥글기 12. 카드·영역 사이 block(나누는 막대 `.splitbar`도 16)
+  - 머리 줄(`.toolbar`): 요소 사이 snug 8, 첫 굵은 글자(카드 제목, title 16)는 뒤로 snug 더(= block)
+  - 컨트롤: 버튼·입력 높이 약 34(입력 안쪽 8·12, 둥글기 8), 아이콘 버튼 34. 양식 칸 사이 item 12
+  - 단락(`.part`): 위아래 block + 가는 줄, 단락 제목(`.blk-t`)과 내용 snug, 단락 안 다음 묶음 block
+  - 스크롤 영역(`.col-side` 등): 내용이 스크롤바에서 block 16(`scrollbar-gutter: stable`)
+  - 표(목록) 칸 10·12. 작은 표(`.tag`)·배지는 알약, 안쪽 2·9, 11/600
+  - 글자: 설명 caption 12, 본문 14, 카드·섹션 제목 title 16. 글자색 본문 `--text`(#e5e7eb), 보조·설명·단위 `--muted`(#9ca3af), `--faint`(#6b7280)는 장식(메뉴 묶음 이름, ⓘ)만. 흐리게(`.dim`)는 "비교"처럼 덜 중요한 것만
+  - 패널 JS에 `style`로 간격·색·글자를 쓰지 않는다(레이아웃 구조만: grid 칼럼, 표 칸 폭, 창 크기로 잰 높이처럼 값에서 나오는 것): 필요한 모양은 `shell.css`에 부품 클래스로(아래 "CSS 부품"), 값은 토큰으로. 숨기기·보이기는 `style.display` 대신 `hidden`(`[hidden]`은 배지·버튼에도 먹음)
 - 틀(상단 머리, 왼쪽 메뉴)도 같은 부품을 쓴다: 머리 상태는 `pill`(보드 연결), 메뉴 항목은 아이콘 + 이름(워커는 아래에 패널 이름) + 상태 점
 - 상태는 색 배지로: `pill`(ok·warn·bad·info·idle), 워커 상태는 `workerPill`
 - **배지 원칙:** 배지는 봐야 할 상태만 보인다. `info`(알릴 것: 시작 중·비행 모드 등)·`warn`(주의)·`bad`(이상)는 배지, `ok`(정상)·`idle`(평상)은 배지 모양이 없는 보통 글자. 패널 머리(`panelHead` 배지)와 위 띠에서는 `ok`·`idle`을 아예 숨긴다: 정상이면 아무것도 보이지 않고, 문제가 생기면 그때 나타난다(`shell.css`). 그래서 패널은 상태를 늘 같은 배지에 `set`하고 kind만 맞게 고르면 된다(정상 `ok`, 꺼져 있는 평상 `idle`, 끊김 `warn`/`bad`). 같은 뜻을 두 번 보이지 않는다(예: 위 띠 "보드 연결됨", 모든 칸 "바로 적용", 워크스페이스의 "개발"). "가상"(가짜 장치) 표시는 실기와 헷갈리지 않게 늘 보인다
@@ -141,6 +152,29 @@ export default {
 | `panelHead({title, badges, actions})` | 패널 머리 |
 | `workerControls(ctx, id, {autostart})` | 시작/정지 버튼(목록 화면에서만 `autostart: true`로 자동 시작 버튼도). `update(state)`에서 `.update(worker)` |
 | `workerSettings(ctx, id, {title, before, after})` | 워커 설정 창: 자동 시작 + 워커 스키마(`config_schema`)로 만든 설정 폼(바뀐 값 표시, 칸별 기본값으로, 되돌리기, 적용, 프리셋. `format: worker_id` 칸은 워커 id 목록을 고를 수 있음). `.show()` `.update(worker)` `.dispose()` |
+
+**CSS 부품**(`shell.css` "공통 부품" 절, 패널 JS에서 `class`로 씀)
+
+| 클래스 | 용도 |
+|---|---|
+| `.stack`(`.snug`) | 세로로 쌓은 카드·영역, 사이 block 16(`snug` 8). 비어 있는 `div`는 틈을 만들지 않음 |
+| `.cols2`·`.cols3`·`.tiles`·`.charts`(`.sm`) | 카드·타일·그래프 줄, 사이 block |
+| `.card-h` | 카드 제목(`.card2-t`) + 오른쪽 도구 한 줄 |
+| `.mt-tight`·`.mt-snug`·`.mt-item`·`.mt-block` | 위 요소와의 관계 간격(붙은 설명 4 · 같은 묶음 8 · 다음 항목 12 · 다음 블록 16) |
+| `.btnrow`(`.end`·`.center`·`.spread`), `.inl` | 버튼 줄(오른쪽·가운데 정렬, 이름+칸 묶음 사이 12), 아이콘+글자 묶음 |
+| `td.num`·`th.num`, `td.wide`, `table.fixed`, `.nowrap`, `.scroll-x` | 숫자 칸(오른쪽·고정폭 숫자), 넓은 칸, 고정 칸 표, 줄바꿈 없음, 가로 스크롤 |
+| `.scroll-list.fill-h` | 안에서 스크롤하는 목록(처음 높이, 패널이 남은 높이로 맞춤) |
+| `input.in-xs`·`in-sm`·`in-num`·`in-md`·`in-text`·`in-grow`, `.sel-fit` | 입력 칸 폭(64·80·120·160·최대 420·남은 폭), 머리 줄에서 줄어드는 고르기 |
+| `.hint`(`.warn`·`.bad`), `.err`, `.chart-v` | 설명(12, 보조색)·주의·이상 글, 그래프 값 |
+| `pre.log`(`.short`·`.mid`), `dialog.dlg.narrow`, `.narrow`, `.login` | 로그 높이 30·40vh, 좁은 대화창, 도구 탭 폭 760, 로그인 창 |
+| `.mapbox`·`.ovl`·`.ovl-mid`(`.hi`)·`.ovl-info`(`.ovl-row`·`.ovl-v`·`.ovl-sep`)·`.ovl-br`·`.glass` | 지도·영상 위에 띄우는 판: 틀, 덮개, 가운데 글, 오른쪽 위 정보 상자(이름·값), 오른쪽 아래 계기, 반투명 판 |
+| `.fgrid`(`.fgrid-sec`·`.full`), `.contents` | 세 칸 양식(이름 · 입력 · 형식·단위), 묶음 제목 줄, 한 줄 전체, 칸 묶음 끼우기 |
+| `.area`·`.fill`·`.full-h`, `.cols-ms`·`.cols-half`, `.tabs.flush` | 화면 아래 끝까지 채우는 영역과 그 안 스크롤 부분, 두 열(3:2·반반), 카드 안 탭 줄 |
+| `tr.click`, `td.clip`, `.brk` | 누르는 표 줄, 줄여 보이는 칸(…), 긴 글자 끊기 |
+| `.card2.editor`, `.runl`(`.now`·`-n`·`-m`·`-t`·`-why`) | 스크립트 편집기, 실행 보기 줄(번호·판정·글, 지금 줄, 실패 사유) |
+| `.cross`, `.ahi.mini` | 영상 가운데 십자, 작은 자세 지시계 |
+| `.lay-media.head`, `.ph-actions.end` | 제목 줄을 영상·오른쪽 열 칸에 맞춤 |
+| `.col-main`·`.col-side`·`.part`·`.part-h`·`.hexbox`·`.tag`·`.band`·`.chipflow`·`.chipgrp`·`.splitbar`·`.empty.fill` | 두 열 본문·단락·hex 상자·작은 표·묶음 흐름·나누는 막대 |
 
 예: `workers/replay/workspace/panel/panel.js`(워커 패널), `web/panels/board/panel.js`(상태), `web/panels/workspace/tabs/logs.js`(탭).
 

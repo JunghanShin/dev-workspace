@@ -30,7 +30,7 @@ async function load(ctx) {
       h("td", { class: "mono" }, target(c.path)),
       h("td", { class: "mono" }, c.cmd || `${c.method} ${(c.path || "").replace(/^\/api\/board/, "")}`),
       h("td", {}, result(ui, c.code), c.advisory
-        ? h("div", { class: "hint", style: "color:var(--warn)" }, tr("panel.workspace.commands.001") + (c.advisory.message || c.advisory.condition || ""))
+        ? h("div", { class: "hint warn" }, tr("panel.workspace.commands.001") + (c.advisory.message || c.advisory.condition || ""))
         : null),
       h("td", { class: "mono muted" }, c.ms !== undefined ? `${c.ms} ms` : ""))));
     els.status.textContent = tr("panel.workspace.commands.002", rows.length);
@@ -49,8 +49,7 @@ export default {
     el.append(
       ui.panelHead({ title: tr("panel.workspace.commands.005"), badges: [els.status],
         actions: [els.n, ui.iconButton({ icon: "refresh", title: tr("panel.workspace.commands.006"), onClick: () => load(ctx) })] }),
-      h("div", { class: "hint", style: "font-size:12px;color:var(--muted);margin-bottom:8px" },
-        tr("panel.workspace.commands.007")),
+      h("div", { class: "hint" }, tr("panel.workspace.commands.007")),
       ui.card(null, h("table", {},
         h("thead", {}, h("tr", {}, [tr("panel.workspace.commands.008"), tr("panel.workspace.commands.009"), tr("panel.workspace.commands.010"), tr("panel.workspace.commands.011"), tr("panel.workspace.commands.012"), tr("panel.workspace.commands.013"), tr("panel.workspace.commands.014")].map((t) => h("th", {}, t)))),
         els.body)));
