@@ -176,17 +176,12 @@ export default {
     els.commanders = ui.kvList([]);
     els.guard = h("div", { class: "muted mt-snug" });
     el.appendChild(h("div", { class: "stack" },
-      ui.panelHead({ title: tr("panel.workspace.connections.026"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.connections.027"), onClick: () => load(ctx) })] }),
-      h("div", { class: "hint" },
-        tr("panel.workspace.connections.028")),
+      ui.panelHead({ title: tr("panel.workspace.connections.026"), hint: tr("panel.workspace.connections.028"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.connections.027"), onClick: () => load(ctx) })] }),
       els.note,
-      ui.card(tr("panel.workspace.connections.029"), els.graph,
-        h("div", { class: "hint mt-snug" }, tr("panel.workspace.connections.030"))),
-      ui.card(tr("panel.workspace.connections.031"), els.table, els.errors,
-        h("div", { class: "btnrow end mt-snug" }, els.save),
-        h("div", { class: "hint" }, tr("panel.workspace.connections.032"))),
-      ui.card(tr("panel.workspace.connections.033"), els.commanders, els.guard,
-        h("div", { class: "hint" }, tr("panel.workspace.connections.034")))));
+      ui.card({ title: tr("panel.workspace.connections.029"), hint: tr("panel.workspace.connections.030") }, els.graph),
+      ui.card({ title: tr("panel.workspace.connections.031"), hint: tr("panel.workspace.connections.032") }, els.table, els.errors,
+        h("div", { class: "btnrow end mt-snug" }, els.save)),
+      ui.card({ title: tr("panel.workspace.connections.033"), hint: tr("panel.workspace.connections.034") }, els.commanders, els.guard)));
     await load(ctx);
   },
   update() {},

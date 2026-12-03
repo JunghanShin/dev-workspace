@@ -47,9 +47,8 @@ export default {
     els.status = h("span", { class: "hint" });
     els.body = h("tbody");
     el.append(
-      ui.panelHead({ title: tr("panel.workspace.commands.005"), badges: [els.status],
+      ui.panelHead({ title: tr("panel.workspace.commands.005"), hint: tr("panel.workspace.commands.007"), badges: [els.status],
         actions: [els.n, ui.iconButton({ icon: "refresh", title: tr("panel.workspace.commands.006"), onClick: () => load(ctx) })] }),
-      h("div", { class: "hint" }, tr("panel.workspace.commands.007")),
       ui.card(null, h("table", {},
         h("thead", {}, h("tr", {}, [tr("panel.workspace.commands.008"), tr("panel.workspace.commands.009"), tr("panel.workspace.commands.010"), tr("panel.workspace.commands.011"), tr("panel.workspace.commands.012"), tr("panel.workspace.commands.013"), tr("panel.workspace.commands.014")].map((t) => h("th", {}, t)))),
         els.body)));

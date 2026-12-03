@@ -232,8 +232,8 @@ dialog.dlg::backdrop { background: rgba(0, 0, 0, .6); }
 .inrow input { width: 0; flex: 1; min-width: 0; padding: 5px 6px; text-align: right; }
 .inrow .u { font-size: 11px; color: var(--muted); margin-left: -2px; }
 .btnrow { display: flex; gap: var(--sp-snug); flex-wrap: wrap; }
-.card2 { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 12px; overflow-x: auto; }
-.card2-t { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
+.card2 { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: var(--sp-block); margin-top: var(--sp-block); overflow-x: auto; }
+.card2-t { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: var(--sp-item); }  /* 카드 제목 = 머리 줄 카드 제목과 같은 모양(점검표 4) */
 .tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .tile2 { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; align-items: flex-start; }
 .tile2 .ro-v { font-size: 24px; }
@@ -473,3 +473,6 @@ td.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-wi
 .runl-m { width: 1.2em; flex: none; }
 .runl-t { flex: 1; }
 .runl-why { padding: var(--sp-hair) var(--sp-snug) var(--sp-tight) calc(4.2em + 3 * var(--sp-snug) + 3px); color: var(--bad); white-space: pre-wrap; }
+/* 빈 표: table에 data-empty="짧은 말"을 붙이면 tbody에 줄이 없을 때 표 폭 가운데에(점검표 2) */
+table[data-empty]:has(> tbody:empty)::after { content: attr(data-empty); display: table-caption; caption-side: bottom; padding: var(--sp-block) 0; color: var(--muted); font-size: 12px; text-align: center; }
+td.center { text-align: center; padding: var(--sp-block) 0; }  /* 빈 목록 줄(colspan) 글자는 가운데(점검표 2) */

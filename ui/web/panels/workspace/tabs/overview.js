@@ -196,8 +196,9 @@ export default {
     els.lease = makeCard(ui, h, tr("panel.workspace.overview.074"));
     el.append(
       ui.panelHead({ title: tr("panel.workspace.overview.075"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.overview.076"), onClick: () => loadLeases(ctx) })] }),
-      ui.tiles(els.tHealth, els.tFault, els.tRefused, els.tRecord),
-      els.grid = h("div", { class: "cols2" }, els.status, els.fault, els.mission, els.lease, els.payload, els.record, els.config));
+      h("div", { class: "stack" },  // 숫자 줄과 카드들 사이 block(점검표 5)
+        ui.tiles(els.tHealth, els.tFault, els.tRefused, els.tRecord),
+        els.grid = h("div", { class: "cols2" }, els.status, els.fault, els.mission, els.lease, els.payload, els.record, els.config)));
     unwant = sys.want(["mission", "payload", "config"]);
     loadLeases(ctx);
     leaseTimer = setInterval(() => loadLeases(ctx), LEASE_MS);

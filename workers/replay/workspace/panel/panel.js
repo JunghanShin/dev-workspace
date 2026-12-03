@@ -47,7 +47,7 @@ function render(ctx, r, l) {
         command(ctx, "replay.play_start", { name: i.name, speed: Number(els.speed.value) || 1, loop: els.loop.checked })) }),
       ui.iconButton({ icon: "trash", title: tr("panel.replay.018"), kind: "danger", onClick: () => {
         if (confirm(tr("panel.replay.019", i.name))) act(tr("panel.replay.018"), () => command(ctx, "replay.delete", { name: i.name }));
-      } }))))) : [h("tr", {}, h("td", { colspan: 8, class: "hint" }, r ? tr("panel.replay.003") : tr("panel.replay.016")))]));
+      } }))))) : [h("tr", {}, h("td", { colspan: 8, class: "hint center" }, r ? tr("panel.replay.003") : tr("panel.replay.016")))]));
 }
 
 function stamp() {
@@ -91,11 +91,9 @@ export default {
     // 탭(ui/worker-panels.md): 운용 = 녹화·재생·녹화 목록, 상태 = 셈 타일·상태. 개발 도구라 도구 탭 없음
     const run = h("div", { class: "stack" },
       h("div", { class: "cols2" },
-        ui.card(tr("panel.replay.006"), h("div", { class: "btnrow" }, source, name, seconds, recStart, recStop),
-          h("div", { class: "hint mt-snug" }, tr("panel.replay.033"))),
-        ui.card(tr("panel.replay.010"), h("div", { class: "btnrow" }, h("span", {}, tr("panel.replay.034")), els.speed,
-          h("label", {}, els.loop, tr("panel.replay.035")), playStop),
-          h("div", { class: "hint mt-snug" }, tr("panel.replay.036")))),
+        ui.card({ title: tr("panel.replay.006"), hint: tr("panel.replay.033") }, h("div", { class: "btnrow" }, source, name, seconds, recStart, recStop)),
+        ui.card({ title: tr("panel.replay.010"), hint: tr("panel.replay.036") }, h("div", { class: "btnrow" }, h("span", {}, tr("panel.replay.034")), els.speed,
+          h("label", {}, els.loop, tr("panel.replay.035")), playStop))),
       ui.card(tr("panel.replay.037"), h("table", {},
         h("thead", {}, h("tr", {}, [tr("panel.replay.038"), tr("panel.replay.039"), tr("panel.replay.040"), tr("panel.replay.041"), tr("panel.replay.042"), tr("panel.replay.043"), tr("panel.replay.044"), ""].map((t) => h("th", {}, t)))),
         els.list)));

@@ -65,9 +65,9 @@ function render(ctx, d) {
         : f.apply !== "live" ? ui.pill("refresh", tr("panel.workspace.settings.006"), "info") : null;
       const err = h("div", { class: "field-err" });
       const row = h("div", { class: "set-row" },
-        h("div", { class: "set-k" }, h("div", {}, tr(f.label || f.key)), h("div", { class: "mono faint" }, f.key)),
-        h("div", { class: "set-v" }, h("div", { class: "btnrow" }, inp, f.unit ? h("span", { class: "muted" }, f.unit) : null, tag),
-          f.description ? h("div", { class: "hint" }, tr(f.description)) : null, err));
+        // 설명·환경 변수 이름은 이름 옆 ⓘ(점검표 1: 화면에 설명 문장을 늘어놓지 않음)
+        h("div", { class: "set-k" }, h("div", {}, tr(f.label || f.key), ui.infoDot((f.description ? tr(f.description) + " · " : "") + f.key))),
+        h("div", { class: "set-v" }, h("div", { class: "btnrow" }, inp, f.unit ? h("span", { class: "muted" }, f.unit) : null, tag), err));
       els.rows.push({ f, inp, row, err });
       return row;
     }))));

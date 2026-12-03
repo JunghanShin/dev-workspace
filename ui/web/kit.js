@@ -261,12 +261,12 @@ export function media({ title = tr("kit.002") } = {}) {
 }
 
 // { title, badges: [요소], actions: [요소] }
-export function panelHead({ title, badges = [], actions = [] } = {}) {
+export function panelHead({ title, hint, badges = [], actions = [] } = {}) {  // hint: 제목 옆 ⓘ
   // 제품 모드: 설정·시작 버튼이 빠지므로 구분선(ph-sep)도 뺀다
   if (PRODUCT) actions = actions.filter((a) => a && !(a.classList && a.classList.contains("ph-sep")));
   const b = el("div", "ph-badges", ...badges);
   const a = el("div", "ph-actions", ...actions);
-  const head = el("div", "ph", el("span", "ph-title", title), b, a);
+  const head = el("div", "ph", el("span", "ph-title", title, hint ? infoDot(hint) : null), b, a);
   head.badges = b;
   head.actions = a;
   return head;
@@ -329,11 +329,11 @@ export function block(title, ...children) {
   return el("div", "blk", title ? el("div", "blk-t", title) : null, ...children);
 }
 
-// title: 문자열 또는 { title, hint, danger }. hint는 제목 아래 한 줄 설명, danger는 위험한 동작 묶음(붉은 테두리)
+// title: 문자열 또는 { title, hint, danger }. hint는 제목 옆 ⓘ 설명, danger는 위험한 동작 묶음(붉은 테두리)
 export function section(title, ...children) {
   const o = typeof title === "string" ? { title } : title || {};
   return el("div", "dsec" + (o.danger ? " danger" : ""),
-    el("div", "dsec-h", el("div", "dsec-t", o.title), o.hint ? el("div", "dsec-d", o.hint) : null),
+    el("div", "dsec-h", el("div", "dsec-t", o.title, o.hint ? infoDot(o.hint) : null)),  // 설명은 제목 옆 ⓘ(점검표 1)
     el("div", "dsec-b", ...children));
 }
 
@@ -368,8 +368,9 @@ export function autostartRow(ctx, id) {
   return row;
 }
 
-export function card(title, ...children) {
-  return el("div", "card2", title ? el("div", "card2-t", title) : null, ...children);
+export function card(title, ...children) {  // title: 글자 또는 { title, hint } — hint는 제목 옆 ⓘ(화면에 설명 문장을 늘어놓지 않음)
+  const o = title && typeof title === "object" && !(title instanceof Node) ? title : { title };
+  return el("div", "card2", o.title ? el("div", "card2-t", o.title, o.hint ? infoDot(o.hint) : null) : null, ...children);
 }
 
 export function tile(label, unit = "") {

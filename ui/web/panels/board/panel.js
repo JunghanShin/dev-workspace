@@ -102,7 +102,7 @@ function drawCharts(ctx) {
       ? fmt(nums[nums.length - 1], digits) + " " + unit
       : tr("panel.board.016", fmt(nums.reduce((a, b) => a + b, 0) / nums.length, digits), fmt(Math.max(...nums), digits), unit);
   }
-  if (live) els.histNote.textContent = tr("panel.board.017");
+  if (live) els.histNote.textContent = "";  // 실시간 설명은 제목 옆 ⓘ
 }
 
 // ---- 워커 목록(보드 전체 보기) -------------------------------------------------------------------
@@ -341,14 +341,14 @@ function buildWorkerView(ctx) {
   v.select = h("select", { title: tr("panel.board.054") });
   v.select.addEventListener("change", () => { store(`workspace.board.metric.${els.view}`, v.select.value); drawWorkerView(ctx); });
   const box = (label, ch, extra) => h("div", { class: "chart" }, h("div", { class: "k" }, h("span", {}, label, extra || null), ch.v), ch.c);
-  v.stagesCard = ui.card(tr("panel.board.055"), h("table", {},
+  v.stagesCard = ui.card({ title: tr("panel.board.055"), hint: tr("panel.board.105") }, h("table", {},
     h("thead", {}, h("tr", {}, [tr("panel.board.056"), tr("panel.board.057"), tr("panel.board.058"), tr("panel.board.059"), tr("panel.board.060"), tr("panel.board.061"), tr("panel.board.062"), tr("panel.board.063")].map((t) => h("th", {}, t)))), v.stages));
   v.kidsCard = ui.card(tr("panel.board.064"), h("table", {},
     h("thead", {}, h("tr", {}, ["PID", tr("panel.board.065"), "CPU", "RSS", tr("panel.board.053")].map((t) => h("th", {}, t)))), v.kids));
   v.root = h("div", { class: "stack" },
     h("div", { class: "card-h" }, v.title, v.state, v.crash),
     ui.tiles(...Object.values(v.t)),
-    ui.card(tr("panel.board.066"), h("table", {},
+    ui.card({ title: tr("panel.board.066"), hint: tr("panel.board.106") }, h("table", {},
       h("thead", {}, h("tr", {}, [tr("panel.board.053"), tr("panel.board.067"), tr("panel.board.068"), tr("panel.board.069"), tr("panel.board.070"), tr("panel.board.071")].map((t) => h("th", {}, t)))), v.threads)),
     v.stagesCard,
     h("div", { class: "cols2" },
@@ -407,12 +407,12 @@ export default {
     // 아래 판들
     els.procs = h("tbody");
     els.engines = ui.kvList();
-    els.temps = ui.kvList();
-    els.power = ui.kvList();
+    els.temps = ui.kvList([[tr("panel.board.095"), ""]]);  // 값이 오기 전·없는 보드: 빈 카드 대신 "값 없음"
+    els.power = ui.kvList([[tr("panel.board.095"), ""]]);
     els.sys = ui.kvList();
 
     const trend = ui.card(null,
-        h("div", { class: "card-h" }, h("span", { class: "card2-t" }, tr("panel.board.073")),
+        h("div", { class: "card-h" }, h("span", { class: "card2-t" }, tr("panel.board.073"), ui.infoDot(tr("panel.board.017"))),
           h("span", { class: "spacer" }), els.histNote, els.periodSel, csvBtn),
         els.charts);
     els.workerView = h("div", { hidden: true }, els.wv.root);
@@ -423,7 +423,7 @@ export default {
         ui.card(tr("panel.board.085"), ...Object.values(els.m))),
       trend,
       h("div", { class: "cols2" },
-        ui.card(tr("panel.board.086"), h("table", {},
+        ui.card({ title: tr("panel.board.086"), hint: tr("panel.board.104") }, h("table", {},
           h("thead", {}, h("tr", {}, ["PID", tr("panel.board.087"), "CPU", tr("panel.board.008"), "RSS"].map((t, i) => h("th", i > 1 ? { class: "num" } : {}, t)))), els.procs)),
         ui.card(tr("panel.board.088"), els.sys)),
       h("div", { class: "cols3" },
@@ -520,8 +520,9 @@ export default {
     const rows = (prefix, suffix, conv) => Object.keys(m)
       .filter((k) => k.startsWith(prefix) && k.endsWith(suffix) && k !== "temp_max_c").sort()
       .map((k) => [k.slice(prefix.length, k.length - suffix.length), conv(m[k])]);
-    els.temps.set(rows("temp_", "_c", (v) => fmt(v, 1, " °C")));
-    els.power.set(rows("power_", "_mw", (v) => fmt(v / 1000, 2, " W")));
+    const orNone = (r) => (r.length ? r : [[tr("panel.board.095"), ""]]);
+    els.temps.set(orNone(rows("temp_", "_c", (v) => fmt(v, 1, " °C"))));
+    els.power.set(orNone(rows("power_", "_mw", (v) => fmt(v / 1000, 2, " W"))));
   },
 
   unmount() {
