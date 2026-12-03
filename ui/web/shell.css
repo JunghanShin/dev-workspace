@@ -456,8 +456,8 @@ input.in-xs { width: 64px; } input.in-sm { width: 80px; } input.in-md { width: 1
 .area > .toolbar + .scroll-list { margin-top: var(--sp-snug); }
 .fill { flex: 1; min-height: 0; overflow: auto; }
 .full-h { height: 100%; }
-.cols-ms { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 1fr);
-  gap: var(--sp-section); margin-top: var(--sp-block); }  /* 두 열 본문(.col-main 3 : .col-side 2) */
+.cols-ms { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr); grid-template-rows: minmax(0, 1fr);
+  gap: var(--sp-section); margin-top: var(--sp-block); }  /* 두 열 본문(.col-main 2 : .col-side 3, 오른쪽 보기·분석이 더 넓게) */
 .cols-half { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-block); align-items: start; }
 .tabs.flush { margin: 0 0 var(--sp-block); }
 tr.click { cursor: pointer; }
@@ -476,3 +476,7 @@ td.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-wi
 /* 빈 표: table에 data-empty="짧은 말"을 붙이면 tbody에 줄이 없을 때 표 폭 가운데에(점검표 2) */
 table[data-empty]:has(> tbody:empty)::after { content: attr(data-empty); display: table-caption; caption-side: bottom; padding: var(--sp-block) 0; color: var(--muted); font-size: 12px; text-align: center; }
 td.center { text-align: center; padding: var(--sp-block) 0; }  /* 빈 목록 줄(colspan) 글자는 가운데(점검표 2) */
+/* 탭이 있는 왼쪽 열: 탭 줄은 고정, 그 아래 내용만 스크롤 */
+.col-main.tabbed { display: flex; flex-direction: column; overflow: hidden; padding-right: 0; }
+.col-main.tabbed > .tabs { flex: none; }
+.col-main.tabbed > .tab-scroll { flex: 1; min-height: 0; overflow: auto; padding-right: var(--sp-item); }
