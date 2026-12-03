@@ -483,3 +483,10 @@ td.center { text-align: center; padding: var(--sp-block) 0; }  /* 빈 목록 줄
 /* 로그 방향: 보냄 → 파랑, 받음 ← 초록(글자 대신 화살표). 표 머리 칸 안의 작은 고르기 */
 .dir-tx { color: var(--info); font-weight: 700; font-size: 16px; } .dir-rx { color: var(--ok); font-weight: 700; font-size: 16px; }
 th > select.th-sel { min-height: 0; padding: 2px 6px; font-size: 12px; font-weight: 500; }
+/* 칸 폭 고정 표(table.fixed.cells): 칸 안 글자는 한 줄, 넘치면 …(펼친 줄 tr.detail은 줄바꿈) */
+table.fixed.cells td, table.fixed.cells th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.fixed.cells tr.detail > td { white-space: normal; overflow: visible; }
+/* 검색칸: 돋보기 아이콘을 칸 안 왼쪽에 */
+.searchbox { position: relative; display: inline-flex; align-items: center; }
+.searchbox > .icon { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
+.searchbox > input { padding-left: 32px; width: 240px; }
