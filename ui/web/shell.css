@@ -490,11 +490,11 @@ table.fixed.cells tr.detail > td { white-space: normal; overflow: visible; }
 .searchbox { position: relative; display: inline-flex; align-items: center; }
 .searchbox > .icon { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
 .searchbox > input { padding-left: 32px; width: 240px; }
-td.center-t { text-align: center; color: var(--muted); }  /* 줄 끝 펼치기 표시 */
-/* 줄 끝 펼치기 표시는 마우스를 올린 줄과 펼친 줄에만. 펼친 상세는 밝게(바이트·보조 글자도 읽히게) */
-table.fixed.cells td.center-t { visibility: hidden; }
-table.fixed.cells tr:hover > td.center-t, table.fixed.cells tr.open > td.center-t { visibility: visible; }
 tr.detail > td { color: var(--text); }
 tr.detail .muted, tr.detail .hint, tr.detail th { color: var(--log-fg); }
 /* 방향 칸: 머리 고르기와 화살표를 칸 가운데에 맞춤 */
 td.dir-tx, td.dir-rx, th:has(> select.th-sel) { text-align: center; }
+/* 누르는 줄(tr.click): 마우스를 올리면 밝게, 펼친 줄(tr.open)은 계속 표시. 펼친 상세는 밝은 글자 */
+tbody tr.click:hover > td { background: var(--panel-2); }
+tbody tr.click.open > td { background: var(--info-bg); }
+th:has(> select.th-sel) { padding-left: var(--sp-tight); padding-right: var(--sp-tight); }  /* 좁은 칸에도 고르기가 들어가게 */
