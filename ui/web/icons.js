@@ -49,6 +49,7 @@ export const ICONS = {
   pin: [["path", { d: "M12 21s-6-5.6-6-11a6 6 0 0 1 12 0c0 5.4-6 11-6 11z" }], ["circle", { cx: 12, cy: 10, r: 2 }]],
   list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
   gimbal: [["circle", { cx: 12, cy: 13, r: 4.5 }], ["circle", { cx: 12, cy: 13, r: 1.5 }], ["path", { d: "M7 4h10M12 4v4.5M5 21h14" }]],
+  pencil: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
   wrench: "M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17v3h3l5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z",
   search: [["circle", { cx: 11, cy: 11, r: 6 }], ["path", { d: "M20 20l-4.5-4.5" }]],
   overlay: [["rect", { x: 3, y: 5, width: 18, height: 14, rx: 2 }], ["path", { d: "M6 16h6M12 9v3l2 1" }]],
