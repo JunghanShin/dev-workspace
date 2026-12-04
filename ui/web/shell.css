@@ -502,3 +502,9 @@ table.cells td.c, table.cells th.c { text-align: center; }  /* 짧고 모양이 
 /* 공용 툴팁(tip.js가 title을 띄움): 검은 바탕 · 회색 테두리 · 흰 글씨 */
 .tip { position: fixed; z-index: 1000; max-width: 360px; padding: var(--sp-tight) var(--sp-snug); background: #000; border: 1px solid var(--line-3);
   border-radius: 6px; color: #fff; font-size: 12px; line-height: 1.45; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.6); }
+/* 설정 창 "고급" 묶음: 제목 줄을 누르면 펼침(▸/▾) */
+details.cfg-advsec > summary { cursor: pointer; list-style: none; }
+details.cfg-advsec > summary::-webkit-details-marker { display: none; }
+details.cfg-advsec > summary .dsec-t::before { content: "▸ "; color: var(--muted); }
+details.cfg-advsec[open] > summary .dsec-t::before { content: "▾ "; }
+details.cfg-advsec:not([open]) { gap: 0; }

@@ -594,12 +594,12 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       control = el("label", "switch", input);
     } else if (f.type === "enum") {
       const opts = f.options || [];
-      const def = opts.find((o) => optVal(o) === f.default);
-      const none = el("option", null, def !== undefined ? tr("kit.074", optName(def)) : (f.empty_label ? tr(f.empty_label) : tr("kit.075")));
-      none.value = "";
+      // 기본값이 있으면 그 값이 골라진 채로(가짜 "기본 (…)" 줄 없음). 기본값이 없는 칸만 "비움" 줄
+      const defIdx = opts.findIndex((o) => optVal(o) === f.default);
+      const none = defIdx < 0 ? Object.assign(el("option", null, f.empty_label ? tr(f.empty_label) : tr("kit.075")), { value: "" }) : null;
       input = el("select", null, none, ...opts.map((o, i) => { const op = el("option", null, optName(o)); op.value = String(i); return op; }));
       const idx = opts.findIndex((o) => optVal(o) === cur);
-      input.value = idx >= 0 ? String(idx) : "";
+      input.value = idx >= 0 ? String(idx) : defIdx >= 0 ? String(defIdx) : "";
       input.addEventListener("change", () => {
         if (input.value === "") delete holder()[f.key]; else holder()[f.key] = optVal(opts[+input.value]);
         edited();
@@ -626,13 +626,11 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       });
       control = control || input;
     }
-    const reset = iconButton({ icon: "undo", title: f.default !== undefined ? tr("kit.076", f.default) : tr("kit.077"),
-      onClick: () => { delete holder()[f.key]; render(); } });
     const err = el("div", "cfg-err");
     const row = el("div", "cfg-row",
       el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.required ? " *" : "", f.hint ? infoDot(tr(f.hint)) : null),
-      el("div", "cfg-v", control, f.unit ? el("span", "frm-u", f.unit) : null, reset), err);
-    st.rows[path] = { row, err, reset, has: () => holder()[f.key] !== undefined };
+      el("div", "cfg-v", control, f.unit ? el("span", "frm-u", f.unit) : null), err);
+    st.rows[path] = { row, err, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
   }
@@ -668,12 +666,11 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       if (!("" in map())) map()[""] = f.min ?? 0;
       render();
     } });
-    const reset = iconButton({ icon: "undo", title: tr("kit.077"), onClick: () => { delete holder()[f.key]; render(); } });
     const err = el("div", "cfg-err");
     const row = el("div", "cfg-row",
       el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.hint ? infoDot(tr(f.hint)) : null),
-      el("div", "cfg-map", ...rows, el("div", "cfg-mrow", add, reset)), err);
-    st.rows[path] = { row, err, reset, has: () => holder()[f.key] !== undefined };
+      el("div", "cfg-map", ...rows, el("div", "cfg-mrow", add)), err);
+    st.rows[path] = { row, err, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
   }
@@ -756,8 +753,12 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     const out = basic.map((g) => section({ title: titled(g) }, ...fieldRows(g.fields || [], holderOf(g), prefixOf(g), true)));
     if (adv.length) {
       const n = adv.reduce((s, g) => s + (g.fields || []).length, 0);
-      out.push(section({ title: tr("kit.123") }, folding("grp:advanced", tr("kit.087", n), adv.flatMap((g) => [
-        el("div", "cfg-sub", titled(g)), ...(g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))]))));
+      // 묶음 제목 "고급 (n)" 자체를 눌러 펼침(제목 아래 따로 펼치기 줄 없음)
+      const det = el("details", "dsec cfg-advsec", el("summary", "dsec-h", el("div", "dsec-t", tr("kit.123"), el("span", "hint", ` (${n})`))),
+        el("div", "dsec-b", ...adv.flatMap((g) => [el("div", "cfg-sub", titled(g)), ...(g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))])));
+      det.open = st.openItems.has("grp:advanced");
+      det.addEventListener("toggle", () => { if (det.open) st.openItems.add("grp:advanced"); else st.openItems.delete("grp:advanced"); });
+      out.push(det);
     }
     form.replaceChildren(...out);
     refresh();
