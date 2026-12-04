@@ -722,8 +722,8 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     return scalarRow(f, holder, path, isTop);
   }
 
-  function folding(key, summary, rows) {
-    const det = el("details", "cfg-adv", el("summary", null, summary), el("div", "cfg-in", ...rows));
+  function folding(key, summary, rows, cls = "cfg-adv", body = "cfg-in") {
+    const det = el("details", cls, el("summary", null, summary), el("div", body, ...rows));
     det.open = st.openItems.has(key);
     det.addEventListener("toggle", () => { if (det.open) st.openItems.add(key); else st.openItems.delete(key); });
     return det;
@@ -750,15 +750,14 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     const titled = (g) => (g.hint ? el("span", null, tr(g.title || ""), infoDot(tr(g.hint))) : tr(g.title || ""));
     const groups = st.schema.groups || [], basic = groups.filter((g) => !g.advanced), adv = groups.filter((g) => g.advanced);
     const holderOf = (g) => (g.section ? () => st.draft[g.section] : () => st.draft), prefixOf = (g) => (g.section ? g.section + "." : "");
-    const out = basic.map((g) => section({ title: titled(g) }, ...fieldRows(g.fields || [], holderOf(g), prefixOf(g), true)));
+    const out = [];  // join: 앞 묶음 상자에 이어 붙임(설정 칸 위치는 그대로, 화면에서만 한 묶음 — 예: 프로토콜 + 연결 주소)
+    for (const g of basic) { const rows = fieldRows(g.fields || [], holderOf(g), prefixOf(g), true), prev = out[out.length - 1];
+      if (g.join && prev) prev.querySelector(".dsec-b").append(...rows); else out.push(section({ title: titled(g) }, ...rows)); }
     if (adv.length) {
       const n = adv.reduce((s, g) => s + (g.fields || []).length, 0);
       // 묶음 제목 "고급 (n)" 자체를 눌러 펼침(제목 아래 따로 펼치기 줄 없음)
-      const det = el("details", "dsec cfg-advsec", el("summary", "dsec-h", el("div", "dsec-t", tr("kit.123"), el("span", "hint", ` (${n})`))),
-        el("div", "dsec-b", ...adv.flatMap((g) => [el("div", "cfg-sub", titled(g)), ...(g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))])));
-      det.open = st.openItems.has("grp:advanced");
-      det.addEventListener("toggle", () => { if (det.open) st.openItems.add("grp:advanced"); else st.openItems.delete("grp:advanced"); });
-      out.push(det);
+      out.push(folding("grp:advanced", el("div", "dsec-t", tr("kit.123"), el("span", "hint", ` (${n})`)), adv.flatMap((g) => [el("div", "cfg-sub", titled(g)),
+        ...(g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))]), "dsec cfg-advsec", "dsec-b"));
     }
     form.replaceChildren(...out);
     refresh();
