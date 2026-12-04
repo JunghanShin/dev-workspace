@@ -784,7 +784,8 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
   async function load() {
     const [s, c] = await Promise.all([ctx.api("GET", `/workers/${id}/schema`), ctx.api("GET", `/workers/${id}/config`)]);
     addTexts(s.texts);  // 워커 설정 스키마 글(아이디)의 팩
-    st.schema = s.schema;
+    st.schema = s.schema;  // presets {title, fixed}: 워커가 프리셋 칸 이름을 바꾸고(예: 모드), fixed면 추가·이름 바꾸기·삭제를 숨김
+    const pm = st.schema.presets || {}; presetBox.querySelector(".dsec-t").firstChild.textContent = tr(pm.title || "kit.057"); for (const b of [saveAs, rename, del]) b.hidden = !!pm.fixed;
     st.liveKeys = s.live_keys || [];
     st.saved = fill(c.saved || c.config || {});
     st.current = fill(c.config || {});
@@ -793,8 +794,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     st.preset = c.preset || "default";
     st.sel = st.preset;
     st.presets = c.presets || [];
-    st.temp = !!c.temp;
-    st.files = c.files;
+    st.temp = !!c.temp; st.files = c.files;
     st.serverErrs = tr.fields(c.config_errors);  // 파일을 직접 고쳐 스키마에 안 맞는 값
     renderPresets();
     render();
