@@ -752,10 +752,10 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     st.defaults = Object.fromEntries(groups.flatMap((g) => (g.fields || []).map((f) => [prefixOf(g) + f.key, f.default])));  // show_if가 봄
     const out = [], boxOf = {}, extra = new Map();  // join: 앞 묶음 상자에 이어 붙임(설정 칸 위치는 그대로, 화면에서만 한 묶음)
     for (const g of basic) { const rows = fieldRows(g.fields || [], holderOf(g), prefixOf(g), true), prev = out[out.length - 1];
-      if (g.join && prev) prev.querySelector(".dsec-b").append(...rows); else out.push(section({ title: titled(g) }, ...rows));
+      if (g.join && prev) prev.querySelector(".dsec-b").append(el("div", "cfg-sub", titled(g)), ...rows); else out.push(section({ title: titled(g) }, ...rows));
       boxOf[g.section || ""] = out[out.length - 1]; }
-    for (const g of adv) { let box = boxOf[g.section || ""];
-      if (!box) out.push(box = boxOf[g.section || ""] = section({ title: titled(g) }));
+    for (const g of adv) { const at = g.into || g.section || ""; let box = boxOf[at];  // into: 다른 모듈 칸 상자의 고급에
+      if (!box) out.push(box = boxOf[at] = section({ title: titled(g) }));
       const e = extra.get(box) || { key: g.section, n: 0, groups: [] }; extra.set(box, e); e.n += (g.fields || []).length;
       e.groups.push([g, (g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))]); }
     for (const [box, e] of extra) box.querySelector(".dsec-b").append(folding("adv:" + e.key, tr("kit.085", e.n),  // 묶음이 둘 이상이면 소제목
