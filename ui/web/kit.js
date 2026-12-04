@@ -565,8 +565,9 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       if (m) used.add(path);
       r.err.textContent = m;
       r.row.classList.toggle("bad", !!m);
-      if (r.reset) r.reset.style.visibility = r.has() ? "visible" : "hidden";
+      if (r.show) r.row.hidden = !r.show();
     }
+    for (const d of form.querySelectorAll("details.cfg-adv")) d.hidden = ![...d.querySelectorAll(".cfg-row")].some((r) => !r.hidden);  // 보일 칸이 없으면 "고급"도 숨김
     // 칸이 없는 오류(목록 항목 전체 등)는 폼 아래 한 줄로
     extraErr.textContent = Object.entries(errs).filter(([p]) => !used.has(p)).map(([p, m]) => `${p}: ${m}`).join(" · ");
     const changed = changedKeys();
@@ -630,7 +631,9 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     const row = el("div", "cfg-row",
       el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.required ? " *" : "", f.hint ? infoDot(tr(f.hint)) : null),
       el("div", "cfg-v", control, f.unit ? el("span", "frm-u", f.unit) : null), err);
-    st.rows[path] = { row, err, has: () => holder()[f.key] !== undefined };
+    // show_if {칸: [값...]}: 같은 모듈 칸의 그 칸 값(없으면 기본값)이 목록에 있을 때만 보임(예: 암호 방식을 고르면 키 칸)
+    const base = path.slice(0, path.length - f.key.length), show = f.show_if && (() => Object.entries(f.show_if).every(([k, vs]) => vs.includes(holder()[k] ?? st.defaults[base + k])));
+    st.rows[path] = { row, err, show, has: () => holder()[f.key] !== undefined };
     if (isTop) st.top[path] = row;
     return row;
   }
@@ -740,25 +743,23 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
   function render() {
     st.rows = {};
     st.top = {};
-    if (!st.schema) {
-      form.replaceChildren(section({ title: tr("kit.016"), hint: tr("kit.086") }));
-      foot.style.display = "none";
-      return;
-    }
-    foot.style.display = "";
-    // 묶음 설명은 제목 옆 ⓘ. 고급 묶음은 모두 맨 아래 "고급" 하나에 접어 둠(안에서 묶음 이름으로 나눔)
+    foot.style.display = st.schema ? "" : "none";
+    if (!st.schema) return form.replaceChildren(section({ title: tr("kit.016"), hint: tr("kit.086") }));
+    // 묶음 설명은 제목 옆 ⓘ. 고급 묶음(추가 설정)은 같은 모듈 칸 상자 안 "고급"에 접어 둠(join한 상자 포함). 상자가 없으면 그 묶음 이름으로 상자
     const titled = (g) => (g.hint ? el("span", null, tr(g.title || ""), infoDot(tr(g.hint))) : tr(g.title || ""));
     const groups = st.schema.groups || [], basic = groups.filter((g) => !g.advanced), adv = groups.filter((g) => g.advanced);
     const holderOf = (g) => (g.section ? () => st.draft[g.section] : () => st.draft), prefixOf = (g) => (g.section ? g.section + "." : "");
-    const out = [];  // join: 앞 묶음 상자에 이어 붙임(설정 칸 위치는 그대로, 화면에서만 한 묶음 — 예: 프로토콜 + 연결 주소)
+    st.defaults = Object.fromEntries(groups.flatMap((g) => (g.fields || []).map((f) => [prefixOf(g) + f.key, f.default])));  // show_if가 봄
+    const out = [], boxOf = {}, extra = new Map();  // join: 앞 묶음 상자에 이어 붙임(설정 칸 위치는 그대로, 화면에서만 한 묶음)
     for (const g of basic) { const rows = fieldRows(g.fields || [], holderOf(g), prefixOf(g), true), prev = out[out.length - 1];
-      if (g.join && prev) prev.querySelector(".dsec-b").append(...rows); else out.push(section({ title: titled(g) }, ...rows)); }
-    if (adv.length) {
-      const n = adv.reduce((s, g) => s + (g.fields || []).length, 0);
-      // 묶음 제목 "고급 (n)" 자체를 눌러 펼침(제목 아래 따로 펼치기 줄 없음)
-      out.push(folding("grp:advanced", el("div", "dsec-t", tr("kit.123"), el("span", "hint", ` (${n})`)), adv.flatMap((g) => [el("div", "cfg-sub", titled(g)),
-        ...(g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))]), "dsec cfg-advsec", "dsec-b"));
-    }
+      if (g.join && prev) prev.querySelector(".dsec-b").append(...rows); else out.push(section({ title: titled(g) }, ...rows));
+      boxOf[g.section || ""] = out[out.length - 1]; }
+    for (const g of adv) { let box = boxOf[g.section || ""];
+      if (!box) out.push(box = boxOf[g.section || ""] = section({ title: titled(g) }));
+      const e = extra.get(box) || { key: g.section, n: 0, groups: [] }; extra.set(box, e); e.n += (g.fields || []).length;
+      e.groups.push([g, (g.fields || []).map((f) => fieldRow(f, holderOf(g), prefixOf(g) + f.key, true))]); }
+    for (const [box, e] of extra) box.querySelector(".dsec-b").append(folding("adv:" + e.key, tr("kit.085", e.n),  // 묶음이 둘 이상이면 소제목
+      e.groups.flatMap(([g, rows]) => (e.groups.length > 1 ? [el("div", "cfg-sub", titled(g)), ...rows] : rows))));
     form.replaceChildren(...out);
     refresh();
   }

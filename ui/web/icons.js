@@ -25,6 +25,10 @@ export const ICONS = {
   tool: "M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17v3h3l5.2-5.2a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.4-.6-.6-2.4z",
   play: "M8 5l11 7-11 7z",
   plus: "M12 5v14M5 12h14",
+  fileNew: "M14 3H6v18h12V7zM14 3v4h4M12 11v6M9 14h6",       // 새 파일
+  folderOpen: "M3 7V5h6l2 2h8v3M3 7v12h15l3-9H6l-3 9",       // 열기(불러오기)
+  save: "M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7",            // 저장
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",                 // PC에서 올리기
   undo: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
   stop: [["rect", { x: 6, y: 6, width: 12, height: 12, rx: 1.5 }]],
   power: "M12 3v8M6.5 6.5a8 8 0 1 0 11 0",
