@@ -291,7 +291,7 @@ function toast(msg, kind = "") {
   setTimeout(() => {
     t.remove();
     if (!box.childElementCount && box.hidePopover && box.matches(":popover-open")) box.hidePopover();
-  }, kind === "ok" ? 2000 : 4000);  // 성공 2초, 실패·경고 4초
+  }, 2000);  // 모두 2초
 }
 function raiseToasts(box) {
   if (!box.showPopover) return;  // popover가 없는 브라우저: 예전처럼 화면 위(z-index)
