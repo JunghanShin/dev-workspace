@@ -439,7 +439,7 @@ Manager API(워커 시작·정지·설정·상태)를 쓰는 워커. 외부 운�
 | 스레드 사이는 큐로만 | `worker::BoundedQueue`(용량 제한). 공유 변수·잠금으로 상태를 나누지 않는다 |
 | 넘칠 때 | 최신이 중요하면 `DropOldest`, 잃으면 안 되면 `Reject`(실패 응답). 버린 수는 지표 |
 | 상태는 한 곳 | 상태·명령 대기·지표는 호스트 루프만 읽고 쓴다. 루프는 `poll()`로 큐(`wake_fd`)·소켓·타이머를 함께 기다린다 |
-| 멈춤 감지 | 스레드는 루프마다 `beat()`. 호스트는 `ThreadWatch::all_alive()`일 때만 워치독·heartbeat를 갱신한다. 한 스레드라도 멈추면 워커가 끝나고 Manager가 다시 띄운다 |
+| 멈춤 감지 | 스레드는 루프마다 `beat()`. 호스트는 `ThreadWatch::all_alive()`일 때만 워치독·heartbeat를 갱신한다. 한 스레드라도 멈추면 워커가 끝나고 Manager가 다시 띄운다. 끊을 수 없는 밖의 호출(장치 SDK의 시간 제한 없는 동기 함수)은 따로 스레드에 맡겨 시간 한도를 두고, 넘기면 `WorkerThread::abandon()`으로 그 스레드를 버린다(멈춤 검사에서 빼고 떼어 둠, 객체는 프로세스 끝까지 보관 — libworker 0.22) |
 | 스레드 실패 | 예외로 끝나면 `failed()` → 호스트가 exit 4 |
 
 실행 구조는 개발자가 정한다. 위 규칙을 손으로 엮지 않고 쓰고 싶으면 템플릿의 제공 도구(입력·출력 단계, 처리 시간 예산, 우선순위)를, 구조와 상관없이 항상 켜지는 안전망(예외 잡기, 루프 시간, 재시작 간격)은 6.6.9.
@@ -1112,7 +1112,7 @@ workers/<워커>/workspace/panel/       워커 패널(id = panel.json "id")
 
 ```json
 {
-  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.21.0", "sim": false,
+  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.22.0", "sim": false,
   "exec": "/home/user/dev-workspace/workers/example/workspace/bin/example-worker",
   "desired_state": "running", "actual_state": "running",
   "pid": 3884, "last_exit_code": null, "last_signal": null, "last_error": null,
@@ -1194,7 +1194,7 @@ stdout/stderr는 Manager가 `<데이터>/state/logs/{id}.log`로 직접 리다�
 | spawn보다 먼저 온 것 | 빨리 뜨는 워커는 Manager가 spawn을 마치기(pid를 기록하기) 전에 READY를 보낼 수 있다. 짝 없는 heartbeat는 pid별로 10 s 보관했다가 spawn 직후 처리한다 |
 
 ```text
-READY=1 id=example libworker=0.21.0
+READY=1 id=example libworker=0.22.0
 WATCHDOG=1 id=example progress=1834 config_version=4 source_seq=1834 peer_link=1
 ```
 

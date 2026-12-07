@@ -130,6 +130,13 @@ void WorkerThread::join() {
     if (thread_.joinable()) thread_.join();
 }
 
+void WorkerThread::abandon() {
+    if (abandoned_.exchange(true)) return;
+    request_stop();
+    watch_.retire(slot_);
+    if (thread_.joinable()) thread_.detach();
+}
+
 std::string WorkerThread::error() const {
     std::lock_guard<std::mutex> lock(err_mu_);
     return error_;

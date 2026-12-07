@@ -205,6 +205,21 @@ static void watch_and_threads() {
     stuck.request_stop();
     stuck.join();
     CHECK(watch.all_alive(ThreadWatch::Clock::now()));  // 정상 종료한 스레드는 멈춤으로 보지 않음
+
+    // 버리기: 밖의 호출 안에서 막힌 스레드(beat 못 함) → abandon() 뒤로는 멈춤으로 보지 않고, join은 기다리지 않음
+    std::atomic<bool> release{false};
+    auto blocked = std::make_unique<WorkerThread>("blocked", watch, [&](WorkerThread&) {
+        while (!release.load()) std::this_thread::sleep_for(5ms);  // 정지 요청도 안 보는 "끊을 수 없는 호출"
+    });
+    blocked->start();
+    std::this_thread::sleep_for(250ms);
+    CHECK(!watch.all_alive(ThreadWatch::Clock::now()));
+    blocked->abandon();
+    CHECK(blocked->abandoned() && watch.all_alive(ThreadWatch::Clock::now()));
+    blocked->join();  // 바로 돌아옴
+    release.store(true);  // 나중에 돌아온 본문은 살아 있는 객체를 만짐(버린 객체는 지우지 않는다는 약속)
+    for (int i = 0; i < 100 && blocked->running(); ++i) std::this_thread::sleep_for(5ms);
+    CHECK(!blocked->running());
 }
 
 static int connect_unix(const std::string& path) {

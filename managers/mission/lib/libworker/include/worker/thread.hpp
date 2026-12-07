@@ -91,7 +91,7 @@ public:
     using Body = std::function<void(WorkerThread&)>;
 
     WorkerThread(std::string name, ThreadWatch& watch, Body body);
-    ~WorkerThread();  // 아직 돌고 있으면 정지 요청 후 join
+    ~WorkerThread();  // 아직 돌고 있으면 정지 요청 후 join(abandon()한 스레드는 기다리지 않음)
     WorkerThread(const WorkerThread&) = delete;
     WorkerThread& operator=(const WorkerThread&) = delete;
 
@@ -102,6 +102,12 @@ public:
     bool stopping() const { return stop_.load(); }
     void beat();
     void join();
+    // 밖의 라이브러리 호출 안에서 막혀 영영 돌아오지 않는 스레드를 버린다: 멈춤 검사에서 빼고(retire) 떼어 놓는다
+    // (detach). 그 뒤로 join·소멸자는 기다리지 않는다. 본문이 나중에 돌아오면 이 객체를 다시 만지므로, 버린 객체는
+    // 프로세스가 끝날 때까지 지우지 않는다(보관해 두고 끝날 때는 일부러 남긴다 — unique_ptr::release 등).
+    // 끊을 수 없는 호출을 스레드에 맡기고 시간 한도를 두는 워커용(예: 장치 SDK의 시간 제한 없는 동기 함수)
+    void abandon();
+    bool abandoned() const { return abandoned_.load(); }
 
     const std::string& name() const { return name_; }
     bool running() const { return running_.load(); }
@@ -123,6 +129,7 @@ private:
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> running_{false};
+    std::atomic<bool> abandoned_{false};
     std::atomic<bool> failed_{false};
     mutable std::mutex err_mu_;
     std::string error_;
