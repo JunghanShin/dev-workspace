@@ -279,12 +279,26 @@ async function mergeConfig(id, changes) {
   return api("PUT", `/workers/${id}/config`, mergeChanges(cur.config, changes), { ifVersion: cur.config_version });
 }
 
+// 알림은 popover(맨 위 층)로 띄운다 — 설정 창 같은 모달(dialog.showModal)이 열려 있어도 그 위에 보이게.
+// 새 알림마다 다시 띄워(hide → show) 나중에 열린 모달보다도 위로 올린다. 다 사라지면 닫음
 function toast(msg, kind = "") {
+  const box = document.getElementById("toasts");
   const t = document.createElement("div");
   t.className = "toast " + kind;
   t.textContent = msg;
-  document.getElementById("toasts").appendChild(t);
-  setTimeout(() => t.remove(), kind === "ok" ? 3500 : 7000);
+  box.appendChild(t);
+  raiseToasts(box);
+  setTimeout(() => {
+    t.remove();
+    if (!box.childElementCount && box.hidePopover && box.matches(":popover-open")) box.hidePopover();
+  }, kind === "ok" ? 3500 : 7000);
+}
+function raiseToasts(box) {
+  if (!box.showPopover) return;  // popover가 없는 브라우저: 예전처럼 화면 위(z-index)
+  try {
+    if (box.matches(":popover-open")) box.hidePopover();
+    box.showPopover();
+  } catch { /* 이미 닫히는 중 등 — 다음 알림 때 다시 */ }
 }
 
 // 명령 실행 + 결과 알림. 성공하면 바로 상태를 다시 읽는다

@@ -85,8 +85,13 @@ pre.log { background: var(--log-bg); border: 1px solid var(--line); border-radiu
 .form label { color: var(--muted); }
 .err { color: var(--bad); } .warn { color: var(--warn); } .ok { color: var(--ok); }
 #toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
-.toast { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 14px; max-width: 420px; }
-.toast.bad { border-color: var(--bad-bd); } .toast.ok { border-color: var(--ok-bd); } .toast.warn { border-color: var(--warn-bd); }
+/* popover 기본 모양(가운데·테두리·배경)을 지우고 오른쪽 아래 그대로 — 모달 위 층에 뜸 */
+#toasts[popover] { inset: auto 16px 16px auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; color: inherit; }
+.toast { background: var(--panel-2); border: 1px solid var(--line-2); border-left-width: 4px; border-radius: 8px; padding: 10px 16px; max-width: 460px;
+  font-size: 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
+.toast.bad { border-color: var(--bad-bd); border-left-color: var(--bad); background: linear-gradient(var(--bad-bg), var(--bad-bg)), var(--panel-2); }
+.toast.ok { border-color: var(--ok-bd); border-left-color: var(--ok); background: linear-gradient(var(--ok-bg), var(--ok-bg)), var(--panel-2); }
+.toast.warn { border-color: var(--warn-bd); border-left-color: var(--warn); background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--panel-2); }
 
 /* 정리된 구성 요소 */
 .head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
