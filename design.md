@@ -881,6 +881,7 @@ workers/<이름>/
 | 격리·상한(cgroup) | 워커마다 cgroup 칸: 메모리(`memory_mb`)·CPU(`cpu_pct`, 코어 하나 = 100)·프로세스·스레드 수(`pids`, 기본 1024). 워커 전체는 보드 RAM 85 % — 한 워커의 폭주가 Manager·게이트웨이·다른 워커를 멈추지 않는다(아키텍처 기준 C7·C8). 시작 셸이 서비스 cgroup(`Delegate=yes`)을 `shell`·`m/manager`·`m/workers` 로 나눠 `WORKSPACE_CGROUP` 으로 넘기고, Manager 가 워커 칸을 만들어 상한을 쓰며 워커는 exec 전에 들어간다. cgroup v2·서비스가 아니면 상한 없이(로그 한 줄). 실제 커널 확인 `dev/cgroup-check.sh` | worker type `"process": {"memory_mb": 512, "cpu_pct": 150, "pids": 256}` |
 | ThreadSanitizer | `dev/check.sh`가 워커 시험을 TSan 빌드로도 돌려 데이터 경합을 찾음(기본으로 켬) | 끄려면 워커 `CMakeLists.txt`에서 시험을 TSan 제외로 표시 |
 | 장애 주입 | 시험 빌드에서만 켜지는 호스트 명령 `__fault`(환경 `WORKER_FAULT_INJECTION=1`): 단계·스레드 멈추기, 처리 예외, 입력 폭주, 출력 막기 | 템플릿 워커 시험이 본보기. 필요한 것만 복사 |
+| 분할·병합 `host.split(이름)` | 큰 입력(파일들)을 줄 끝에서 조각으로 나눠 처리 단위 여럿이 같은 일을 나눠 하고, 번호 순서로 한 번 합침. 조각 재시도·앞이 다 차면 뒤 조각 취소·넘치면 거절·진행 지표·낮은 우선순위가 기본(아키텍처 기준 B18). 아래 「분할·병합」 | `submit(일)`: 조각 일(조각 → 결과 바이트), 합치기(번호 순서 결과). 실시간 흐름은 단계, 큰 덩어리 일은 이것 |
 
 단계 큐(`worker::BoundedQueue`)는 실시간 스레드와 호스트 루프가 같이 쓰므로 실시간 경로 규칙을 지킨다(아키텍처 기준 R2): 칸은 만들 때 용량만큼 미리 잡은 고리라 넣고 꺼낼 때 할당이 없고(고정 크기 `T` 를 넣는다 — `T` 가 힙을 쓰면 그건 `T` 의 몫), 잠금은 `worker::Mutex`(우선순위 상속)에 임계 구역은 칸 하나 옮기기뿐, 조건 변수 없이 eventfd 로 깨운다(비었다가 처음 들어올 때와 닫을 때만). 할당 0 은 libworker 단위 시험이 operator new 를 세어 재고(큐 push·pop·넘침, 입력 단계 읽기 스레드 한 바퀴, 호스트 처리), 금지 목록(보통 잠금·조건 변수·할당 컨테이너·로그)은 `dev/test_workers.py` `RealtimePath` 가 본다.
 
@@ -904,6 +905,36 @@ workers/<이름>/
 | `loop_budget_ms` | 50 | 입력 단계 처리에 루프 한 번 쓰는 시간 상한 |
 
 단계를 쓰면 지표가 저절로 나온다(단계 이름의 `.`은 `_`로): `<단계>_q`(지금 길이), `<단계>_q_max`(지금까지 최대), `<단계>_lag_ms`(큐에 들어와 처리·쓰기까지, 1초 최대), `<단계>_drops`, `<단계>_errors`. `get_status`의 `runtime` 칸에 단계·스레드 우선순위(요청·실제)·루프 시간·경고가 붙고, 시스템 모니터 워커 보기(6.11)가 그대로 보여 준다. 직접 만든 스레드·큐도 그대로 동작하며, 그때는 스레드와 자원만 보인다.
+
+**분할·병합 (`worker/split_merge.hpp`, 아키텍처 기준 B18)**: 입력·출력 단계는 실시간 흐름용(역할마다 스레드 하나, 넘치면 버림)이라 한 덩어리 데이터는 늘 스레드 하나가 처리한다. 큰 파일을 훑는 일처럼 데이터가 큰 일은 이 도구로 조각을 나눠 처리 단위(스레드) 여럿이 같은 일을 나눠 한다.
+
+```
+submit(일 {id, 파일들, 조각 일, 합치기, [충분한가], [장부]})   ─ 큐가 차면 false(거절, 버리지 않음)
+   │ ① 나누기: 파일마다 chunk_kb 안팎에서 줄 끝까지 → 조각 {작업 id, 번호, 파일, 바이트 범위, [sha256]}
+   │    조각이 하나면 나누지 않고 처리 단위 하나가 바로(작은 입력에 스레드 비용을 안 냄)
+   ▼
+[처리 단위 ×units] 번호 순서로 조각을 가져감 → 조각 일(바이트) → 결과
+   │ 예외 → 그 조각만 다시(retries번까지, 넘으면 일 실패) · 조각마다 끝 표시는 한 번만
+   │ 충분한가(번호 순서로 이어진 결과) = 참 → 아직 시작 안 한 뒤 조각 취소(일찍 끝나는 검색이 느려지지 않게)
+   ▼
+합치기: 모든 조각이 끝나면(또는 취소 뒤) 한 곳에서 한 번, 번호 순서 결과로
+```
+
+| 칸 | 내용 |
+|---|---|
+| 처리 단위 | 같은 워커 안 스레드(`<이름>` 뒤에 번호, 15자까지). 기본 nice 10 — 실시간 워커·단계를 밀지 않음. 단위가 멈추면 멈춤 감지(①)가 워커를 다시 띄우고, 장부를 켠 일은 다시 돌릴 때 끝난 조각을 건너뛴다 |
+| 장부(선택) | 일 하나에 `ledger: true`면 `<장부 폴더>/<작업 id>/<번호>.done`(첫 줄 sha256, 나머지 결과)을 조각이 끝날 때마다 원자적으로 쓴다(임시 파일 → rename, fsync 없음 — 칸이 깨지면 그 조각만 다시). 다시 돌릴 때 같은 번호·같은 해시면 처리하지 않고 결과를 읽는다. 짧은 조회는 끔(조각마다 디스크 쓰기). 끝난 일의 장부는 `keep_s` 뒤 지움 |
+| 큐·거절 | 기다리는 일은 `queue`개까지, 넘치면 `submit`이 false(호출한 쪽이 busy로 답함). 한 번에 일 하나(조각을 처리 단위가 나눠 가짐) |
+| 지표 | `<이름>_q`·`_jobs`·`_chunks`·`_done`·`_skipped`·`_cancelled`·`_retries`·`_failed`·`_rejects`(이름의 `.`은 `_`), 상태 `runtime.stages`에 지금 일의 진행(끝난 조각/전체) |
+| 넓히기 | 처리 단위를 워커 여럿(프로세스)으로 넓힐 때 조각 쥐기(쥔 표시·만료)를 장부 위에 더한다. 조각 신원·장부 형식·조각 일과 합치기는 그대로. 지금은 스레드뿐이라 만료가 할 일이 없어(멈춘 단위 = 워커 재시작) 넣지 않았다 |
+
+설정(맨 위 호스트 키 `split`, 모두 선택):
+
+```json
+"split": {"<모듈>.<역할>": {"units": 4, "chunk_kb": 4096, "queue": 4, "retries": 2, "keep_s": 3600, "nice": 10, "cpu": [0,1,2,3]}}
+```
+
+첫 소비자: record-manager `record.find`(시간 범위 밖 파일은 첫·끝 줄만 보고 열지 않음 → 남은 파일을 조각으로, `limit`이 차면 뒤 조각 취소).
 
 실시간 우선순위를 쓰려면 서비스(`workspace.service`, 제품 서비스)에 `LimitRTPRIO`가 있어야 한다. 설치가 넣는다(시작 셸이 워커를 일반 계정으로 낮출 때 그대로 넘어감).
 
@@ -1112,7 +1143,7 @@ workers/<워커>/workspace/panel/       워커 패널(id = panel.json "id")
 
 ```json
 {
-  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.22.0", "sim": false,
+  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.23.0", "sim": false,
   "exec": "/home/user/dev-workspace/workers/example/workspace/bin/example-worker",
   "desired_state": "running", "actual_state": "running",
   "pid": 3884, "last_exit_code": null, "last_signal": null, "last_error": null,
@@ -1194,7 +1225,7 @@ stdout/stderr는 Manager가 `<데이터>/state/logs/{id}.log`로 직접 리다�
 | spawn보다 먼저 온 것 | 빨리 뜨는 워커는 Manager가 spawn을 마치기(pid를 기록하기) 전에 READY를 보낼 수 있다. 짝 없는 heartbeat는 pid별로 10 s 보관했다가 spawn 직후 처리한다 |
 
 ```text
-READY=1 id=example libworker=0.22.0
+READY=1 id=example libworker=0.23.0
 WATCHDOG=1 id=example progress=1834 config_version=4 source_seq=1834 peer_link=1
 ```
 
@@ -1273,6 +1304,19 @@ REST는 `0.0.0.0` 바인딩이라 새 IP로 닿는 즉시 재개된다(진행 �
 - [ ] 장치 수신·송출 연결·write·인코더 입력 timeout
 - [ ] 프레임 버스: 생산자는 대기 없이 드롭, 소비자는 알림 수신 timeout
 - [ ] REST 읽기 경로의 외부 명령(git, journalctl, ps)은 timeout, 잠금을 잡지 않는 옵션
+
+### 10.5 장애 행렬 (아키텍처 기준 Q3)
+
+제품 형태(설치한 묶음, 서비스)에서 장애를 하나씩 넣고 기대대로 되는지 본다. 행렬과 결과 장부는 `docs/fault-matrix.md`, 돌리는 곳은 `dev/e2e-product.sh` 「5f) 장애 행렬」. 장애는 코드 고리 없이 바깥에서 넣는다(SIGKILL, 디스크 채움 `fallocate`, `SIGSTOP`/`SIGCONT`, 서비스 전부 내렸다 올림).
+
+| 장애 | 기대 |
+|---|---|
+| Manager·게이트웨이·매니저·워커 SIGKILL | 정한 시간 안에 다시 뜨고 REST가 다시 답함, 기록 이어 감 |
+| record-manager 디스크 가득(쓰기 실패) | 죽지 않음, 고장으로 올라옴, 풀리면 기록 이어 감 |
+| record-manager 느림(멈춤) | 다른 쪽(REST·워커)은 막히지 않음, 풀린 뒤 기록 이어 감 |
+| 장비 재부팅(서비스 전부 내렸다 올림) | 설정·로그인 유지, 워커 다시 돎, 기록 새 파일로 이어 감 |
+
+e2e는 행마다 결과를 적고(`PASS`/`FAIL`, 걸린 시간) 장부의 기대와 다르면 실패한다.
 
 ## 11. 디렉터리·배치
 

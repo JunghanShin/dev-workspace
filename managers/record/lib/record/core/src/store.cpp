@@ -225,53 +225,146 @@ void RecordFile::close() {
     f_ = nullptr;
 }
 
-Json find(const std::string& dir, const Json& q, const std::string& boot) {
+FindQuery parse_find(const Json& q, const std::string& boot) {
     auto str = [&](const char* k) { return q.contains(k) && q[k].is_string() ? q[k].get<std::string>() : std::string(); };
     auto num = [&](const char* k, int64_t def) { return q.contains(k) && q[k].is_number() ? q[k].get<int64_t>() : def; };
-    const std::string since = str("since"), until = str("until");
-    const int64_t since_ns = num("since_ns", -1), until_ns = num("until_ns", -1);
-    const bool by_mono = since_ns >= 0 || until_ns >= 0;
-    int64_t limit = num("limit", 1000);
-    limit = std::max<int64_t>(1, std::min<int64_t>(limit, 5000));
-    const Json types = q.contains("types") && q["types"].is_array() ? q["types"] : Json();
-    const Json src = q.contains("src") ? q["src"] : Json(), topic = q.contains("topic") ? q["topic"] : Json();
+    FindQuery f;
+    f.boot = boot;
+    f.since = str("since");
+    f.until = str("until");
+    f.since_ns = num("since_ns", -1);
+    f.until_ns = num("until_ns", -1);
+    f.by_mono = f.since_ns >= 0 || f.until_ns >= 0;
+    f.limit = std::max<int64_t>(1, std::min<int64_t>(num("limit", 1000), 5000));
+    f.types = q.contains("types") && q["types"].is_array() ? q["types"] : Json();
+    f.src = q.contains("src") ? q["src"] : Json();
+    f.topic = q.contains("topic") ? q["topic"] : Json();
+    return f;
+}
 
+std::vector<std::string> find_candidates(const std::string& dir, const FindQuery& q) {
+    std::vector<std::string> out;
+    for (const auto& n : list_records(dir)) {
+        if (q.by_mono && !ends_with(n, "_" + q.boot + kSuffix)) continue;  // 단조 시계는 이 부팅에서만 뜻이 있음
+        out.push_back(dir + "/" + n);
+    }
+    return out;
+}
+
+namespace {
+// 파일의 첫 줄과 끝 줄(비어 있지 않은 것). 못 읽으면 false
+bool first_last(const std::string& path, std::string* first, std::string* last) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f || !std::getline(f, *first) || first->empty()) return false;
+    f.clear();
+    f.seekg(0, std::ios::end);
+    const std::streamoff size = f.tellg();
+    const std::streamoff back = std::min<std::streamoff>(size, 64 * 1024);
+    std::string tail(static_cast<size_t>(back), '\0');
+    f.seekg(size - back);
+    f.read(&tail[0], back);
+    while (!tail.empty() && (tail.back() == '\n' || tail.back() == '\r')) tail.pop_back();
+    const auto nl = tail.rfind('\n');
+    if (nl == std::string::npos && back < size) return false;  // 끝 줄이 64 KB보다 김 — 모름
+    *last = nl == std::string::npos ? tail : tail.substr(nl + 1);
+    return !last->empty();
+}
+}  // namespace
+
+void find_prune(const FindQuery& q, std::vector<std::string>& files) {
+    const bool by_wall = !q.since.empty() || !q.until.empty();
+    if (!by_wall && !q.by_mono) return;
+    std::vector<std::string> keep;
+    for (const auto& path : files) {
+        std::string a, b;
+        if (!first_last(path, &a, &b)) {
+            keep.push_back(path);
+            continue;
+        }
+        const Json ja = Json::parse(a, nullptr, false), jb = Json::parse(b, nullptr, false);
+        bool out = false;
+        if (by_wall && ja.is_object() && jb.is_object() && ja.contains("t") && jb.contains("t") && ja["t"].is_string() &&
+            jb["t"].is_string()) {
+            // 시계가 뒤로 간 파일도 있을 수 있어 첫·끝 중 작은 쪽·큰 쪽으로 판단(그 사이에서 튄 줄은 못 봄 — design.md 2.4)
+            const std::string ta = ja["t"].get<std::string>(), tb = jb["t"].get<std::string>();
+            const std::string lo = std::min(ta, tb), hi = std::max(ta, tb);
+            if (!q.since.empty() && hi < q.since) out = true;
+            if (!q.until.empty() && lo > q.until && lo.compare(0, q.until.size(), q.until) != 0) out = true;
+        }
+        if (q.by_mono && ja.is_object() && jb.is_object() && ja.contains("t_mono_ns") && jb.contains("t_mono_ns") &&
+            ja["t_mono_ns"].is_number() && jb["t_mono_ns"].is_number()) {
+            const int64_t lo = std::min(ja["t_mono_ns"].get<int64_t>(), jb["t_mono_ns"].get<int64_t>());
+            const int64_t hi = std::max(ja["t_mono_ns"].get<int64_t>(), jb["t_mono_ns"].get<int64_t>());
+            if (q.since_ns >= 0 && hi < q.since_ns) out = true;
+            if (q.until_ns >= 0 && lo > q.until_ns) out = true;
+        }
+        if (!out) keep.push_back(path);
+    }
+    files.swap(keep);
+}
+
+bool find_match(const FindQuery& q, const std::string& text, Json* out) {
+    if (text.empty()) return false;
+    Json r = Json::parse(text, nullptr, false);
+    if (!r.is_object()) return false;
+    const std::string t = r.contains("t") && r["t"].is_string() ? r["t"].get<std::string>() : "";
+    if (!q.since.empty() && t < q.since) return false;
+    if (!q.until.empty() && t > q.until && t.compare(0, q.until.size(), q.until) != 0) return false;  // until은 앞부분 포함
+    if (q.by_mono) {
+        if (!r.contains("t_mono_ns") || !r["t_mono_ns"].is_number()) return false;
+        const int64_t m = r["t_mono_ns"].get<int64_t>();
+        if (q.since_ns >= 0 && m < q.since_ns) return false;
+        if (q.until_ns >= 0 && m > q.until_ns) return false;
+    }
+    if (q.types.is_array()) {
+        const Json ty = r.contains("type") ? r["type"] : Json();
+        if (std::find(q.types.begin(), q.types.end(), ty) == q.types.end()) return false;
+    }
+    if (!q.src.is_null()) {
+        const Json s = r.contains("src") ? r["src"] : (r.contains("id") ? r["id"] : Json());
+        if (!glob_match(q.src, s)) return false;
+    }
+    if (!q.topic.is_null() && !glob_match(q.topic, r.contains("topic") ? r["topic"] : Json())) return false;
+    if (out) *out = std::move(r);
+    return true;
+}
+
+std::string find_chunk(const FindQuery& q, std::string_view data) {
+    std::string out;
+    int64_t n = 0;
+    size_t pos = 0;
+    while (pos < data.size() && n <= q.limit) {
+        size_t nl = data.find('\n', pos);
+        if (nl == std::string_view::npos) nl = data.size();
+        std::string line(data.substr(pos, nl - pos));
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (find_match(q, line)) {
+            out += line;
+            out += '\n';
+            ++n;
+        }
+        pos = nl + 1;
+    }
+    return out;
+}
+
+Json find_merge(const FindQuery& q, const std::vector<std::string>& parts, size_t files) {
     Json lines = Json::array();
     bool more = false;
-    int files = 0;
-    for (const auto& n : list_records(dir)) {
-        if (by_mono && !ends_with(n, "_" + boot + kSuffix)) continue;  // 단조 시계는 이 부팅에서만 뜻이 있음
-        std::ifstream f(dir + "/" + n);
-        if (!f) continue;
-        ++files;
-        std::string text;
-        while (std::getline(f, text)) {
-            if (text.empty()) continue;
-            Json r = Json::parse(text, nullptr, false);
-            if (!r.is_object()) continue;
-            const std::string t = r.contains("t") && r["t"].is_string() ? r["t"].get<std::string>() : "";
-            if (!since.empty() && t < since) continue;
-            if (!until.empty() && t > until && t.compare(0, until.size(), until) != 0) continue;  // until은 앞부분 포함
-            if (by_mono) {
-                if (!r.contains("t_mono_ns") || !r["t_mono_ns"].is_number()) continue;
-                const int64_t m = r["t_mono_ns"].get<int64_t>();
-                if (since_ns >= 0 && m < since_ns) continue;
-                if (until_ns >= 0 && m > until_ns) continue;
+    for (const auto& p : parts) {
+        size_t pos = 0;
+        while (pos < p.size()) {
+            size_t nl = p.find('\n', pos);
+            if (nl == std::string::npos) nl = p.size();
+            if (nl > pos) {
+                if (static_cast<int64_t>(lines.size()) >= q.limit) {
+                    more = true;
+                    break;
+                }
+                Json r = Json::parse(p.substr(pos, nl - pos), nullptr, false);
+                if (r.is_object()) lines.push_back(std::move(r));
             }
-            if (types.is_array()) {
-                const Json ty = r.contains("type") ? r["type"] : Json();
-                if (std::find(types.begin(), types.end(), ty) == types.end()) continue;
-            }
-            if (!src.is_null()) {
-                const Json s = r.contains("src") ? r["src"] : (r.contains("id") ? r["id"] : Json());
-                if (!glob_match(src, s)) continue;
-            }
-            if (!topic.is_null() && !glob_match(topic, r.contains("topic") ? r["topic"] : Json())) continue;
-            if (static_cast<int64_t>(lines.size()) >= limit) {
-                more = true;
-                break;
-            }
-            lines.push_back(std::move(r));
+            pos = nl + 1;
         }
         if (more) break;
     }
@@ -280,6 +373,24 @@ Json find(const std::string& dir, const Json& q, const std::string& boot) {
     out["more"] = more;
     out["files"] = files;
     return out;
+}
+
+// 나누지 않고 차례로(시험·작은 폴더). 모듈은 분할·병합으로 같은 결과를 낸다
+Json find(const std::string& dir, const Json& qj, const std::string& boot) {
+    const FindQuery q = parse_find(qj, boot);
+    auto files = find_candidates(dir, q);
+    find_prune(q, files);
+    std::vector<std::string> parts;
+    int64_t total = 0;
+    for (const auto& path : files) {
+        std::ifstream f(path, std::ios::binary);
+        if (!f) continue;
+        std::string data{std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+        parts.push_back(find_chunk(q, data));
+        total += static_cast<int64_t>(std::count(parts.back().begin(), parts.back().end(), '\n'));
+        if (total > q.limit) break;
+    }
+    return find_merge(q, parts, files.size());
 }
 
 }  // namespace record

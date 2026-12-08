@@ -7,6 +7,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -94,7 +95,12 @@ void Module::start(worker::Host& host) {
 
     auto& watch = host.watch();
     write_thread_ = std::make_unique<worker::WorkerThread>("record.write", watch, [this](worker::WorkerThread& t) { run_write(t); });
-    find_thread_ = std::make_unique<worker::WorkerThread>("record.find", watch, [this](worker::WorkerThread& t) { run_find(t); });
+    // 찾기: 분할·병합(아키텍처 기준 B18). 큰 기록 폴더를 처리 단위 여럿이 조각으로 나눠 훑음. 단위 수·조각 크기는 설정 "split"
+    worker::SplitOptions fo;
+    fo.units = 2;
+    fo.chunk_kb = 4096;
+    fo.queue = 4;  // 예전 찾기 큐와 같음(넘치면 busy)
+    finder_ = &host.split("record.find", fo);
     worker::ManagerSubscription::Options po;
     po.socket = s_.manager_socket;
     po.topics = {"workers", "system", "commands"};
@@ -103,7 +109,6 @@ void Module::start(worker::Host& host) {
     po.thread_name = "record.pm";
     pm_ = std::make_unique<worker::ManagerSubscription>(watch, po);
     write_thread_->start();
-    find_thread_->start();
     pm_->start();
     sync_subs();
 }
@@ -188,7 +193,8 @@ void Module::drain() {
     while (auto res = found_q_.try_pop()) {
         auto it = pending_.find(res->id);
         if (it == pending_.end()) continue;
-        it->second(worker::ok_reply(worker::Json::parse(res->result.dump())));
+        if (res->result.contains("error")) it->second(worker::error_reply("failed", res->result["error"].get<std::string>()));
+        else it->second(worker::ok_reply(worker::Json::parse(res->result.dump())));
         pending_.erase(it);
     }
 }
@@ -196,8 +202,22 @@ void Module::drain() {
 bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Reply reply) {
     if (cmd != "find") return false;
     const uint64_t id = next_find_++;
-    FindReq req{id, Json::parse(args.is_object() ? args.dump() : "{}")};
-    if (!find_q_.push(std::move(req))) {
+    const FindQuery q = parse_find(Json::parse(args.is_object() ? args.dump() : "{}"), boot_);
+    worker::SplitJob job;
+    job.id = "find-" + std::to_string(id);
+    job.files = find_candidates(s_.dir, q);  // 이름만(readdir)
+    job.select = [q](std::vector<std::string>& files) { find_prune(q, files); };  // 시간 범위 밖 파일은 열지 않음
+    job.work = [q](const worker::Chunk&, std::string_view data) { return find_chunk(q, data); };
+    job.enough = [limit = q.limit, n = int64_t{0}](size_t, const std::string& part) mutable {
+        n += static_cast<int64_t>(std::count(part.begin(), part.end(), '\n'));
+        return n > limit;  // limit을 넘으면 뒤 조각은 안 봄(more = true)
+    };
+    job.merge = [this, id, q](worker::SplitResult&& r) {
+        finds_.fetch_add(1);
+        Json out = r.ok ? find_merge(q, r.parts, r.files) : Json{{"error", r.error}};
+        found_q_.push(FindResult{id, std::move(out)});
+    };
+    if (!finder_ || !finder_->submit(std::move(job))) {
         reply(worker::error_reply("busy", "too many find requests"));
         return true;
     }
@@ -236,17 +256,6 @@ void Module::run_write(worker::WorkerThread& t) {
     file_->close();
 }
 
-void Module::run_find(worker::WorkerThread& t) {
-    while (!t.stopping()) {
-        t.beat();
-        auto req = find_q_.pop_for(std::chrono::milliseconds(kWaitMs));
-        if (!req) continue;
-        Json result = find(s_.dir, req->args, boot_);
-        finds_.fetch_add(1);
-        found_q_.push(FindResult{req->id, std::move(result)});
-    }
-}
-
 worker::Json Module::status() const {
     std::lock_guard<std::mutex> lock(info_mu_);
     return worker::Json{{"file", path_},           {"lines", lines_.load()}, {"bytes", bytes_.load()},
@@ -279,7 +288,7 @@ bool Module::failed(std::string* why) const {
         if (why) *why = pm_->thread().name() + ": " + pm_->thread().error();
         return true;
     }
-    for (const auto* th : {write_thread_.get(), find_thread_.get()}) {
+    for (const auto* th : {write_thread_.get()}) {
         if (th && th->failed()) {
             if (why) *why = th->name() + ": " + th->error();
             return true;
@@ -295,11 +304,7 @@ void Module::stop() {
     if (pm_) {
         pm_->stop();
     }
-    if (find_thread_) {
-        find_thread_->request_stop();
-        find_thread_->join();
-        find_thread_.reset();
-    }
+    finder_ = nullptr;  // 호스트가 이미 멈춤
     if (write_thread_) {
         if (platform_) drain();  // 구독에서 이미 받은 것도 남긴다
         Json stop = Json::object();

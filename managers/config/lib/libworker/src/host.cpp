@@ -35,7 +35,7 @@ constexpr auto kReportPeriod = std::chrono::seconds(1);
 constexpr auto kMaxSleep = std::chrono::milliseconds(100);
 
 const std::set<std::string> kHostKeys = {"watchdog_sec", "stop_timeout_sec", "thread_stall_sec", "command_socket",
-                                         "stream_socket", "sim", "stages", "loop_budget_ms", "inputs", "input_check",
+                                         "stream_socket", "sim", "stages", "split", "loop_budget_ms", "inputs", "input_check",
                                          "input_check_period_s"};
 constexpr int kMaxConsecutiveErrors = 3;  // on_timer·on_poll 연속 예외가 이만큼이면 상태가 깨졌다고 본다
 constexpr size_t kMaxWarnings = 10;
@@ -178,6 +178,7 @@ bool Host::configure_file(const std::string& path, std::string* error) {
             stages_cfg_ = cfg["stages"];
             for (const auto& [name, v] : stages_cfg_.items()) parse_stage_options(v, name, StageOptions{});
         }
+        load_split_config(cfg);
         read(cfg, "loop_budget_ms", loop_budget_ms_);
         require(loop_budget_ms_ >= 1 && loop_budget_ms_ <= 1000, "config.loop_budget_ms must be 1..1000");
         const char* fi = std::getenv("WORKER_FAULT_INJECTION");
@@ -693,6 +694,7 @@ int Host::run(int argc, char** argv) {
         if (std::none_of(stages_.begin(), stages_.end(), [&](const auto& s) { return s->name() == name; }))
             std::fprintf(stderr, "%s: warning: config.stages.%s: no such stage\n", program_.c_str(), name.c_str());
     }
+    warn_unknown_splits();
 
     // 명령 임대 표(내장 계약의 provides). 계약이 없으면 비어 있음(아무것도 안 함)
     {

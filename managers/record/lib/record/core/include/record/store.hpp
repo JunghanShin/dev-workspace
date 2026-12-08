@@ -14,6 +14,8 @@
 #include <cstdio>
 #include <functional>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "nlohmann/json.hpp"
 
@@ -72,6 +74,26 @@ private:
 // 찾기. q: since/until(사람 시각 문자열, 앞에서부터 비교), since_ns/until_ns(t_mono_ns, 이 부팅 파일만),
 //      types(문자열 배열), src(글롭, 줄의 src 또는 id), topic(글롭), limit(기본 1000, 최대 5000)
 // 답: {"lines": [...기록...], "more": bool, "files": n}
+// 나눠 돌릴 수 있게 조각으로도 준다(모듈이 libworker 분할·병합으로, 아키텍처 기준 B18):
+//   find_files(고르기: 시간 범위 밖 파일은 첫·끝 줄만 보고 뺌) → find_chunk(조각 하나의 맞는 줄) → find_merge(번호 순서로)
+struct FindQuery {
+    std::string since, until, boot;
+    int64_t since_ns = -1, until_ns = -1;
+    bool by_mono = false;
+    int64_t limit = 1000;
+    Json types, src, topic;
+};
+FindQuery parse_find(const Json& q, const std::string& boot = boot_id());
+// 기록 폴더의 파일(이름순 = 시간순, 경로). by_mono면 이 부팅 파일만
+std::vector<std::string> find_candidates(const std::string& dir, const FindQuery& q);
+// 시간 범위 밖이 확실한 파일을 뺀다(첫 줄·끝 줄의 t / t_mono_ns만 읽음). 확실하지 않으면 남긴다
+void find_prune(const FindQuery& q, std::vector<std::string>& files);
+// 줄 하나가 맞으면 true(out에 기록)
+bool find_match(const FindQuery& q, const std::string& line, Json* out = nullptr);
+// 조각(줄들) → 맞는 줄 원문을 줄마다 \n으로. limit + 1줄까지만(그 뒤는 합칠 때 버려짐)
+std::string find_chunk(const FindQuery& q, std::string_view data);
+// 번호 순서 결과들 → 답 {"lines", "more", "files"}
+Json find_merge(const FindQuery& q, const std::vector<std::string>& parts, size_t files);
 Json find(const std::string& dir, const Json& q, const std::string& boot = boot_id());
 
 }  // namespace record

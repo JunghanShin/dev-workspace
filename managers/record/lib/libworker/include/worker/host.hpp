@@ -44,6 +44,7 @@
 #include "worker/config.hpp"
 #include "worker/guard.hpp"
 #include "worker/inputs.hpp"
+#include "worker/split_merge.hpp"
 #include "worker/stage.hpp"
 #include "worker/thread.hpp"
 
@@ -165,6 +166,10 @@ public:
         add_stage(std::move(st));
         return ref;
     }
+    // ---- 제공 도구: 분할·병합(worker/split_merge.hpp, design.md 6.6.9 ③ 「분할·병합」). 모듈의 start() 안에서 만든다 ----
+    // 설정 "split"의 같은 이름 칸이 defaults를 덮어쓴다. 장부 폴더는 <데이터>/jobs/<워커 id>/<이름>(데이터 폴더가 없으면 장부 없음)
+    SplitMerge& split(const std::string& name, SplitOptions defaults = {});
+
     static StageOptions output_defaults() {
         StageOptions o;
         o.queue = 256;
@@ -303,6 +308,9 @@ private:
 
     // 제공 도구: 단계
     Json stages_cfg_ = Json::object();
+    Json split_cfg_ = Json::object();
+    void load_split_config(const Json& cfg);  // split_merge.cpp
+    void warn_unknown_splits() const;
     int loop_budget_ms_ = 50;
     std::vector<std::unique_ptr<Stage>> stages_;
     std::vector<size_t> stage_owner_;  // stages_[i]를 만든 모듈 번호

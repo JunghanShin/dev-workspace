@@ -4,7 +4,7 @@
 #     target_link_libraries(<워커> PRIVATE worker)
 # 사본은 원본과 같아야 한다(dev/test_workers.py LibCopies 가 바이트로 비교). 원본을 고치면 모든 사본에 덮어쓰고 그 워커를 시험한다.
 cmake_minimum_required(VERSION 3.16)
-project(libworker VERSION 0.22.0 LANGUAGES CXX)
+project(libworker VERSION 0.23.0 LANGUAGES CXX)
 
 # 워크스페이스 연동(heartbeat, 데이터 폴더 기준 소켓 경로). 워크스페이스 밖에서 쓰면 -DWORKER_WORKSPACE=OFF
 option(WORKER_WORKSPACE "workspace integration (Manager heartbeat, data-folder socket paths)" ON)
@@ -24,6 +24,7 @@ if(NOT TARGET worker)
         src/client.cpp
         src/thread.cpp
         src/stage.cpp
+        src/split_merge.cpp
         src/publisher.cpp
         src/stream.cpp
         src/schema.cpp

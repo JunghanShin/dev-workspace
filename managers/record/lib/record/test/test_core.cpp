@@ -182,6 +182,62 @@ static void test_find() {
     (void)!std::system(("rm -rf " + dir).c_str());
 }
 
+// 나눠 찾기(B18): 범위 밖 파일 빼기, 조각으로 나눠 합쳐도 차례로 찾은 것과 같음
+static void test_find_split() {
+    const std::string dir = tmpdir();
+    std::vector<std::string> all;
+    for (int f = 0; f < 3; ++f) {
+        std::ofstream o(dir + "/2026112" + std::to_string(4 + f) + "-100000_bootnew0.jsonl");
+        for (int i = 0; i < 300; ++i) {
+            char t[64];
+            std::snprintf(t, sizeof t, "2026-11-2%dT10:%02d:%02d.000+09:00", 4 + f, i / 60, i % 60);
+            const std::string line = std::string(R"({"t":")") + t + R"(","t_mono_ns":)" + std::to_string(f * 1000 + i) +
+                                     R"(,"type":"topic","src":")" + (i % 7 == 0 ? "needle" : "hay") + R"("})";
+            o << line << "\n";
+            all.push_back(line);
+        }
+    }
+    const auto q1 = record::parse_find(Json::parse(R"({"since":"2026-11-26"})"), "bootnew0");
+    auto files = record::find_candidates(dir, q1);
+    CHECK(files.size() == 3);
+    record::find_prune(q1, files);
+    CHECK(files.size() == 1 && files[0].find("20261126") != std::string::npos);  // 앞 두 파일은 열지 않음
+    const auto q2 = record::parse_find(Json::parse(R"({"until":"2026-11-24"})"), "bootnew0");
+    files = record::find_candidates(dir, q2);
+    record::find_prune(q2, files);
+    CHECK(files.size() == 1);  // 앞부분 포함: 24일 파일만
+    const auto q3 = record::parse_find(Json::parse(R"({"until_ns":500})"), "bootnew0");
+    files = record::find_candidates(dir, q3);
+    record::find_prune(q3, files);
+    CHECK(files.size() == 1);
+
+    // 조각을 아무 데서나(줄 끝) 잘라 find_chunk → find_merge = find
+    for (const char* text : {R"({"src":"needle"})", R"({"limit":10})", R"({"since":"2026-11-25T10:02"})", "{}"}) {
+        const auto q = record::parse_find(Json::parse(text), "bootnew0");
+        auto fs = record::find_candidates(dir, q);
+        record::find_prune(q, fs);
+        std::vector<std::string> parts;
+        for (const auto& path : fs) {
+            std::ifstream in(path);
+            std::string data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+            for (size_t pos = 0; pos < data.size();) {
+                size_t end = std::min(data.size(), pos + 1000);
+                end = data.find('\n', end == 0 ? 0 : end - 1);
+                end = end == std::string::npos ? data.size() : end + 1;
+                parts.push_back(record::find_chunk(q, std::string_view(data).substr(pos, end - pos)));
+                pos = end;
+            }
+        }
+        const Json merged = record::find_merge(q, parts, fs.size());
+        const Json direct = record::find(dir, Json::parse(text), "bootnew0");
+        CHECK(merged["lines"] == direct["lines"] && merged["more"] == direct["more"]);
+    }
+    CHECK(record::find(dir, Json::parse(R"({"src":"needle","limit":5000})"), "bootnew0")["lines"].size() == 3 * 43);
+    auto l = record::find(dir, Json::parse(R"({"limit":10})"), "bootnew0");
+    CHECK(l["lines"].size() == 10 && l["more"] == true && l["lines"][9]["t_mono_ns"] == 9);
+    (void)!std::system(("rm -rf " + dir).c_str());
+}
+
 static void test_topics() {
     {  // 기본 규칙(retention.md): 관리 요약 주제(status·payload)는 5 s, 그 밖 1 s
         record::TopicRules d;
@@ -245,6 +301,7 @@ int main() {
     test_line();
     test_file();
     test_find();
+    test_find_split();
     if (failures) {
         std::cerr << failures << " failure(s)\n";
         return 1;

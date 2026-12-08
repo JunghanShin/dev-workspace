@@ -198,6 +198,96 @@ sleep 1.2
 grep -rl e2edel /opt/e2e/data/config /opt/e2e/data/state 2>/dev/null && fail "deleted user's name left in config or state"
 echo "e2e: deleted account gone from config and state, its session refused"
 
+# 5f) 장애 행렬(Q3, docs/fault-matrix.md 가 장부): 표의 번호·상한을 읽어 행마다 fault_<번호> 를 돌린다.
+#     표에 있는데 시험이 없거나, 시험이 있는데 표에 없으면 실패. 결과는 $W/fault-results.tsv
+API="https://127.0.0.1:8443"
+pid_of() { pgrep -u ws -x "$1" | head -1; }
+rec_lines() { cat /opt/e2e/data/records/*.jsonl 2>/dev/null | wc -l; }
+health_ok() { [[ "$(curl -sk -m 2 -o /dev/null -w '%{http_code}' "$API/health")" == 200 ]]; }
+api_ok() { [[ "$(curl -sk -m 2 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "$API/api/board/workers")" == 200 ]]; }
+replay_field() {  # replay_field <칸>: 워커 목록에서 replay 의 칸 값(없으면 빈 줄)
+  curl -sk -m 3 -H "Authorization: Bearer $token" "$API/api/board/workers" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+ws = d.get("workers", d) if isinstance(d, dict) else d
+if isinstance(ws, dict): ws = [dict(v, id=k) for k, v in ws.items() if isinstance(v, dict)]
+w = next((x for x in ws if isinstance(x, dict) and x.get("id") == "replay"), {})
+print(w.get(sys.argv[1], ""))' "$1" 2>/dev/null
+}
+replay_running() { [[ "$(replay_field actual_state)" == running ]]; }
+replay_restarts() { local n; n="$(replay_field restart_count)"; echo "${n:-0}"; }
+replay_restarted() { (( $(replay_restarts) > $1 )) && replay_running; }
+# until_ok <상한 s> <명령...>: 명령이 성공할 때까지(0.5 s 간격). 상한 안이면 0
+until_ok() { local lim="$1" t0="$SECONDS"; shift; while (( SECONDS - t0 < lim )); do "$@" && return 0; sleep 0.5; done; return 1; }
+new_pid() { local p; p="$(pid_of "$1")"; [[ -n "$p" && "$p" != "$2" ]] && kill -0 "$p" 2>/dev/null; }
+grows() { (( $(rec_lines) > $1 )); }
+
+kill_restarted() {  # kill_restarted <프로세스 이름> <상한>
+  local p; p="$(pid_of "$1")"; [[ -n "$p" ]] || { echo "  $1 not running"; return 1; }
+  kill -9 "$p"; until_ok "$2" new_pid "$1" "$p"
+}
+fault_F01() { local n; n="$(replay_restarts)"; kill_restarted replay-worker "$1" && until_ok "$1" replay_restarted "$n"; }
+fault_F02() { kill_restarted config-manager "$1"; }
+fault_F03() { kill_restarted fault-manager "$1"; }
+fault_F04() { kill_restarted mission-manager "$1"; }
+fault_F05() { kill_restarted payload-manager "$1"; }
+fault_F06() { local n; n="$(rec_lines)"; kill_restarted record-manager "$1" && until_ok "$1" grows "$n"; }
+fault_F07() { kill_restarted status-manager "$1"; }
+fault_F08() { local p; p="$(pid_of gateway)"; kill -9 "$p"; sleep 0.5; until_ok "$1" new_pid gateway "$p" && until_ok "$1" health_ok && until_ok "$1" api_ok; }
+fault_F09() {
+  local p; p="$(pid_of process-manager)"; kill -9 "$p"
+  # 시작 셸이 전부 내리고 끝남 → systemd 가 다시 띄움(가짜 systemctl 은 스스로 다시 띄우지 않으므로 대신 start)
+  until_ok 20 bash -c '! systemctl is-active e2e.service >/dev/null' || { echo "  service shell did not exit"; return 1; }
+  systemctl start e2e.service
+  until_ok "$1" health_ok && until_ok "$1" api_ok && until_ok "$1" replay_running
+}
+fault_F10() {
+  local p n avail fill=/opt/e2e/data/e2e-fill
+  p="$(pid_of record-manager)"; n="$(rec_lines)"
+  avail="$(df --output=avail -B1 /opt/e2e/data | tail -1)"
+  fallocate -l "$(( avail - 65536 ))" "$fill" || { echo "  fallocate failed"; rm -f "$fill"; return 1; }
+  local ok=0
+  for _ in 1 2 3 4 5; do sleep 1; kill -0 "$p" 2>/dev/null || ok=1; health_ok || ok=1; done
+  rm -f "$fill"
+  (( ok == 0 )) || { echo "  record-manager died or REST stopped while the disk was full"; return 1; }
+  [[ "$(pid_of record-manager)" == "$p" ]] || { echo "  record-manager restarted"; return 1; }
+  until_ok "$1" grows "$(rec_lines)"
+}
+fault_F11() {
+  local p n slow=0 t
+  p="$(pid_of record-manager)"; kill -STOP "$p"
+  for _ in 1 2 3 4 5; do
+    t="$(curl -sk -m 5 -o /dev/null -w '%{time_total}' -H "Authorization: Bearer $token" "$API/api/board/workers")"
+    awk -v t="$t" 'BEGIN { exit !(t < 2.0) }' || slow=1; sleep 1
+  done
+  kill -CONT "$p" 2>/dev/null
+  (( slow == 0 )) || { echo "  REST slower than 2 s while record-manager was stopped"; return 1; }
+  n="$(rec_lines)"; until_ok "$1" grows "$n"
+}
+fault_F12() {
+  local starts; starts="$(cat /opt/e2e/data/records/*.jsonl 2>/dev/null | grep -c '"event":"start"')"
+  systemctl stop e2e.service; systemctl start e2e.service
+  until_ok "$1" health_ok && until_ok "$1" api_ok && until_ok "$1" replay_running &&
+    until_ok "$1" bash -c "(( \$(cat /opt/e2e/data/records/*.jsonl 2>/dev/null | grep -c '\"event\":\"start\"') > $starts ))"
+}
+
+mapfile -t rows < <(grep -E '^\| F[0-9]+ \|' "$ROOT/docs/fault-matrix.md" | awk -F'|' '{gsub(/ /,"",$2); gsub(/ /,"",$6); print $2" "$6}')
+(( ${#rows[@]} > 0 )) || fail "fault matrix: no rows in docs/fault-matrix.md"
+for f in $(declare -F | awk '{print $3}' | grep '^fault_F'); do
+  printf '%s\n' "${rows[@]}" | grep -q "^${f#fault_} " || fail "fault matrix: $f has no row in docs/fault-matrix.md"
+done
+: > "$W/fault-results.tsv"; bad=0
+for r in "${rows[@]}"; do
+  id="${r%% *}"; lim="${r##* }"
+  declare -F "fault_$id" >/dev/null || fail "fault matrix: row $id has no test (fault_$id)"
+  until_ok 60 health_ok || fail "fault matrix: not healthy before $id"
+  t0="$SECONDS"
+  if "fault_$id" "$lim"; then res=PASS; else res=FAIL; bad=1; fi
+  printf '%s\t%s\t%ss\n' "$id" "$res" "$(( SECONDS - t0 ))" | tee -a "$W/fault-results.tsv"
+done
+(( bad == 0 )) || { cat "$W/fault-results.tsv"; fail "fault matrix: see $W/fault-results.tsv"; }
+echo "e2e: fault matrix ${#rows[@]} rows PASS (docs/fault-matrix.md)"
+
 # 6) 고장 난 갱신(게이트웨이가 바로 끝남)은 install.sh 가 건강 확인에서 잡아 바로 전 판으로 되돌린다(O4)
 printf '#!/bin/sh\nexit 1\n' > "$ROOT/gateway/bin/gateway"
 git -C "$ROOT" add -A >/dev/null 2>&1

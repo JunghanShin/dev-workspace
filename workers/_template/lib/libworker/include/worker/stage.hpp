@@ -64,7 +64,7 @@ public:
     // 1초 지표 "k=v ..."(밀림 최대값은 읽으면 0으로)
     virtual std::string metrics() = 0;
     virtual Json status() const = 0;
-    bool failed(std::string* why) const {
+    virtual bool failed(std::string* why) const {  // 분할·병합은 처리 단위 여럿을 본다
         if (thread_ && thread_->failed()) {
             *why = name_ + ": " + thread_->error();
             return true;

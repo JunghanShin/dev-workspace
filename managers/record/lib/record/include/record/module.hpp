@@ -10,7 +10,7 @@
 //   exclude         남기지 않을 "<보낸 곳>.<주제>" 글롭 목록
 //
 // 스레드(design.md 1장): record.pm(process-manager 구독, libworker ManagerSubscription) → 큐 → 코어(호스트 루프) → 쓰기 큐 → record.write(파일)
-//                        명령 find → 찾기 큐 → record.find → 결과 큐 → 코어가 답함
+//                        명령 find → 분할·병합 record.find(libworker host.split, 처리 단위 record.find0..) → 결과 큐 → 코어가 답함
 //                        워커·매니저마다 rs.<id>(스트림 구독, libworker Subscriber) → 큐 → 코어(주제·이벤트, 3단계)
 // 구독할 곳: 입력 파일(WORKSPACE_INPUTS_FILE)의 "many".streams(process-manager가 씀, docs/managers.md 5장).
 //            1 s마다 파일이 바뀌었나 보고 구독을 더하고 뺀다(다시 시작하지 않음)
@@ -67,10 +67,6 @@ public:
     const Settings& settings() const { return s_; }
 
 private:
-    struct FindReq {
-        uint64_t id;
-        Json args;
-    };
     struct FindResult {
         uint64_t id;
         Json result;
@@ -81,7 +77,6 @@ private:
     void sync_subs();           // 입력 파일의 many.streams와 구독을 맞춤
     void drain();
     void run_write(worker::WorkerThread& t);
-    void run_find(worker::WorkerThread& t);
 
     Settings s_;
     std::unique_ptr<PlatformRecorder> platform_;
@@ -89,11 +84,11 @@ private:
     std::string boot_;
 
     worker::BoundedQueue<std::string> write_q_{4096, worker::Overflow::Reject};
-    worker::BoundedQueue<FindReq> find_q_{4, worker::Overflow::Reject};
     worker::BoundedQueue<FindResult> found_q_{8, worker::Overflow::DropOldest};
     std::unique_ptr<worker::ManagerSubscription> pm_;  // process-manager 구독(libworker, 스레드 record.pm)
     std::unique_ptr<worker::ManyInputs> many_;          // 여러 워커 입력 목록(libworker)
-    std::unique_ptr<worker::WorkerThread> write_thread_, find_thread_;
+    std::unique_ptr<worker::WorkerThread> write_thread_;
+    worker::SplitMerge* finder_ = nullptr;  // 호스트가 가짐(모듈 stop 전에 호스트가 멈춤)
 
     std::map<uint64_t, worker::Reply> pending_;  // 코어만
     worker::Host* host_ = nullptr;

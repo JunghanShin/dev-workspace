@@ -14,6 +14,9 @@
 #include <new>
 
 #include <atomic>
+#include <condition_variable>
+#include <csignal>
+#include <mutex>
 #include <chrono>
 #include <cstdio>
 #include <functional>
@@ -34,6 +37,7 @@
 #include "worker/guard.hpp"
 #include "worker/inputs.hpp"
 #include "worker/manager_link.hpp"
+#include "worker/split_merge.hpp"
 #include "worker/workspace.hpp"
 #include "worker/host.hpp"
 #include "worker/mutex.hpp"
@@ -1563,6 +1567,332 @@ static void realtime_path_allocates_nothing() {
     h.stop();
 }
 
+// ---- 분할·병합(split_merge.hpp, 아키텍처 기준 B18) ------------------------------------------------
+
+#if defined(__SANITIZE_THREAD__)
+#define SM_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define SM_TSAN 1
+#endif
+#endif
+
+static std::string sm_tmpdir() {
+    char tmpl[] = "/tmp/lw_split_XXXXXX";
+    return mkdtemp(tmpl);
+}
+static std::string sm_numbers(const std::string& path, int n) {
+    std::string all;
+    for (int i = 0; i < n; ++i) all += "line " + std::to_string(i) + " " + std::string(static_cast<size_t>(i % 37), 'x') + "\n";
+    worker::write_file_atomic(path, all, 0600);
+    return all;
+}
+// 끝날 때까지 기다리는 합치기(처리 단위 스레드에서 불림)
+struct SmWait {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool got = false;
+    worker::SplitResult res;
+    std::function<void(worker::SplitResult&&)> fn() {
+        return [this](worker::SplitResult&& r) {
+            std::lock_guard<std::mutex> l(mu);
+            res = std::move(r);
+            got = true;
+            cv.notify_all();
+        };
+    }
+    bool wait(int ms = 20000) {
+        std::unique_lock<std::mutex> l(mu);
+        return cv.wait_for(l, std::chrono::milliseconds(ms), [&] { return got; });
+    }
+};
+static std::string sm_join(const std::vector<std::string>& parts) {
+    std::string s;
+    for (const auto& p : parts) s += p;
+    return s;
+}
+
+static void split_sha256_and_plan() {
+    CHECK(worker::sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    CHECK(worker::sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(worker::sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+          "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    const std::string dir = sm_tmpdir();
+    const std::string all = sm_numbers(dir + "/a.txt", 500);
+    worker::write_file_atomic(dir + "/b.txt", "no newline at end", 0600);
+    worker::write_file_atomic(dir + "/empty.txt", "", 0600);
+    auto chunks = worker::plan_chunks("j", {dir + "/a.txt", dir + "/missing", dir + "/empty.txt", dir + "/b.txt"}, 100);
+    CHECK(chunks.size() > 10);
+    uint64_t off = 0;
+    std::string again;
+    bool lines_whole = true;
+    for (size_t i = 0; i < chunks.size(); ++i) {
+        CHECK(chunks[i].index == i && chunks[i].job == "j");
+        if (chunks[i].file != dir + "/a.txt") continue;
+        CHECK(chunks[i].offset == off);
+        off += chunks[i].length;
+        const std::string part = all.substr(chunks[i].offset, chunks[i].length);
+        if (part.empty() || part.back() != '\n') lines_whole = false;
+        again += part;
+    }
+    CHECK(again == all && lines_whole);  // 조각을 이으면 원래 그대로, 줄 중간에서 안 끊음
+    CHECK(chunks.back().file == dir + "/b.txt" && chunks.back().length == 17);
+
+    worker::SplitOptions base;
+    CHECK(base.thread.nice == 10);  // 기본: 실시간을 밀지 않게
+    auto o = worker::parse_split_options(worker::Json::parse(R"({"units":3,"chunk_kb":64,"queue":2,"retries":1,"cpu":[0]})"), "m.x", base);
+    CHECK(o.units == 3 && o.chunk_kb == 64 && o.queue == 2 && o.retries == 1 && o.thread.cpus.size() == 1 && o.thread.nice == 10);
+    for (const char* bad : {R"({"units":0})", R"({"chunk_kb":0})", R"({"what":1})", R"({"queue":0})"}) {
+        bool threw = false;
+        try {
+            worker::parse_split_options(worker::Json::parse(bad), "m.x", base);
+        } catch (const worker::ConfigError&) {
+            threw = true;
+        }
+        CHECK(threw);
+    }
+}
+
+// 처리 단위 여럿 + 조각 실패(처리 단위가 조각 중간에 죽은 것과 같음) → 다시 해서 결과 조각 중복·누락 0
+static void split_parallel_retry_exact() {
+    const std::string dir = sm_tmpdir();
+    const std::string a = sm_numbers(dir + "/a.txt", 20000), b = sm_numbers(dir + "/b.txt", 7000);
+    ThreadWatch watch(std::chrono::milliseconds(10000));
+    worker::SplitOptions o;
+    o.units = 4;
+    o.chunk_kb = 4;
+    worker::SplitMerge sm("t.split", o, watch);
+    std::vector<std::atomic<int>> seen(4096);
+    SmWait w;
+    worker::SplitJob job;
+    job.id = "exact";
+    job.files = {dir + "/a.txt", dir + "/b.txt"};
+    job.work = [&](const worker::Chunk& c, std::string_view data) {
+        if (c.index % 3 == 0 && seen[c.index].fetch_add(1) == 0) throw std::runtime_error("unit died mid-chunk");
+        return std::string(data);
+    };
+    job.merge = w.fn();
+    CHECK(sm.submit(std::move(job)));
+    CHECK(w.wait());
+    CHECK(w.res.ok && !w.res.cut && w.res.files == 2);
+    CHECK(w.res.chunks > 20 && w.res.retries == (w.res.chunks + 2) / 3 && w.res.done == w.res.chunks);
+    CHECK(sm_join(w.res.parts) == a + b);  // 번호 순서로 한 번 합침
+    const std::string m = sm.metrics();
+    CHECK(m.find("t_split_retries=") != std::string::npos && m.find("t_split_rejects=0") != std::string::npos);
+    CHECK(sm.status()["threads"].size() == 4);
+}
+
+static void split_fail_cut_reject() {
+    const std::string dir = sm_tmpdir();
+    sm_numbers(dir + "/a.txt", 5000);
+    ThreadWatch watch(std::chrono::milliseconds(10000));
+    worker::SplitOptions o;
+    o.units = 1;  // 순서대로 → 취소 수가 정해짐
+    o.chunk_kb = 2;
+    o.retries = 1;
+    o.queue = 1;
+    worker::SplitMerge sm("t.cut", o, watch);
+    {  // 재시도를 넘으면 일 실패
+        SmWait w;
+        worker::SplitJob job;
+        job.id = "fail";
+        job.files = {dir + "/a.txt"};
+        job.work = [](const worker::Chunk& c, std::string_view d) -> std::string {
+            if (c.index == 2) throw std::runtime_error("always");
+            return std::string(d);
+        };
+        job.merge = w.fn();
+        CHECK(sm.submit(std::move(job)));
+        CHECK(w.wait() && !w.res.ok && w.res.error.find("chunk 2") != std::string::npos && w.res.parts.empty());
+    }
+    {  // 충분하면 뒤 조각 취소
+        SmWait w;
+        std::atomic<int> calls{0};
+        worker::SplitJob job;
+        job.id = "cut";
+        job.files = {dir + "/a.txt"};
+        job.work = [&](const worker::Chunk&, std::string_view d) { ++calls; return std::string(d); };
+        job.enough = [](size_t idx, const std::string&) { return idx == 2; };
+        job.merge = w.fn();
+        CHECK(sm.submit(std::move(job)));
+        CHECK(w.wait() && w.res.ok && w.res.cut && w.res.parts.size() == 3);
+        CHECK(w.res.cancelled == w.res.chunks - 3 && calls.load() == 3);
+    }
+    {  // 큐가 차면 거절(버리지 않음)
+        std::atomic<bool> go{false}, in{false};
+        SmWait w1, w2;
+        worker::SplitJob slow;
+        slow.id = "slow";
+        slow.files = {dir + "/a.txt"};
+        slow.work = [&](const worker::Chunk&, std::string_view) {
+            in = true;
+            while (!go) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            return std::string();
+        };
+        slow.merge = w1.fn();
+        CHECK(sm.submit(std::move(slow)));
+        for (int i = 0; i < 500 && !in; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        worker::SplitJob next;
+        next.id = "next";
+        next.files = {dir + "/a.txt"};
+        next.work = [](const worker::Chunk&, std::string_view) { return std::string(); };
+        next.merge = w2.fn();
+        worker::SplitJob third = next;
+        CHECK(sm.submit(std::move(next)));    // 기다리는 칸 1
+        CHECK(!sm.submit(std::move(third)));  // 넘침 → 거절
+        CHECK(sm.metrics().find("t_cut_rejects=1") != std::string::npos);
+        go = true;
+        CHECK(w1.wait() && w2.wait() && w1.res.ok && w2.res.ok);
+    }
+}
+
+// 장부: 도중에 멈추고(워커가 죽은 것) 다시 돌리면 끝난 조각은 건너뛰고 결과는 그대로
+static void split_ledger_resume() {
+    const std::string dir = sm_tmpdir();
+    const std::string a = sm_numbers(dir + "/a.txt", 20000);
+    ThreadWatch watch(std::chrono::milliseconds(10000));
+    worker::SplitOptions o;
+    o.units = 2;
+    o.chunk_kb = 4;
+    o.ledger_dir = dir + "/ledger";
+    auto make = [&](std::atomic<int>& calls, std::atomic<bool>* hold, SmWait& w) {
+        worker::SplitJob job;
+        job.id = "resume";
+        job.files = {dir + "/a.txt"};
+        job.ledger = true;
+        job.work = [&calls, hold](const worker::Chunk& c, std::string_view d) {
+            if (hold && c.index >= 6)
+                while (hold->load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            ++calls;
+            return std::string(d);
+        };
+        job.merge = w.fn();
+        return job;
+    };
+    size_t done_first = 0;
+    {
+        std::atomic<int> calls{0};
+        std::atomic<bool> hold{true};
+        SmWait w;
+        worker::SplitMerge sm("t.led", o, watch);
+        CHECK(sm.submit(make(calls, &hold, w)));
+        for (int i = 0; i < 1000 && calls.load() < 6; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        hold = false;  // 붙잡힌 단위를 풀고 바로 멈춤(남은 조각은 안 함)
+        sm.stop();
+        CHECK(w.wait() && !w.res.ok && w.res.error == "stopped");
+        DIR* d = opendir((dir + "/ledger/resume").c_str());
+        CHECK(d != nullptr);
+        while (d)
+            if (dirent* e = readdir(d)) {
+                if (std::string(e->d_name).find(".done") != std::string::npos) ++done_first;
+            } else {
+                closedir(d);
+                break;
+            }
+    }
+    CHECK(done_first >= 6);
+    std::atomic<int> calls{0};
+    SmWait w;
+    worker::SplitMerge sm2("t.led", o, watch);
+    CHECK(sm2.submit(make(calls, nullptr, w)));
+    CHECK(w.wait() && w.res.ok);
+    CHECK(w.res.skipped == done_first && static_cast<size_t>(calls.load()) == w.res.chunks - done_first);
+    CHECK(sm_join(w.res.parts) == a);
+
+    // 입력이 바뀐 조각(해시가 다름)은 다시 처리
+    sm_numbers(dir + "/a.txt", 20000);
+    {
+        std::string changed = a;
+        changed[10] = 'Z';
+        worker::write_file_atomic(dir + "/a.txt", changed, 0600);
+        std::atomic<int> c2{0};
+        SmWait w2;
+        CHECK(sm2.submit(make(c2, nullptr, w2)));
+        CHECK(w2.wait() && w2.res.ok && c2.load() == 1 && sm_join(w2.res.parts) == changed);
+    }
+}
+
+#ifndef SM_TSAN
+// 진짜로 죽임: 자식 프로세스가 일을 돌리다 SIGKILL → 다시 돌리면 끝난 조각 건너뜀, 중복·누락 0
+static void split_ledger_after_sigkill() {
+    const std::string dir = sm_tmpdir();
+    const std::string a = sm_numbers(dir + "/a.txt", 30000);
+    worker::SplitOptions o;
+    o.units = 3;
+    o.chunk_kb = 4;
+    o.ledger_dir = dir + "/ledger";
+    auto job_for = [&](std::atomic<int>& calls, bool die, SmWait& w) {
+        worker::SplitJob job;
+        job.id = "kill";
+        job.files = {dir + "/a.txt"};
+        job.ledger = true;
+        job.work = [&calls, die](const worker::Chunk& c, std::string_view d) {
+            if (die && c.index == 20) ::kill(::getpid(), SIGKILL);
+            ++calls;
+            return std::string(d);
+        };
+        job.merge = w.fn();
+        return job;
+    };
+    const pid_t pid = fork();
+    if (pid == 0) {
+        ThreadWatch watch(std::chrono::milliseconds(10000));
+        std::atomic<int> calls{0};
+        SmWait w;
+        worker::SplitMerge sm("t.kill", o, watch);
+        sm.submit(job_for(calls, true, w));
+        w.wait(10000);
+        _exit(0);
+    }
+    int st = 0;
+    waitpid(pid, &st, 0);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGKILL);
+    ThreadWatch watch(std::chrono::milliseconds(10000));
+    std::atomic<int> calls{0};
+    SmWait w;
+    worker::SplitMerge sm("t.kill", o, watch);
+    CHECK(sm.submit(job_for(calls, false, w)));
+    CHECK(w.wait() && w.res.ok && w.res.skipped >= 1);
+    CHECK(static_cast<size_t>(calls.load()) + w.res.skipped == w.res.chunks);
+    CHECK(sm_join(w.res.parts) == a);
+}
+
+// 처리 단위 1 → 4: 처리량이 는다(CPU를 쓰는 조각 일)
+static void split_throughput_scales() {
+    if (std::thread::hardware_concurrency() < 4) {
+        std::printf("skip split_throughput_scales: fewer than 4 CPUs\n");
+        return;
+    }
+    const std::string dir = sm_tmpdir();
+    sm_numbers(dir + "/a.txt", 60000);
+    auto run = [&](int units) {
+        ThreadWatch watch(std::chrono::milliseconds(10000));
+        worker::SplitOptions o;
+        o.units = units;
+        o.chunk_kb = 32;
+        o.thread.nice = 0;
+        worker::SplitMerge sm("t.speed", o, watch);
+        SmWait w;
+        worker::SplitJob job;
+        job.id = "speed";
+        job.files = {dir + "/a.txt"};
+        job.work = [](const worker::Chunk&, std::string_view d) {
+            std::string h(d);
+            for (int i = 0; i < 60; ++i) h = worker::sha256_hex(h + std::string(d));
+            return h;
+        };
+        job.merge = w.fn();
+        const auto t0 = std::chrono::steady_clock::now();
+        sm.submit(std::move(job));
+        w.wait(60000);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+    const double t1 = run(1), t4 = run(4);
+    std::printf("split throughput: 1 unit %.3f s, 4 units %.3f s\n", t1, t4);
+    CHECK(t4 < t1 * 0.75);
+}
+#endif
+
 int main() {
     stream_line_events();
     input_check_runtime();
@@ -1605,6 +1935,14 @@ int main() {
     host_stage_config_and_runtime();
     host_handle_exception();
     command_server_timeouts();
+    split_sha256_and_plan();
+    split_parallel_retry_exact();
+    split_fail_cut_reject();
+    split_ledger_resume();
+#ifndef SM_TSAN
+    split_ledger_after_sigkill();
+    split_throughput_scales();
+#endif
     if (failures) {
         std::printf("%d check(s) failed\n", failures);
         return 1;
