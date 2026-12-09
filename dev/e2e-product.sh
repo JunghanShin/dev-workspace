@@ -18,6 +18,11 @@ build() {  # build <폴더> <실행 파일>
 }
 build gateway gateway; build manager process-manager; build monitor sysmon
 for m in "$ROOT"/managers/*/CMakeLists.txt; do d="$(basename "$(dirname "$m")")"; build "managers/$d" "$d-manager"; done
+# 시험 워커(replay): 묶음의 확정본(workspace/bin)은 Jetson(aarch64)용이라 이 PC 에서는 안 뜬다 → PC 용을 빌드해 두고
+# 설치 뒤 개발 빌드 자리(build/native/install/bin, prepare.sh 의 x86_64 후보)에 넣는다(4단계)
+cmake -S "$ROOT/workers/replay" -B "$W/b/replay" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF >"$W/build.log" 2>&1 \
+  && cmake --build "$W/b/replay" -j"$(nproc)" >>"$W/build.log" 2>&1 \
+  && cmake --install "$W/b/replay" --prefix "$W/replay" >>"$W/build.log" 2>&1 || fail "build replay ($W/build.log)"
 echo "e2e: platform built"
 
 # 2) 묶음: 시험용 프로필(replay 워커 하나, 화면·로그인 넣음)
@@ -78,6 +83,9 @@ grep -q "^Delegate=yes" /etc/systemd/system/e2e.service || fail "unit has no Del
 [[ -f /opt/e2e/first-account.txt && "$(stat -c %a /opt/e2e/first-account.txt)" == 600 ]] || fail "first account file missing or not 0600"
 grep -E "password: [0-9a-f]{8}" "$W/install.log" && fail "install output shows the password"
 v1="$(basename "$(readlink /opt/e2e/current)")"
+install -D -o ws -g ws -m 755 "$W/replay/bin/replay-worker" "/opt/e2e/current/workers/replay/build/native/install/bin/replay-worker"
+systemctl restart e2e.service  # prepare.sh 가 시작할 때 실행 파일을 고른다
+for _ in $(seq 1 60); do [[ "$(curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:8443/health)" == 200 ]] && break; sleep 1; done
 echo "e2e: installed $v1"
 
 # 5) 바깥에서
@@ -187,8 +195,12 @@ echo "e2e: restore drill ${rto}s (RTO 120 s); foreign archive refused"
 #     (감사 기록 gw.log·저널은 남긴다 — docs/data-map.md 의 보관 기간까지)
 gw_as_ws() { setpriv --reuid="$(id -u ws)" --regid="$(id -g ws)" --init-groups env WORKSPACE_DATA=/opt/e2e/data HOME=/home/ws /opt/e2e/current/gateway/bin/gateway "$@"; }
 printf 'e2e-pass-1234\ne2e-pass-1234\n' | gw_as_ws user add e2edel viewer >/dev/null || fail "user add"
-cookie="$(curl -sk -D - -o /dev/null -H 'Content-Type: application/json' -d '{"name": "e2edel", "password": "e2e-pass-1234"}' \
-  https://127.0.0.1:8443/api/board/api/auth/login | sed -n 's/^[Ss]et-[Cc]ookie: \(workspace_session=[^;]*\).*/\1/p')"
+cookie=""
+for _ in $(seq 1 10); do  # 게이트웨이가 사용자 파일을 바뀐 시각으로 다시 읽을 때까지
+  cookie="$(curl -sk -D - -o /dev/null -H 'Content-Type: application/json' -d '{"name": "e2edel", "password": "e2e-pass-1234"}' \
+    https://127.0.0.1:8443/api/board/api/auth/login | sed -n 's/^[Ss]et-[Cc]ookie: \(workspace_session=[^;]*\).*/\1/p')"
+  [[ -n "$cookie" ]] && break; sleep 0.5
+done
 [[ -n "$cookie" ]] || fail "login as the new user"
 sleep 1.2  # 사용자 파일 다시 읽기(바뀐 시각)
 [[ "$(curl -sk -o /dev/null -w '%{http_code}' -b "$cookie" https://127.0.0.1:8443/api/board/workers)" == 200 ]] || fail "new user session"
@@ -200,6 +212,7 @@ echo "e2e: deleted account gone from config and state, its session refused"
 
 # 5f) 장애 행렬(Q3, docs/fault-matrix.md 가 장부): 표의 번호·상한을 읽어 행마다 fault_<번호> 를 돌린다.
 #     표에 있는데 시험이 없거나, 시험이 있는데 표에 없으면 실패. 결과는 $W/fault-results.tsv
+#     E2E_FAULT_SKIP="F10 ..." 은 그 행을 SKIP 으로(예: WSL — 가상 디스크라 F10 이 호스트 드라이브를 채움)
 API="https://127.0.0.1:8443"
 pid_of() { pgrep -u ws -x "$1" | head -1; }
 rec_lines() { cat /opt/e2e/data/records/*.jsonl 2>/dev/null | wc -l; }
@@ -280,13 +293,14 @@ done
 for r in "${rows[@]}"; do
   id="${r%% *}"; lim="${r##* }"
   declare -F "fault_$id" >/dev/null || fail "fault matrix: row $id has no test (fault_$id)"
+  if [[ " ${E2E_FAULT_SKIP:-} " == *" $id "* ]]; then printf '%s\tSKIP\t0s\n' "$id" | tee -a "$W/fault-results.tsv"; continue; fi
   until_ok 60 health_ok || fail "fault matrix: not healthy before $id"
   t0="$SECONDS"
   if "fault_$id" "$lim"; then res=PASS; else res=FAIL; bad=1; fi
   printf '%s\t%s\t%ss\n' "$id" "$res" "$(( SECONDS - t0 ))" | tee -a "$W/fault-results.tsv"
 done
 (( bad == 0 )) || { cat "$W/fault-results.tsv"; fail "fault matrix: see $W/fault-results.tsv"; }
-echo "e2e: fault matrix ${#rows[@]} rows PASS (docs/fault-matrix.md)"
+echo "e2e: fault matrix $(grep -c $'\tPASS\t' "$W/fault-results.tsv") PASS, $(grep -c $'\tSKIP\t' "$W/fault-results.tsv") skipped of ${#rows[@]} (docs/fault-matrix.md)"
 
 # 6) 고장 난 갱신(게이트웨이가 바로 끝남)은 install.sh 가 건강 확인에서 잡아 바로 전 판으로 되돌린다(O4)
 printf '#!/bin/sh\nexit 1\n' > "$ROOT/gateway/bin/gateway"
