@@ -1,6 +1,6 @@
 {
   "name": "self",
-  "version": "1.0",
+  "version": "1.1",
   "description": "매니저 정의: record-manager 의 상태(get_status record 칸)·지표(워크스페이스 design.md 6.6.7.1, 아키텍처 기준 I1). 출력 대조(dev/test_io_output.py)가 혼자 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
   "include": [],
   "status": {
@@ -74,6 +74,46 @@
     },
     "record_finds": {
       "type": "integer"
+    },
+    "record_find_q": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_jobs": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_chunks": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_done": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_skipped": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_cancelled": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_retries": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_failed": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_rejects": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
+    },
+    "record_find_errors": {
+      "type": "integer",
+      "description": "record.find split/merge (libworker split_merge)"
     },
     "record_subs": {
       "type": "integer"
