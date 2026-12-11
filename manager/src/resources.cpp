@@ -186,9 +186,18 @@ bool Resources::take(std::map<int, Json>& out) {
 void Resources::run(worker::WorkerThread& t) {
     ResourceSampler sampler;
     double next = mono_now();
+    // 이 루프는 0.1 s마다 돈다. 한 바퀴 사이가 멈춤 상한을 넘었으면 프로세스 전체가 멈췄던 것(SIGSTOP·스케줄 굶김)이다.
+    // 다른 스레드 beat만 보면, 풀리는 순간 그쪽이 먼저 beat해 놓칠 수 있다(경쟁). 시계는 CLOCK_MONOTONIC(절전 시간은 안 셈)
+    const double stall_s = std::chrono::duration<double>(watch_.stall_after()).count();
+    double prev = next;
     while (!t.stopping()) {
-        t.beat();
         const double now = mono_now();
+        if (now - prev > stall_s) {
+            PM_ERROR("process stalled for %.1fs; exiting", now - prev);
+            ::_exit(4);
+        }
+        prev = now;
+        t.beat();
         if (now < next) {
             // 짧게 나눠 자며 beat(멈춤 감지 3 s보다 훨씬 짧게)
             std::this_thread::sleep_for(std::chrono::milliseconds(std::min(100, static_cast<int>((next - now) * 1000) + 1)));
