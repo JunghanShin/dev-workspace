@@ -1,6 +1,6 @@
 # record 워커 실행 파일(Jetson aarch64). dev/release-worker.sh가 만든다. 손으로 고치지 않는다
-source_commit: 1fb3a18
+source_commit: a244261
 build_env: jetson-dev 2.1
-built: 2026-12-02 10:10
+built: 2026-12-11 14:12
 sha256:
-  97d1a3b15338640ffd9378ab61274b25b2848ef3af2256d4a8bb09bebc6aa84a  record-manager
+  77e666c3f1ce6b9612a21819cc9adc9c0f5b72b9a70a25c7777cf6599ac83669  record-manager
