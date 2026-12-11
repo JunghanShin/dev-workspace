@@ -25,7 +25,33 @@ static std::vector<TopicRules::Rule> default_rules() {
     return {{"status-manager.*", 5000LL * 1000000}, {"payload-manager.*", 5000LL * 1000000}, {"*", 1000LL * 1000000}};
 }
 
-TopicRules::TopicRules() { rules_ = default_rules(); }
+TopicRules::TopicRules() { rebuild(); }
+
+void TopicRules::rebuild() {
+    rules_ = profile_;
+    rules_.insert(rules_.end(), declared_.begin(), declared_.end());
+    if (defaults_) {
+        const auto d = default_rules();
+        rules_.insert(rules_.end(), d.begin(), d.end());
+    }
+}
+
+void TopicRules::set_declared(const std::map<std::string, Json>& declared) {
+    std::vector<Rule> out;
+    for (const auto& [id, list] : declared) {
+        if (!list.is_array()) continue;
+        for (const auto& t : list) {
+            if (!t.is_object() || !t.contains("match") || !t["match"].is_string()) continue;
+            const std::string m = t["match"].get<std::string>();
+            if (m.rfind(id + ".", 0) != 0) continue;  // 자기 주제만(Manager가 채운 모양)
+            double ms = 1000;
+            if (t.contains("interval_ms") && t["interval_ms"].is_number() && t["interval_ms"].get<double>() >= 0) ms = t["interval_ms"].get<double>();
+            out.push_back({m, static_cast<int64_t>(ms * 1e6)});
+        }
+    }
+    declared_ = std::move(out);
+    rebuild();
+}
 
 void TopicRules::configure(const Json& topics, const Json& exclude) {
     std::vector<Rule> rules;
@@ -45,9 +71,8 @@ void TopicRules::configure(const Json& topics, const Json& exclude) {
             }
             rules.push_back({t["match"].get<std::string>(), static_cast<int64_t>(ms * 1e6)});
         }
-    } else {
-        rules = default_rules();
     }
+    defaults_ = topics.is_null();
     std::vector<std::string> ex;
     if (!exclude.is_null()) {
         if (!exclude.is_array()) throw std::invalid_argument("record.exclude must be a list of globs");
@@ -56,8 +81,9 @@ void TopicRules::configure(const Json& topics, const Json& exclude) {
             ex.push_back(e.get<std::string>());
         }
     }
-    rules_ = std::move(rules);
+    profile_ = std::move(rules);
     exclude_ = std::move(ex);
+    rebuild();
     last_.clear();
 }
 

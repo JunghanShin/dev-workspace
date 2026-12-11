@@ -9,6 +9,8 @@
 //   stages [{after_s, severity, text?, do?}]: 올라간 뒤 after_s가 지나면 심각도를 올리고 그 단계 대응을 한 번
 //   오르내림 상한(아키텍처 기준 C12): 같은 이상이 window_s 안에 max_actions 번 대응을 보냈으면 그다음 올림부터 대응을 멈춘다
 //   (fault_action_suppressed 경고, 대응 칸 "suppressed"). 사람이 ack 해야 다시 보낸다. max_actions 0 = 상한 없음
+//   운용 대응 표(policy, design.md 4.2): 올라가거나 단계가 오를 때 그 심각도·워커 묶음·규칙에 맞는 항목의 대응을 더한다
+//   (같은 대응은 한 번). 무엇을 할지는 운용 쪽이 정하고 플랫폼 기본값은 비어 있음(알림만)
 #pragma once
 
 #include <cstdint>
@@ -55,15 +57,30 @@ struct Rule {
     std::vector<Action> actions;
     std::vector<Stage> stages;  // after_s 오름차순, 심각도는 내려가지 않음
     bool combined() const { return when.kind == Condition::All || when.kind == Condition::Any; }
+    std::string owner;  // 워커 선언 규칙이면 그 워커 id(조합 규칙도 운용 대응 표의 묶음을 찾게)
+};
+
+// 운용 대응 표 항목: 적은 거르개만 따짐(group·rule 글롭, severity 같음) → do
+struct Policy {
+    std::string group, severity, rule;
+    std::vector<Action> actions;
 };
 
 // 설정 config["rules"] → 규칙(틀리면 std::invalid_argument)
 std::vector<Rule> parse_rules(const Json& rules);
 int severity_rank(const std::string& s);  // none 0, warning 1, error 2, critical 3
+// 설정 config["policy"] → 운용 대응 표(틀리면 std::invalid_argument)
+std::vector<Policy> parse_policy(const Json& policy);
 
 class Engine {
 public:
     explicit Engine(std::vector<Rule> rules = {}) : rules_(std::move(rules)) {}
+
+    // 규칙 바꾸기(워커 등록부가 바뀜). 빠진 규칙의 이상은 다음 tick 에 내려감
+    void set_rules(std::vector<Rule> rules) { rules_ = std::move(rules); }
+    void set_policy(std::vector<Policy> policy) { policy_ = std::move(policy); }
+    void set_groups(std::map<std::string, std::string> groups) { groups_ = std::move(groups); }  // 워커 id → 묶음
+    size_t rules() const { return rules_.size(); }
 
     // status 주제 system(null이면 끊김)
     void set_system(const Json& system, int64_t now_ns);
@@ -114,10 +131,15 @@ private:
     void add_actions(Active& a, const std::string& key, const std::vector<Action>& acts, size_t stage, bool operation, int64_t now,
                      Out& out);
     void escalate(int64_t now, bool operation, Out& out);
+    // 운용 대응 표에서 이 올림·단계에 맞는 대응(already 와 같은 것은 뺌)
+    std::vector<Action> policy_actions(const Rule& r, const std::string& worker, const std::string& severity,
+                                       const std::vector<Action>& already) const;
     Tri eval(const Rule& r, const Condition& c, int64_t now) const;
     void note_event(const Rule& r, const Condition& c, const std::string& src, const std::string& code, int64_t now);
 
     std::vector<Rule> rules_;
+    std::vector<Policy> policy_;
+    std::map<std::string, std::string> groups_;
     Json health_ = Json();           // system.workers
     std::string system_health_;
     bool status_link_ = false;

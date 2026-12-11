@@ -20,6 +20,7 @@
 #include "store_contract.hpp"
 #include "port_contracts.hpp"
 #include "connections.hpp"
+#include "integration.hpp"
 #include "peers.hpp"
 #include "posix_fs.hpp"
 #include "schema.hpp"
@@ -967,6 +968,46 @@ TEST(invariant_catches_a_wrong_pid_table) {
     q.sp.next_pid = 1;  // init 의 그룹
     q.start("c");
     CHECK(q.sup->broken_invariant().find("has pid 1") != std::string::npos);
+}
+
+// 매니저 연동(design.md 4.2): 등록 때 읽는 워커 선언 → 매니저가 쓰는 모양. 틀리면 그 워커만 빠짐
+TEST(integration_normalize) {
+    std::string err;
+    CHECK(pm::normalize_integration(Json(), "cam_t", "cam", &err).is_null() && err.empty());  // 선언 없음
+    const Json n = pm::normalize_integration(J(R"({
+        "payload": {"group": "camera"},
+        "faults": [{"id": "link_lost", "when": {"any": [{"metric": {"name": "link", "below": 0.5}}, {"event": {"code": "x_*"}}]},
+                    "for_s": 2, "severity": "critical", "do": [{"target": "self", "cmd": "reconnect"}],
+                    "stages": [{"after_s": 5, "severity": "critical", "do": [{"target": "self", "cmd": "reset"}]}]}],
+        "record": {"topics": [{"topic": "pose", "interval_ms": 100}, {"topic": "*"}]}})"), "cam_t", "cam", &err);
+    CHECK(err.empty());
+    CHECK(n["group"] == "camera");
+    CHECK(n["faults"][0]["id"] == "cam_t.link_lost");
+    CHECK(n["faults"][0]["when"]["any"][0]["metric"]["worker"] == "cam" && n["faults"][0]["when"]["any"][1]["event"]["worker"] == "cam");
+    CHECK(n["faults"][0]["do"][0]["target"] == "cam" && n["faults"][0]["stages"][0]["do"][0]["target"] == "cam");
+    CHECK(n["record"][0] == J(R"({"match": "cam.pose", "interval_ms": 100})") && n["record"][1] == J(R"({"match": "cam.*"})"));
+    // 자기 일만: 다른 곳을 시키는 대응·다른 워커 조건·시스템 조건은 운용 쪽(틀린 선언)
+    auto bad = [&](const char* decl, const char* why) {
+        std::string e;
+        const bool null = pm::normalize_integration(J(decl), "cam_t", "cam", &e).is_null();
+        CHECK(null && e.find(why) != std::string::npos);
+        if (e.find(why) == std::string::npos) std::cerr << "  got: " << e << "\n";
+    };
+    bad(R"({"faults": [{"id": "a", "when": {"metric": {"name": "x"}}, "do": [{"target": "fc", "cmd": "rtl"}]}]})", "must be \"self\"");
+    bad(R"({"faults": [{"id": "a", "when": {"metric": {"name": "x", "worker": "fc"}}}]})", "leave out \"worker\"");
+    bad(R"({"faults": [{"id": "a", "when": {"system": {"is": ["error"]}}}]})", "operation profile");
+    bad(R"({"faults": [{"id": "a", "when": {"metric": {"name": "x"}}}, {"id": "a", "when": {"metric": {"name": "y"}}}]})", "repeats");
+    bad(R"({"payload": {"group": ""}})", "payload.group");
+    bad(R"({"commands": ["arm"]})", "unknown key commands");
+    bad(R"({"record": {"topics": [{"topic": "p", "interval_ms": -1}]}})", "interval_ms");
+    // Supervisor: 워커 상태와 get_integration 에 실림, 틀린 워커는 errors 에
+    Rig r(J(R"({"cam": {"decl": {"integration": {"payload": {"group": "camera"}}}},
+                "bad": {"decl": {"integration": {"faults": "x"}}}, "none": {}})"));
+    const Json gi = r.sup->get_integration();
+    CHECK(gi["workers"]["cam"]["group"] == "camera" && !gi["workers"].contains("none") && !gi["workers"].contains("bad"));
+    CHECK(gi["errors"]["bad"].is_string() && !gi["errors"].contains("cam"));
+    CHECK(r.sup->get(Json("cam"))["integration"]["group"] == "camera" && r.sup->get(Json("none"))["integration"].is_null());
+    CHECK(r.sup->get(Json("bad"))["integration_error"].is_string());
 }
 
 int main() {

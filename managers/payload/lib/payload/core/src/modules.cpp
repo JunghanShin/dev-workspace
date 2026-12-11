@@ -2,6 +2,7 @@
 
 #include <fnmatch.h>
 
+#include <set>
 #include <stdexcept>
 
 namespace payload {
@@ -11,6 +12,11 @@ bool glob(const std::string& p, const std::string& s) { return fnmatch(p.c_str()
 std::string str(const Json& o, const char* k) {
     auto it = o.find(k);
     return it != o.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+// 워커 등록부에서 온 묶음(Manager가 등록 때 읽어 정규화한 integration.group)
+std::string declared_group(const Json& data) {
+    auto it = data.find("integration");
+    return it != data.end() && it->is_object() ? str(*it, "group") : std::string();
 }
 }  // namespace
 
@@ -53,17 +59,35 @@ bool Modules::is_manager(const std::string& id) const {
     return it != workers_.end() && str(it->second.data, "kind") == "manager";
 }
 
+bool Modules::in_group(const std::string& name, const std::string& id, const Entry& e) const {
+    if (declared_group(e.data) == name) return true;
+    auto g = groups_.find(name);
+    if (g == groups_.end()) return false;
+    for (const auto& p : g->second)
+        if (glob(p, id)) return true;
+    return false;
+}
+
+std::vector<std::string> Modules::group_names() const {
+    std::set<std::string> names;
+    for (const auto& [name, globs] : groups_) names.insert(name);
+    for (const auto& [id, e] : workers_)
+        if (str(e.data, "kind") != "manager" && !declared_group(e.data).empty()) names.insert(declared_group(e.data));
+    return {names.begin(), names.end()};
+}
+
+bool Modules::has_group(const std::string& name) const {
+    if (groups_.count(name)) return true;
+    for (const auto& [id, e] : workers_)
+        if (str(e.data, "kind") != "manager" && declared_group(e.data) == name) return true;
+    return false;
+}
+
 std::vector<std::string> Modules::members(const std::string& group) const {
     std::vector<std::string> out;
-    auto g = groups_.find(group);
-    if (g == groups_.end()) return out;
     for (const auto& [id, e] : workers_) {
         if (str(e.data, "kind") == "manager") continue;
-        for (const auto& p : g->second)
-            if (glob(p, id)) {
-                out.push_back(id);
-                break;
-            }
+        if (in_group(group, id, e)) out.push_back(id);
     }
     return out;
 }
@@ -100,17 +124,13 @@ Json Modules::snapshot() const {
         m["health"] = h.is_object() ? h.value("health", Json()) : Json(nullptr);
         m["why"] = h.is_object() ? h.value("why", Json()) : Json(nullptr);
         Json gs = Json::array();
-        for (const auto& [name, globs] : groups_)
-            for (const auto& p : globs)
-                if (glob(p, id)) {
-                    gs.push_back(name);
-                    break;
-                }
+        for (const auto& name : group_names())
+            if (in_group(name, id, e)) gs.push_back(name);
         m["groups"] = gs;
         mods[id] = m;
     }
     Json groups = Json::object();
-    for (const auto& [name, globs] : groups_) groups[name] = members(name);
+    for (const auto& name : group_names()) groups[name] = members(name);
     return {{"modules", mods}, {"groups", groups}};
 }
 

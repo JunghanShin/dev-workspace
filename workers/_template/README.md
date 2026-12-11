@@ -65,7 +65,7 @@ workers/<이름>/
 ├─ tools/                    CLI 도구(있으면)
 ├─ build/                    빌드 결과(git 제외)
 └─ workspace/                워크스페이스 연동 전부. 밖에서 쓰면 폴더째 삭제              ③
-   ├─ worker-types.json      type, 실행 파일 자리(@WORKER_EXEC@), config_schema, live_keys
+   ├─ worker-types.json      type, 실행 파일 자리(@WORKER_EXEC@), config_schema, live_keys, integration(매니저 연동)
    ├─ config.json            사용 중 프리셋, 자동 시작 {"active": "default", "autostart": false}
    ├─ presets/<이름>.json    설정 묶음 {"label": "기본", "config": {...}}. 화면에서 저장, 깃에 올라감
    ├─ prepare.sh             시작할 때마다: 실행 파일을 골라 type 등록
@@ -263,6 +263,16 @@ io/uses/example.json     쓰는 정의(사본). 여기서는 peer가 같은 종�
 2. 모듈에서 `bool reconfigure(const worker::Json& section)`을 구현한다. 반영했으면 `true`, 반영할 수 없는 키가 바뀌었으면 아무것도 바꾸지 말고 `false`(예제 `source`: `size`·데이터 버스·`helper_cmd`가 바뀌면 `false`). 잘못된 값은 `worker::ConfigError`
 
 Manager가 SIGHUP을 보내면 호스트가 설정 파일을 다시 읽어 바뀐 모듈의 `reconfigure`를 부르고, 모두 반영하면 heartbeat `config_version`으로 알린다. 못 하면 Manager가 5초 뒤 재시작한다.
+
+## 매니저 연동 (등록 때, design.md 4.2)
+
+`workspace/worker-types.json`의 `integration`에 이 워커의 **자기 규칙**만 적는다. 워크스페이스가 등록할 때 읽어 매니저(fault·payload·record)에 넘기므로, 워커를 넣어도 매니저 설정은 고치지 않는다.
+
+- `payload.group`: 들어갈 모듈 묶음
+- `faults`: fault 규칙(`fault.rules`와 같은 형식). 조건에 `worker`를 적지 않는다(이 워커로 자동), 지표 이름은 `<모듈>_<키>`. 대응 `do`는 `{"target": "self", ...}`(자기 복구)만
+- `record.topics`: `[{"topic": "<주제>", "interval_ms": n}]` 기록 주기
+
+귀환처럼 다른 워커를 시키는 대응은 적지 않는다 — 운용 쪽(fault-manager 설정 `policy`)이 정한다. 틀린 선언은 이 워커만 연동에서 빠진다(`GET /integration`의 `errors`, 워커 상태 `integration_error`). 본보기는 이 틀의 `worker-types.json`.
 
 ## 텔레메트리 발행 (화면 실시간 값)
 

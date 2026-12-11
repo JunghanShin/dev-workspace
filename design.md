@@ -186,6 +186,72 @@
 
 **매니저 공통 틀(`docs/managers.md`):** 매니저는 워커와 같은 틀(libworker 호스트 + 모듈)로 만들고 공개 저장소에 둔다. process-manager가 기본 탑재로 늘 띄우고 감시한다. 역할 명령은 게이트웨이 → mission-manager → 워커로 가며, mission-manager가 설치되지 않았으면 게이트웨이가 바로 보낸다.
 
+### 4.2 워커 등록 때 매니저 연동
+
+**원칙:** 워커 폴더에는 **처음 등록할 때 읽을 정보**(이상 규칙, 모듈 묶음, 기록 주기)를 적어 둔다. 워크스페이스가 **등록 과정에서 그것을 다 읽어 자기 등록부에 올리고**, 그 뒤 매니저는 **워크스페이스 등록부만** 쓴다. 매니저는 워커 폴더도, 워커 프로세스도 보지 않는다 — 워커가 꺼져 있거나 응답이 없어도 연동 정보는 그대로다(워커에 종속되지 않음). 워커를 넣거나 빼도 매니저 설정은 손대지 않는다(원칙 3 "워커는 애드온"을 매니저까지).
+
+```text
+워커 폴더 workspace/worker-types.json "integration"   ← 원본(등록 때 한 번 읽음)
+  │ 시작할 때 prepare.sh → type 조각 config/worker-types.d/<폴더>.json(지금 길 그대로, 블록이 같이 실림)
+  ▼
+Manager 등록부(core/integration): 검사·정규화 → 워커 상태 "integration"(틀리면 null + "integration_error"), op get_integration
+  │ 주제 workers의 worker_status(매니저가 이미 구독하는 것)
+  ▼
+fault · payload · record 매니저  ← 등록부 연동 + 운용 쪽 설정(rules·policy·groups·topics)
+```
+
+**세 주인:** 규칙은 아는 쪽이 가진다.
+
+| 주인 | 갖는 것 | 예 |
+|---|---|---|
+| **워커** | 자기 장치 규칙: 무엇이 이상인지(탐지 조건), 얼마나 심각한지(심각도), 스스로 복구(`self` 명령), 들어갈 묶음, 기록 주기 | 링크 2 s 끊김 = critical, 다시 연결 |
+| **워크스페이스(플랫폼)** | 정책 없는 도구: 등록, 이상 판정 실행, 알림, 대응을 보내는 통로(mission). **자동 대응 기본값은 없음(알림만)** | 선언을 등록부에 올림, 규칙을 돌림, 대응 명령을 mission으로 |
+| **운용 쪽** | 그래서 무엇을 할지: 임무·기체·운용자에 따라 정하는 대응 | 이 임무는 `flight` 묶음 critical이면 귀환, 저 임무는 알림만 |
+
+귀환할지 말지는 같은 기체라도 임무·운용자마다 다르다 — 워커도 플랫폼도 정할 수 없는 운용 판단이다. 워커는 자기가 어디에 달렸는지 모르고(공용 워커로 다른 시스템에 씀), 플랫폼은 공용이라 정책을 갖지 않는다(시험 도구에 막는 장치를 넣지 않고 보낼지는 사용자가 정한다는 원칙과 같은 결).
+
+**① 워커 선언:** 워커 type 선언 `workspace/worker-types.json`의 type마다 `integration` 블록(없어도 됨). 형식은 매니저 설정 형식을 그대로 쓴다(새 문법을 만들지 않음). 본보기: `workers/_template/workspace/worker-types.json`.
+
+```json
+"integration": {
+  "payload": {"group": "camera"},
+  "faults": [
+    {"id": "link_lost", "when": {"metric": {"name": "camera_link", "below": 0.5}}, "for_s": 2, "severity": "critical",
+     "do": [{"target": "self", "cmd": "reconnect"}]},
+    {"id": "temp_high", "when": {"metric": {"name": "camera_temp_c", "above": 70}}, "for_s": 10, "severity": "warning"}
+  ],
+  "record": {"topics": [{"topic": "pose", "interval_ms": 100}]}
+}
+```
+
+| 칸 | 뜻 | 등록부가 바꾸는 모양(매니저가 쓰는 것) |
+|---|---|---|
+| `payload.group` | 이 워커가 들어갈 모듈 묶음 이름 | `group`. payload `groups`의 글롭과 합쳐짐(설정을 고치지 않아도 묶음에 들어감) |
+| `faults[]` | fault 규칙(`fault.rules` 항목과 같은 형식). 조건(`health`·`metric`·`event`, `all`·`any`로 묶기)에 `worker`는 **적지 않음**, `system` 조건은 못 씀 | 규칙 id `<type>.<id>`, 조건마다 `worker` = 이 워커 id, `do`·`stages[].do`의 `"self"` → 이 워커 id(명령은 지금처럼 mission을 거침) |
+| `record.topics[]` | 이 워커 주제의 기록 주기 `{"topic": "<주제 글롭>", "interval_ms"}`(0 = 오는 대로 모두) | `{"match": "<워커 id>.<주제>", "interval_ms"}` |
+
+- 검사(Manager `core/integration`): 모르는 키, 이름 형식, 같은 id 두 번, `worker`·`system`, `do.target`이 `"self"`가 아님 → **틀린 선언 = 그 워커만 연동에서 빠짐**(워커 상태 `integration_error`, `get_integration`의 `errors`, Manager 로그 경고). 워커 기동은 막지 않는다(6.6.7.4 검사와 같은 태도). 규칙의 나머지 칸은 fault-manager가 검사하고, 틀리면 그 워커의 선언 규칙만 빼고 이벤트 `fault_rules_skipped`·상태 `declared_skipped`
+- 명령 목록은 선언하지 않는다 — 이미 입출력 정의(`io/`, 6.6.7.1)에 있다(중복 원본 금지)
+- 등록 뒤 워커 폴더의 파일을 고치면 다음 등록(워크스페이스 다시 시작) 때 반영된다
+
+**② 운용 쪽 설정(운용 프로필, 6.12):** 자리는 각 매니저 설정이지만 내용은 플랫폼 기본값이 아니라 운용 데이터다. 워커를 추가해도 고치지 않고, 운용 방침이 바뀔 때만 고친다.
+
+```json
+{"fault": {
+  "policy": [{"group": "flight", "severity": "critical", "do": [{"target": "<비행 제어 워커>", "cmd": "<귀환 명령>"}]}],
+  "rules": [{"id": "camera_t.temp_high", "off": true}]
+}}
+```
+
+| 매니저 | 운용 쪽 설정 | 워커 선언과 합치기 |
+|---|---|---|
+| fault-manager | `policy`: `group`(글롭)·`severity`(같음)·`rule`(글롭) 중 적은 것만 따져 `do`. 이상이 올라갈 때와 단계로 심각도가 오를 때 본다. 맞는 항목이 여럿이면 모두, 같은 대응은 한 번. **비면 알림만**(플랫폼 기본값) | — |
+| | `rules`: 여러 워커에 걸친 예외 규칙(지금 형식), `{"id": "<type>.<id>", "off": true}`(선언 규칙 끄기), 같은 id 규칙(선언 덮어쓰기) | 운용 쪽 > 워커 선언. 상태 `declared_rules`·`profile_rules`·`policy`·`rules_off`·`declared_skipped` |
+| payload-manager | `groups`(글롭) | 합집합(선언한 워커는 그 묶음에 들어감) |
+| record-manager | `topics`·`exclude` | 순서: 운용 쪽 `topics` → 워커 선언 → (`topics`를 적지 않았을 때만) 기본값. 처음 맞는 것 하나라 운용 쪽이 이김, `exclude`가 모두를 이김 |
+
+결정: 워커 선언의 `do`는 `self`만 받는다. 다른 곳을 시키는 대응(예: 귀환)은 운용 쪽 `policy`·`rules`에만 둔다.
+
 ## 5. 설계 원칙
 
 1. **핵심은 하나.** 워커 관리는 Manager API에 한 번만 구현한다. REST·Manager API를 쓰는 워커는 그 위의 클라이언트다
@@ -266,6 +332,7 @@
 | `set_access_mode` | `mode`(`operation`\|`development`) | ✓(`manager-rest.sock`만) | 게이트웨이가 시작할 때 알림(원칙 17, `docs/modes.md`). 메모리에만, `system`·구독에 `access_mode`, 재시작하면 `operation`. `peers.json`에 반영(`docs/command-path.md`) |
 | `set_log_level` | `level`(`DEBUG`\|`INFO`\|`WARNING`\|`ERROR`) | ✓(`manager-rest.sock`만) | 게이트웨이 `PUT /workspace/settings`의 `WORKSPACE_LOG_LEVEL` 바로 적용(`docs/live-settings.md`). 메모리에만(다시 시작하면 `workspace.env` 값), 명령 이력에는 남기지 않음 |
 | `get_connections` | (없음) | | 연결 선언(`connections.json`)과 검사 결과(`commanders` 항목별 `ok`·`error`) | `GET /connections` |
+| `get_integration` | (없음) | | 매니저 연동(4.2): `workers`(워커 id → 등록 때 읽어 정규화한 `integration`), `errors`(틀린 선언 → 그 워커만 빠짐) | `GET /integration` |
 | `set_connections` | `connections`(파일 전체) | ✓ | 검사 후 저장, `peers.json` 다시 씀. 운용 모드에서는 Manager API 워커에 `forbidden`(관리 조작) | `PUT /connections` |
 
 에러 `code`: `bad_request`(설정 오류면 `fields: {경로: 메시지}`), `not_found`, `conflict`, `forbidden`, `internal`. Manager는 요청 처리 중 워커 기동·종료를 기다리지 않는다.

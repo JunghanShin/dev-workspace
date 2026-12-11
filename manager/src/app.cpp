@@ -580,6 +580,7 @@ Json App::dispatch_read(const Json& req) {
         if (op == "get_schema") return ok(sup_.get_schema(id));
         if (op == "get_io") return ok(sup_.get_io(id));
         if (op == "get_connections") return ok(connections_view());
+        if (op == "get_integration") return ok(sup_.get_integration());
         return error("bad_request", "unknown op " + py_quote(op));
     } catch (const ApiError& e) {
         return from_api_error(e);

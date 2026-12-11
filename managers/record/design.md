@@ -61,7 +61,7 @@
 
 | 키 | 뜻 | 기본 |
 |---|---|---|
-| `topics[].match` | `<보낸 곳>.<주제>` 글롭(`*`). 위에서부터 처음 맞는 것 하나 | 없으면 `status-manager.*`·`payload-manager.*` 5 s, `*` 1 s(`retention.md`) |
+| `topics[].match` | `<보낸 곳>.<주제>` 글롭(`*`). 위에서부터 처음 맞는 것 하나. 그 뒤에 워커가 선언한 기록 주기(등록부 `integration.record`, 워크스페이스 design.md 4.2)가 이어지고, `topics`를 적지 않았을 때만 기본값이 끝에 붙음(운용 쪽이 이김) | 없으면 (선언 →) `status-manager.*`·`payload-manager.*` 5 s, `*` 1 s(`retention.md`) |
 | `topics[].interval_ms` | (보낸 곳, 주제)마다 이 간격에 하나. `0`이면 오는 대로 모두 | 1000 |
 | `exclude` | 기록하지 않을 `<보낸 곳>.<주제>` 글롭 | 없음 |
 | `interval_s`, `stopped_interval_s` | 워커 상태 줄 간격: 실행 중 · 실행 중이 아님(상태가 바뀌면 바로) | 5, 60 |

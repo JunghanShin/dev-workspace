@@ -32,6 +32,10 @@ public:
     TopicRules();
     // topics: [{"match": "<보낸 곳>.<주제> 글롭", "interval_ms": n}], exclude: ["글롭", ...]. 틀리면 std::invalid_argument
     void configure(const Json& topics, const Json& exclude);
+    // 워커 등록부의 기록 주기(Manager 워커 상태 integration.record, design.md 4.2): 워커 id → [{"match", "interval_ms"}].
+    // 순서: 운용 쪽 topics → 워커 선언 → (topics를 적지 않았으면) 기본값. 처음 맞는 것 하나라 운용 쪽이 이김. 틀린 항목은 뺌
+    void set_declared(const std::map<std::string, Json>& declared);
+    size_t declared() const { return declared_.size(); }
     // 이 (보낸 곳, 주제)를 지금 남기나. kf면 늘(제외만 빼고)
     bool take(const std::string& src, const std::string& topic, int64_t now_ns, bool kf);
     // 보낸 곳이 끊기거나 빠짐: 그 곳의 마지막 시각을 잊는다(다시 붙으면 바로 남김)
@@ -46,7 +50,10 @@ public:
     };
 
 private:
-    std::vector<Rule> rules_;
+    void rebuild();
+    std::vector<Rule> rules_;              // 실제로 따지는 순서(아래 셋을 합침)
+    std::vector<Rule> profile_, declared_;  // 운용 쪽 topics, 워커 선언
+    bool defaults_ = true;                  // topics를 적지 않음 → 기본값을 끝에
     std::vector<std::string> exclude_;
     std::map<std::pair<std::string, std::string>, int64_t> last_;  // (보낸 곳, 주제) → 마지막으로 남긴 시각
     struct LastEvent {

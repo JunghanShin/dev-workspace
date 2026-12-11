@@ -101,6 +101,8 @@ struct Worker {
     bool spawning = false;       // 설정 파일 쓰기를 기다리는 중(이 동안 다시 띄우지 않음)
     Json inputs_injected = Json::object();  // 마지막으로 띄울 때 넣어 준 입력 주소(바뀌면 다시 시작)
     Json many_injected = Json::object();    // 마지막으로 파일에 쓴 여러 워커 입력 목록(바뀌면 파일만 다시)
+    Json integration;                       // 등록 때 읽은 매니저 연동(design.md 4.2, 정규화). 없거나 틀리면 null
+    Json integration_error;                 // 선언이 틀린 이유(그 워커만 연동에서 빠짐)
 
     bool has_proc() const { return pid > 0; }
 };
@@ -130,6 +132,7 @@ public:
     Json get_config(const Json& id);
     Json get_schema(const Json& id);
     Json get_io(const Json& id);
+    Json get_integration() const;  // {"workers": {id: 연동}, "errors": {id: 이유}}
 
     // ---- 쓰기(ApiError, 둘로 나눔) ----
     // if_version: 요청한 쪽이 읽은 config_version(null 이면 보지 않음). 다르면 conflict — 두 화면이 서로 덮지 않게(기준 D2)

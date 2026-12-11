@@ -76,6 +76,7 @@ private:
     void put(const Json& rec, int64_t t_mono_ns);
     void sync_subs();           // 입력 파일의 many.streams와 구독을 맞춤
     void drain();
+    void note_declared(const Json& msg);  // 워커 등록부의 기록 주기(design.md 4.2)
     void run_write(worker::WorkerThread& t);
 
     Settings s_;
@@ -93,6 +94,7 @@ private:
     std::map<uint64_t, worker::Reply> pending_;  // 코어만
     worker::Host* host_ = nullptr;
     TopicRules rules_;
+    std::map<std::string, Json> declared_;  // 워커 id → 등록부 integration.record
     std::map<std::string, std::unique_ptr<worker::Subscriber>> subs_;  // 보낸 곳 id → 구독(코어만)
     uint64_t topics_ = 0, events_ = 0;
     uint64_t next_find_ = 1;

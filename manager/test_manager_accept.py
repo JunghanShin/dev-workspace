@@ -108,7 +108,7 @@ STATUS_KEYS = {"id", "type", "builtin", "autostart", "preset", "temp", "libworke
                "restart_count", "crash_loop", "restart_in_s", "process", "started_at", "last_heartbeat_ms_ago",
                "progress", "config_version", "applied_version", "metrics", "resources"}
 if os.environ.get("MANAGER_BIN"):  # C++ 판만: 입력 연결 상태(design.md 6.6.7.4, Python 판은 곧 지움)
-    STATUS_KEYS = STATUS_KEYS | {"inputs", "kind"}
+    STATUS_KEYS = STATUS_KEYS | {"inputs", "kind", "integration", "integration_error"}  # integration: 매니저 연동(design.md 4.2)
 
 SCHEMA = {"groups": [
     {"title": "모듈", "section": "mod", "fields": [

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -41,6 +42,7 @@ public:
 
 private:
     void drain();
+    void rebuild_rules();
     void sync_subs();
     void evaluate();
     void send_action(const Engine::Send& s);  // mission.send 하나(자동·run_action 같은 길)
@@ -48,7 +50,12 @@ private:
     void event(const Json& e);  // 엔진 이벤트 → 공통 형식으로 쌓기
     void publish(worker::TimePoint now);
 
-    std::vector<Rule> rules_;
+    std::vector<Rule> rules_;                 // 운용 쪽 규칙(설정 rules)
+    std::vector<Policy> policy_;              // 운용 대응 표(설정 policy)
+    std::set<std::string> off_;               // 운용 쪽이 끈 워커 선언 규칙 id
+    std::map<std::string, Json> registry_;    // 워커 id → 등록부 연동(Manager 워커 상태)
+    std::map<std::string, std::string> bad_;  // 워커 id → 선언 규칙을 뺀 이유
+    size_t declared_ = 0;
     worker::Host* host_ = nullptr;
     std::unique_ptr<Engine> engine_;
     std::unique_ptr<worker::ManagerSubscription> pm_;

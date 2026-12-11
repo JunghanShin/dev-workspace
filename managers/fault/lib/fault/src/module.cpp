@@ -21,17 +21,66 @@ using worker::unix_s;
 }  // namespace
 
 void Module::configure(const worker::Json& config) {
-    worker::check_keys(config, {"rules"});
+    worker::check_keys(config, {"rules", "policy"});
     try {
-        rules_ = parse_rules(config.contains("rules") ? Json::parse(config["rules"].dump()) : Json());
+        // 운용 쪽 규칙(design.md 4.2): {"id", "off": true}는 워커 선언 규칙 끄기, 같은 id의 규칙은 워커 선언을 덮어씀
+        Json rules = config.contains("rules") ? Json::parse(config["rules"].dump()) : Json();
+        off_.clear();
+        if (rules.is_array()) {
+            Json keep = Json::array();
+            for (const auto& r : rules) {
+                if (r.is_object() && r.contains("off")) {
+                    if (!r["off"].is_boolean() || !r.contains("id") || !r["id"].is_string() || r.size() != 2)
+                        throw std::invalid_argument("fault.rules: an \"off\" item is {\"id\": \"<type>.<id>\", \"off\": true}");
+                    if (r["off"].get<bool>()) off_.insert(r["id"].get<std::string>());
+                    continue;
+                }
+                keep.push_back(r);
+            }
+            rules = keep;
+        }
+        rules_ = parse_rules(rules);
+        policy_ = parse_policy(config.contains("policy") ? Json::parse(config["policy"].dump()) : Json());
     } catch (const std::invalid_argument& e) {
         throw worker::ConfigError(e.what());
     }
 }
 
+// 워커 등록부(Manager 워커 상태 "integration", design.md 4.2) + 운용 쪽 규칙 → 엔진. 틀린 워커 선언은 그 워커만 빼고 알림
+void Module::rebuild_rules() {
+    std::vector<Rule> all;
+    std::set<std::string> mine;
+    for (const auto& r : rules_) mine.insert(r.id);
+    std::map<std::string, std::string> groups;
+    declared_ = 0;
+    for (const auto& [id, integ] : registry_) {
+        if (integ.contains("group") && integ["group"].is_string()) groups[id] = integ["group"].get<std::string>();
+        if (!integ.contains("faults") || !integ["faults"].is_array() || integ["faults"].empty()) continue;
+        try {
+            for (auto& r : parse_rules(integ["faults"])) {
+                if (off_.count(r.id) || mine.count(r.id)) continue;  // 운용 쪽이 끄거나 덮어씀
+                r.owner = id;
+                all.push_back(std::move(r));
+                ++declared_;
+            }
+            bad_.erase(id);
+        } catch (const std::invalid_argument& e) {
+            if (bad_[id] != e.what())
+                event({{"severity", "warning"}, {"code", "fault_rules_skipped"}, {"text", id + ": declared fault rules skipped: " + e.what()},
+                       {"detail", {{"worker", id}, {"error", e.what()}}}});
+            bad_[id] = e.what();
+        }
+    }
+    for (const auto& r : rules_) all.push_back(r);
+    engine_->set_rules(std::move(all));
+    engine_->set_groups(std::move(groups));
+    dirty_ = true;
+}
+
 void Module::start(worker::Host& host) {
     host_ = &host;
     engine_ = std::make_unique<Engine>(rules_);
+    engine_->set_policy(policy_);
     engine_->set_system(Json(), mono_ns());  // 아직 status를 모름(3 s 안에 안 오면 status_lost)
     worker::Publisher::Options po;
     po.thread_name = "fault.pub";
@@ -108,9 +157,20 @@ void Module::drain() {
         const std::string e = ev->msg.value("event", "");
         if (e == "worker_status" && ev->msg.contains("data")) {
             const auto& d = ev->msg["data"];
-            if (d.contains("metrics")) engine_->set_metrics(d.value("id", ""), Json::parse(d["metrics"].dump()));
+            const std::string id = d.value("id", "");
+            if (d.contains("metrics")) engine_->set_metrics(id, Json::parse(d["metrics"].dump()));
+            // 등록부의 연동(등록 때 정해져 바뀌는 일은 드묾): 바뀌었을 때만 규칙을 다시 짬
+            const Json integ = d.contains("integration") && d["integration"].is_object() ? Json::parse(d["integration"].dump()) : Json();
+            auto it = registry_.find(id);
+            if (integ.is_null() ? it != registry_.end() : (it == registry_.end() || it->second != integ)) {
+                if (integ.is_null()) registry_.erase(id);
+                else registry_[id] = integ;
+                rebuild_rules();
+            }
         } else if (e == "worker_removed" && ev->msg.contains("data")) {
-            engine_->remove_worker(ev->msg["data"].value("id", ""));
+            const std::string id = ev->msg["data"].value("id", "");
+            engine_->remove_worker(id);
+            if (registry_.erase(id)) rebuild_rules();
         } else if (e == "system" && ev->msg.contains("data") && ev->msg["data"].contains("access_mode")) {
             access_mode_ = ev->msg["data"].value("access_mode", "operation");
         }
@@ -278,7 +338,10 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
 }
 
 worker::Json Module::status() const {
-    return {{"rules", rules_.size()}, {"active", engine_ ? engine_->active() : 0}, {"worst", engine_ ? engine_->worst() : "none"},
+    Json skipped = Json::object();
+    for (const auto& [id, why] : bad_) skipped[id] = why;
+    return {{"rules", engine_ ? engine_->rules() : rules_.size()}, {"declared_rules", declared_}, {"profile_rules", rules_.size()},
+            {"policy", policy_.size()}, {"rules_off", off_.size()}, {"declared_skipped", skipped}, {"active", engine_ ? engine_->active() : 0}, {"worst", engine_ ? engine_->worst() : "none"},
             {"access_mode", access_mode_}, {"mission_link", mission_ != nullptr}, {"status_link", sys_ && sys_->connected()},
             {"held_actions", engine_ ? engine_->held(mono_ns()) : Json::array()}};
 }

@@ -52,7 +52,7 @@
 | 이벤트 | `module_power`(info: 누가 무엇을 켜고 껐나, `origin` 포함), `module_power_failed`(warning) |
 | 명령 | `payload.list`(읽기), `payload.power`·`payload.power_group`(운용 조작) |
 | 지표 | `payload_modules`, `payload_running`, `payload_power_requests`, `payload_power_failed` |
-| 규칙(설정) | `groups: {"<이름>": ["<워커 id 글롭>", ...]}` |
+| 규칙(설정) | `groups: {"<이름>": ["<워커 id 글롭>", ...]}`. 워커가 선언한 묶음(등록부 `integration.group`, 워크스페이스 design.md 4.2)과 합집합 — 선언한 워커는 설정 없이 그 묶음에 들어감 |
 
 ## 5. 다른 곳에서 바꾸는 것
 

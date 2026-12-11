@@ -1,7 +1,7 @@
 {
   "name": "self",
-  "version": "1.0",
-  "description": "매니저 정의: fault-manager 의 상태(get_status fault 칸)·지표(워크스페이스 design.md 6.6.7.1, 아키텍처 기준 I1). 출력 대조(dev/test_io_output.py)가 혼자 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
+  "version": "1.1",
+  "description": "1.1: 워커 등록부 규칙(design.md 4.2) — declared_rules·profile_rules·policy·rules_off·declared_skipped. 매니저 정의: fault-manager 의 상태(get_status fault 칸)·지표(워크스페이스 design.md 6.6.7.1, 아키텍처 기준 I1). 출력 대조(dev/test_io_output.py)가 혼자 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
   "include": [],
   "status": {
     "fault": {
@@ -9,9 +9,14 @@
       "required": [
         "access_mode",
         "active",
+        "declared_rules",
+        "declared_skipped",
         "held_actions",
         "mission_link",
+        "policy",
+        "profile_rules",
         "rules",
+        "rules_off",
         "status_link",
         "worst"
       ],
@@ -29,13 +34,37 @@
           "type": "boolean"
         },
         "rules": {
-          "type": "integer"
+          "type": "integer",
+          "description": "엔진이 돌리는 규칙 수(워커 선언 + 운용 쪽)"
         },
         "status_link": {
           "type": "boolean"
         },
         "worst": {
           "type": "string"
+        },
+        "declared_rules": {
+          "type": "integer",
+          "description": "워커 등록부(Manager integration)에서 온 규칙 수(운용 쪽이 끄거나 덮어쓴 것 뺌)"
+        },
+        "profile_rules": {
+          "type": "integer",
+          "description": "운용 쪽 설정 rules 의 규칙 수"
+        },
+        "policy": {
+          "type": "integer",
+          "description": "운용 대응 표(설정 policy) 항목 수. 0이면 알림만"
+        },
+        "rules_off": {
+          "type": "integer",
+          "description": "운용 쪽이 끈 워커 선언 규칙 수"
+        },
+        "declared_skipped": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "워커 id → 선언 규칙을 뺀 이유(fault 규칙 형식이 틀림)"
         }
       }
     }

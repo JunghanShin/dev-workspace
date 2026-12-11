@@ -52,6 +52,17 @@
 - 규칙은 설정 스키마로 검사(틀리면 매니저가 뜨지 않음, exit 1). 비우면 아무것도 판단하지 않는다(이상 목록만 빈 채로)
 - **조건 조합(all·any)·단계 대응(stages):** `escalate.md`. 칸이 없으면 위와 같음
 
+### 2.1 워커 선언 규칙과 운용 대응 표 (워크스페이스 design.md 4.2)
+
+- **워커 선언 규칙:** 워크스페이스가 등록 때 읽은 워커의 `integration.faults`가 process-manager 워커 상태 `integration`으로 온다(이미 정규화됨: id `<type>.<id>`, 조건 `worker` = 그 워커, `self` → 그 워커). 바뀔 때만 규칙을 다시 짠다(올라간 이상 중 빠진 규칙의 것은 다음 판정에 내려감). 형식이 틀리면 그 워커의 선언만 빼고 이벤트 `fault_rules_skipped`, 상태 `declared_skipped`
+- **운용 쪽 `rules`:** 지금 형식 + `{"id": "<type>.<id>", "off": true}`(선언 규칙 끄기). 같은 id의 규칙은 선언을 덮어쓴다(운용 쪽 > 워커 선언)
+- **운용 대응 표 `policy`:** `[{"group", "severity", "rule", "do"}]` — 적은 거르개만 따짐(`group`: 워커 묶음 글롭(선언 `payload.group`), `severity`: 같음, `rule`: 규칙 id 글롭). 이상이 올라갈 때와 단계로 심각도가 오를 때 맞는 항목의 `do`를 규칙 `do`에 더한다(같은 대응은 한 번, 오르내림 상한·개발 모드 잡아 두기도 같이). **비면 알림만**(플랫폼 기본값 — 무엇을 할지는 운용 쪽)
+
+```json
+{"policy": [{"group": "flight", "severity": "critical", "do": [{"target": "<비행 제어 워커>", "cmd": "<귀환 명령>"}]}],
+ "rules": [{"id": "camera_t.temp_high", "off": true}]}
+```
+
 ## 3. 이상의 일생
 
 | 단계 | 하는 일 |

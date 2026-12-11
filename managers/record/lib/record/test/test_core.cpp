@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -238,6 +239,29 @@ static void test_find_split() {
     (void)!std::system(("rm -rf " + dir).c_str());
 }
 
+// 워커 등록부의 기록 주기(design.md 4.2): 운용 쪽 topics → 워커 선언 → 기본값 순, 처음 맞는 것
+static void test_declared_topics() {
+    const int64_t S = 1000000000;
+    std::map<std::string, Json> decl = {{"cam", Json::parse(R"([{"match": "cam.pose", "interval_ms": 100}, {"match": "other.x", "interval_ms": 0}])")}};
+    record::TopicRules d;  // topics 안 적음: 선언 + 기본값
+    d.set_declared(decl);
+    CHECK(d.declared() == 1);  // 남의 주제(other.x)는 뺌
+    CHECK(d.take("cam", "pose", 1 * S, false) && d.take("cam", "pose", 1 * S + S / 5, false));  // 100 ms
+    CHECK(d.take("cam", "img", 1 * S, false) && !d.take("cam", "img", 1 * S + S / 5, false));   // 기본 1 s
+    CHECK(d.take("other", "x", 1 * S, false) && !d.take("other", "x", 1 * S + S / 5, false));
+    record::TopicRules p;  // 운용 쪽이 같은 주제를 적으면 운용 쪽이 이김
+    p.configure(Json::parse(R"([{"match": "cam.*", "interval_ms": 5000}])"), Json());
+    p.set_declared(decl);
+    CHECK(p.take("cam", "pose", 1 * S, false) && !p.take("cam", "pose", 2 * S, false));
+    record::TopicRules q;  // 운용 쪽 topics 가 다른 주제만: 선언은 그대로 쓰이고 기본값은 없음
+    q.configure(Json::parse(R"([{"match": "gps.*", "interval_ms": 0}])"), Json());
+    q.set_declared(decl);
+    CHECK(q.take("cam", "pose", 1 * S, false) && q.take("cam", "pose", 1 * S + S / 5, false));
+    CHECK(!q.take("cam", "img", 1 * S, false));
+    q.set_declared({});
+    CHECK(!q.take("cam", "pose", 3 * S, false));
+}
+
 static void test_topics() {
     {  // 기본 규칙(retention.md): 관리 요약 주제(status·payload)는 5 s, 그 밖 1 s
         record::TopicRules d;
@@ -296,6 +320,7 @@ static void test_topics() {
 }
 
 int main() {
+    test_declared_topics();
     test_topics();
     test_platform();
     test_line();

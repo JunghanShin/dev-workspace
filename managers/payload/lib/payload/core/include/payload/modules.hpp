@@ -32,8 +32,9 @@ public:
     bool known(const std::string& id) const { return workers_.count(id) > 0; }
     bool is_manager(const std::string& id) const;
     bool is_module(const std::string& id) const { return known(id) && !is_manager(id); }
-    bool has_group(const std::string& name) const { return groups_.count(name) > 0; }
-    // 묶음에 든 모듈(지금 있는 것 중 글롭에 맞는 것, 매니저 빼고, 이름순)
+    // 묶음: 운용 쪽 설정 groups(글롭) + 워커 등록부의 선언(Manager 워커 상태 integration.group, design.md 4.2)
+    bool has_group(const std::string& name) const;
+    // 묶음에 든 모듈(지금 있는 것 중 글롭에 맞거나 그 묶음을 선언한 것, 매니저 빼고, 이름순)
     std::vector<std::string> members(const std::string& group) const;
     std::vector<std::string> ids() const;
 
@@ -46,6 +47,8 @@ private:
         Json data;
         std::vector<std::string> roles;
     };
+    std::vector<std::string> group_names() const;  // 설정 + 선언, 이름순
+    bool in_group(const std::string& name, const std::string& id, const Entry& e) const;
     Groups groups_;
     std::map<std::string, Entry> workers_;
     Json health_;  // system.workers

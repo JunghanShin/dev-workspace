@@ -325,7 +325,59 @@ static void test_flapping_limit() {
     CHECK(threw);
 }
 
+// 운용 대응 표(design.md 4.2): 묶음·심각도로 대응. 워커 선언은 자기 일만, 다른 곳을 시키는 것은 표가
+static void test_policy() {
+    // 워커 등록부에서 온 규칙(Manager가 worker 칸·self를 채워 줌)
+    auto rules = fault::parse_rules(Json::parse(R"([
+      {"id": "cam_t.link", "when": {"metric": {"worker": "cam", "name": "link", "below": 0.5}}, "severity": "critical",
+       "do": [{"target": "cam", "cmd": "reconnect"}]},
+      {"id": "cam_t.hot", "when": {"metric": {"worker": "cam", "name": "temp", "above": 70}}, "severity": "warning",
+       "stages": [{"after_s": 5, "severity": "critical"}]},
+      {"id": "log_t.full", "when": {"metric": {"worker": "log", "name": "free", "below": 1}}, "severity": "critical"}])"));
+    for (auto& r : rules) r.owner = r.id.rfind("cam_t.", 0) == 0 ? "cam" : "log";
+    fault::Engine e(rules);
+    e.set_groups({{"cam", "flight"}, {"log", "storage"}});
+    e.set_policy(fault::parse_policy(Json::parse(R"([
+      {"group": "flight", "severity": "critical", "do": [{"target": "fc", "cmd": "rtl"}]},
+      {"rule": "cam_t.*", "severity": "critical", "do": [{"target": "fc", "cmd": "rtl"}, {"target": "cam", "cmd": "reconnect"}]}])")));
+    e.set_metrics("cam", {{"link", 0}, {"temp", 20}});
+    e.set_metrics("log", {{"free", 0}});
+    auto o = e.tick(0, true);
+    // cam: 자기 복구 + 표의 귀환(같은 대응은 한 번). log: storage 묶음이라 표에 안 맞음 → 대응 없음(알림만)
+    int rtl = 0, reconnect = 0, other = 0;
+    for (const auto& s : o.sends) {
+        if (s.action.target == "fc" && s.action.cmd == "rtl") ++rtl;
+        else if (s.action.target == "cam" && s.action.cmd == "reconnect") ++reconnect;
+        else ++other;
+    }
+    CHECK(rtl == 1 && reconnect == 1 && other == 0);
+    CHECK(e.active() == 2);
+    // 단계로 심각도가 오르면 그때 표를 다시 봄
+    e.set_metrics("cam", {{"link", 1}, {"temp", 80}});
+    o = e.tick(1 * S, true);
+    CHECK(o.sends.empty());  // warning: 표에 없음
+    o = e.tick(6 * S, true);
+    CHECK(o.sends.size() == 2 && o.sends[0].action.cmd == "rtl" && o.sends[1].action.cmd == "reconnect");  // 두 항목이 맞아도 같은 대응은 한 번
+    // 표가 비면(플랫폼 기본값) 알림만
+    fault::Engine bare(rules);
+    bare.set_metrics("cam", {{"link", 0}});
+    o = bare.tick(0, true);
+    CHECK(o.sends.size() == 1 && o.sends[0].action.target == "cam");  // 자기 복구만
+    // set_rules: 빠진 규칙의 이상은 내려감
+    e.set_rules({});
+    e.tick(7 * S, true);
+    CHECK(e.active() == 0);
+    // 표 검사
+    bool threw = false;
+    try { fault::parse_policy(Json::parse(R"([{"severity": "bad", "do": []}])")); } catch (const std::invalid_argument&) { threw = true; }
+    CHECK(threw);
+    threw = false;
+    try { fault::parse_policy(Json::parse(R"([{"group": "x"}])")); } catch (const std::invalid_argument&) { threw = true; }
+    CHECK(threw);
+}
+
 int main() {
+    test_policy();
     test_combined();
     test_stages();
     test_rules_v2();

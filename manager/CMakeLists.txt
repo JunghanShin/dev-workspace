@@ -34,6 +34,8 @@ add_library(pm_core STATIC
     core/supervisor_invariants.cpp
     core/peers.cpp
     core/connections.cpp
+    core/integration.cpp
+    core/paths.cpp
 )
 target_include_directories(pm_core PUBLIC core lib/third_party)
 target_compile_options(pm_core PRIVATE -Wall -Wextra -Wpedantic)

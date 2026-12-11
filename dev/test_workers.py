@@ -165,7 +165,7 @@ class SizeRatchet(unittest.TestCase):
     LIMIT = 800
     OVER = {
         "gateway/src/server.cpp": 1348,
-        "manager/core/supervisor.cpp": 1286,
+        "manager/core/supervisor.cpp": 1273,
         "ui/web/kit.js": 906,
         "manager/src/app.cpp": 960,
         "workers/_template/lib/libworker/src/host.cpp": 955,

@@ -371,6 +371,89 @@ static void test_dev() {
     close(mfd);
 }
 
+// 워커 등록부(design.md 4.2): 가짜 process-manager가 워커 상태에 integration(정규화된 선언)을 실어 보냄
+//   선언 규칙이 돌고(self 대응), 운용 쪽 off 로 끈 규칙은 빠지고, 틀린 선언은 그 워커만 빠지고, 운용 대응 표(policy)가 귀환을 더함
+static void test_registry() {
+    const std::string data = g_dir + "/reg", ms = g_dir + "/rms.sock", pm = g_dir + "/rpm.sock", inputs = g_dir + "/rin.json";
+    (void)!std::system(("mkdir -p " + data + "/run/cmd " + data + "/run/stream").c_str());
+    std::atomic<bool> stop{false};
+    const Json cam = {{"id", "cam"}, {"metrics", {{"link", 0}, {"temp", 20}}},
+                      {"integration", {{"group", "flight"}, {"record", Json::array()}, {"faults", Json::parse(R"([
+        {"id": "cam_t.link", "when": {"metric": {"worker": "cam", "name": "link", "below": 0.5}}, "severity": "critical",
+         "do": [{"target": "cam", "cmd": "reconnect"}]},
+        {"id": "cam_t.hot", "when": {"metric": {"worker": "cam", "name": "temp", "above": 10}}, "severity": "warning"}])")}}}};
+    const Json bad = {{"id", "bad"}, {"metrics", Json::object()},
+                      {"integration", {{"group", nullptr}, {"record", Json::array()}, {"faults", Json::parse(R"([{"id": "bad_t.x", "when": {}}])")}}}};
+    const int pfd = listen_unix(pm);
+    std::thread manager([&] {
+        while (!stop) {
+            pollfd p{pfd, POLLIN, 0};
+            if (poll(&p, 1, 50) <= 0) continue;
+            const int c = accept4(pfd, nullptr, nullptr, SOCK_CLOEXEC);
+            (void)read_line(c, 3000);
+            send_line(c, R"({"ok":true})");
+            while (!stop) {
+                send_line(c, Json{{"event", "worker_status"}, {"data", cam}}.dump());
+                send_line(c, Json{{"event", "worker_status"}, {"data", bad}}.dump());
+                std::this_thread::sleep_for(200ms);
+            }
+            close(c);
+        }
+    });
+    std::mutex mu;
+    std::vector<Json> got;
+    const int mfd = listen_unix(ms);
+    std::thread mission([&] {
+        while (!stop) {
+            pollfd p{mfd, POLLIN, 0};
+            if (poll(&p, 1, 50) <= 0) continue;
+            const int c = accept4(mfd, nullptr, nullptr, SOCK_CLOEXEC);
+            const Json req = Json::parse(read_line(c, 3000), nullptr, false);
+            {
+                std::lock_guard<std::mutex> lock(mu);
+                got.push_back(req);
+            }
+            send_line(c, R"({"ok":true,"data":{"done":true}})");
+            close(c);
+        }
+    });
+    std::ofstream(inputs) << Json{{"inputs", {{"mission", {{"command", ms}}}}}}.dump();
+    const std::string cfg = R"({"rules": [{"id": "cam_t.hot", "off": true}],
+                               "policy": [{"group": "flight", "severity": "critical", "do": [{"target": "fc", "cmd": "rtl"}]}]})";
+    const pid_t pid = spawn(R"({"id":"fault-manager","config_version":1,"config":{"fault":)" + cfg + "}}",
+                            {{"WORKSPACE_DATA", data}, {"WORKSPACE_MANAGER_SOCKET", pm}, {"WORKSPACE_INPUTS_FILE", inputs}});
+    const std::string sock = data + "/run/cmd/fault-manager.sock";
+    Json stj;
+    for (int i = 0; i < 100; ++i) {
+        stj = cmd(sock, {{"cmd", "get_status"}, {"args", Json::object()}});
+        if (stj.value("ok", false) && stj["data"]["fault"]["declared_rules"] == 1 && stj["data"]["fault"]["declared_skipped"].contains("bad")) break;
+        std::this_thread::sleep_for(100ms);
+    }
+    CHECK(stj.value("ok", false) && stj["data"]["fault"]["declared_rules"] == 1 && stj["data"]["fault"]["rules_off"] == 1 &&
+          stj["data"]["fault"]["policy"] == 1 && stj["data"]["fault"]["declared_skipped"].contains("bad"));
+    bool both = false;
+    for (int i = 0; i < 50 && !both; ++i) {
+        std::this_thread::sleep_for(100ms);
+        std::lock_guard<std::mutex> lock(mu);
+        bool rtl = false, rec = false;
+        for (const auto& g : got) {
+            rtl = rtl || (g["args"]["target"] == "fc" && g["args"]["cmd"] == "rtl");
+            rec = rec || (g["args"]["target"] == "cam" && g["args"]["cmd"] == "reconnect");
+        }
+        both = rtl && rec;
+    }
+    CHECK(both);
+    Json list = cmd(sock, {{"cmd", "fault.list"}, {"args", Json::object()}});
+    CHECK(list.value("ok", false) && list["data"]["active"].contains("cam_t.link:cam") && !list["data"]["active"].contains("cam_t.hot:cam"));
+    kill(pid, SIGTERM);
+    CHECK(wait_exit(pid, 15000) == 0);
+    stop = true;
+    manager.join();
+    mission.join();
+    close(pfd);
+    close(mfd);
+}
+
 static void test_bad_config() {
     CHECK(wait_exit(spawn(R"({"id":"fault-manager","config":{"fault":{"nope":1}}})", {}), 15000) == 1);
     CHECK(wait_exit(spawn(R"({"id":"fault-manager","config":{"fault":{"rules":[{"id":"a","when":{}}]}}})", {}), 15000) == 1);
@@ -387,6 +470,7 @@ int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
     test_fault();
     test_dev();
+    test_registry();
     test_bad_config();
     (void)!std::system(("rm -rf " + g_dir).c_str());
     if (failures) {

@@ -64,6 +64,8 @@ std::vector<Action> parse_actions(const Json& j, const std::string& w) {
     return out;
 }
 
+bool same_action(const Action& a, const Action& b) { return a.target == b.target && a.cmd == b.cmd && a.args == b.args; }
+
 Condition parse_condition(const Json& when, const std::string& w, int depth, int& leaves) {
     if (!when.is_object() || when.size() != 1)
         throw std::invalid_argument(w + " must have exactly one of health, metric, event, system, all, any");
@@ -117,6 +119,30 @@ Condition parse_condition(const Json& when, const std::string& w, int depth, int
         cond.worker = c["worker"].get<std::string>();
     }
     return cond;
+}
+
+std::vector<Policy> parse_policy(const Json& policy) {
+    std::vector<Policy> out;
+    if (policy.is_null()) return out;
+    if (!policy.is_array()) throw std::invalid_argument("fault.policy must be a list [{\"group\", \"severity\", \"rule\", \"do\"}]");
+    for (size_t i = 0; i < policy.size(); ++i) {
+        const Json& p = policy[i];
+        const std::string w = "fault.policy[" + std::to_string(i) + "]";
+        if (!p.is_object()) throw std::invalid_argument(w + " must be an object");
+        only_keys(p, {"group", "severity", "rule", "do"}, w);
+        Policy x;
+        for (const char* k : {"group", "severity", "rule"})
+            if (p.contains(k)) {
+                if (!p[k].is_string() || p[k].get<std::string>().empty()) throw std::invalid_argument(w + "." + k + " must be a non-empty string");
+                (std::string(k) == "group" ? x.group : std::string(k) == "severity" ? x.severity : x.rule) = p[k].get<std::string>();
+            }
+        if (!x.severity.empty() && severity_rank(x.severity) == 0)
+            throw std::invalid_argument(w + ".severity must be warning, error or critical");
+        if (!p.contains("do")) throw std::invalid_argument(w + " needs \"do\"");
+        x.actions = parse_actions(p["do"], w + ".do");
+        out.push_back(std::move(x));
+    }
+    return out;
 }
 
 std::vector<Rule> parse_rules(const Json& rules) {
@@ -273,8 +299,10 @@ void Engine::raise(const std::string& key, const Rule& r, const std::string& wor
     a.since = now;
     out.events.push_back({{"severity", r.severity}, {"code", "fault_raised"}, {"text", a.text},
                           {"detail", {{"fault", key}, {"rule", r.id}, {"worker", worker.empty() ? Json(nullptr) : Json(worker)}}}});
+    std::vector<Action> acts = r.actions;
+    for (auto& p : policy_actions(r, worker, r.severity, acts)) acts.push_back(std::move(p));  // 운용 대응 표
     // 오르내림 상한: 대응이 있는 규칙이 운용에서 올라갈 때만 센다(개발 모드는 잡아 둘 뿐 보내지 않는다)
-    if (operation && r.max_actions > 0 && (!r.actions.empty() || !r.stages.empty())) {
+    if (operation && r.max_actions > 0 && (!acts.empty() || !r.stages.empty())) {
         auto& at = action_at_[key];
         const int64_t window = static_cast<int64_t>(r.window_s * 1e9);
         at.erase(std::remove_if(at.begin(), at.end(), [&](int64_t t) { return now - t >= window; }), at.end());
@@ -289,7 +317,7 @@ void Engine::raise(const std::string& key, const Rule& r, const std::string& wor
             at.push_back(now);
         }
     }
-    add_actions(a, key, r.actions, 0, operation, now, out);  // 잡아 둔 이벤트는 fault_raised 뒤에
+    add_actions(a, key, acts, 0, operation, now, out);  // 잡아 둔 이벤트는 fault_raised 뒤에
     active_[key] = std::move(a);
 }
 
@@ -365,14 +393,37 @@ void Engine::escalate(int64_t now, bool operation, Out& out) {
         if (!r) continue;
         while (a.stage < r->stages.size() && now - a.since >= static_cast<int64_t>(r->stages[a.stage].after_s * 1e9)) {
             const Stage& st = r->stages[a.stage];
+            const int before = severity_rank(a.severity);
             ++a.stage;
             a.severity = st.severity;
             if (!st.text.empty()) a.text = st.text + (a.worker.empty() ? "" : " (" + a.worker + ")");
             out.events.push_back({{"severity", st.severity}, {"code", "fault_escalated"}, {"text", a.text},
                                   {"detail", {{"fault", key}, {"rule", a.rule}, {"stage", a.stage}}}});
-            add_actions(a, key, st.actions, a.stage, operation, now, out);
+            std::vector<Action> acts = st.actions;
+            if (severity_rank(st.severity) > before)  // 심각도가 오를 때만 운용 대응 표를 다시 봄
+                for (auto& p : policy_actions(*r, a.worker, st.severity, acts)) acts.push_back(std::move(p));
+            add_actions(a, key, acts, a.stage, operation, now, out);
         }
     }
+}
+
+std::vector<Action> Engine::policy_actions(const Rule& r, const std::string& worker, const std::string& severity,
+                                           const std::vector<Action>& already) const {
+    std::vector<Action> out;
+    const std::string who = worker.empty() ? r.owner : worker;
+    const auto g = groups_.find(who);
+    for (const Policy& p : policy_) {
+        if (!p.severity.empty() && p.severity != severity) continue;
+        if (!p.rule.empty() && !glob(p.rule, r.id)) continue;
+        if (!p.group.empty() && (g == groups_.end() || !glob(p.group, g->second))) continue;
+        for (const Action& act : p.actions) {
+            bool dup = false;
+            for (const Action& x : already) dup = dup || same_action(x, act);
+            for (const Action& x : out) dup = dup || same_action(x, act);
+            if (!dup) out.push_back(act);
+        }
+    }
+    return out;
 }
 
 void Engine::clear(const std::string& key, Out& out) {

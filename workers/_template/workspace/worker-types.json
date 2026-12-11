@@ -11,6 +11,32 @@
     "start_timeout_sec": 10,
     "watchdog_sec": 5,
     "stop_timeout_sec": 6,
+    "integration": {
+      "payload": {
+        "group": "examples"
+      },
+      "faults": [
+        {
+          "id": "peer_loss",
+          "when": {
+            "metric": {
+              "name": "peer_lost",
+              "above": 100
+            }
+          },
+          "severity": "warning",
+          "text": "peer: more than 100 messages lost"
+        }
+      ],
+      "record": {
+        "topics": [
+          {
+            "topic": "source",
+            "interval_ms": 1000
+          }
+        ]
+      }
+    },
     "config_schema": {
       "groups": [
         {

@@ -88,6 +88,7 @@ core는 워커의 모듈 코어처럼 시스템 호출을 모른다(시계·spaw
 | 4.1에서 더한 것 | 내용 |
 |---|---|
 | 연결 선언 | `<데이터>/config/connections.json`(6.6.7.4): 수집·자동 연결·검사·주입·상태 `inputs`(`core/connections`). 주입은 `run/inputs/<id>.json` + 환경 변수 `WORKSPACE_INPUTS_FILE`(설정 파일 키가 아님). 넣어 줄 주소가 바뀌면 그 워커만 다시 시작. op `get_connections`(`inputs`·`errors` 포함), `set_connections`(쓰기). 주입하는 것은 상대 주소뿐이고, 붙는 것은 받는 워커가 한다. 프리셋에 직접 적은 `inputs`는 선언·자동 연결이 없을 때 그대로 |
+| 매니저 연동 | 워커 type 선언의 `integration`(design.md 4.2)을 등록 때 읽어 검사·정규화(`core/integration`): 워커 상태 `integration`(틀리면 null + `integration_error`, 그 워커만 빠짐), op `get_integration`(`workers`·`errors`), REST `GET /integration`. 매니저는 `worker_status`로 받아 씀 |
 | 명령하는 곳 | `connections.json`의 `commanders`(`docs/command-path.md` 4.1): 역할마다 명령해도 되는 곳 목록(화면은 늘 허용, 한 역할에 여럿 가능, 조정은 매니저). 검사·op `get_connections`·`set_connections` |
 | 소켓 접근 허용 목록 | `<데이터>/run/peers.json`(`docs/command-path.md` 4.2): 명령하는 곳 → 프로세스(워커·매니저는 pgid, 게이트웨이는 `manager-rest.sock`에 붙을 때 커널이 알려 준 pid), 워커마다 읽기 명령과 곳별 허용 명령(운용 모드면 역할 명령, 개발 모드면 전부, 게이트웨이는 늘 전부). 워커가 뜨고 끝날 때·게이트웨이가 다시 붙을 때·연결 선언·모드가 바뀔 때 다시 쓴다. 띄울 때 환경 변수 `WORKSPACE_PEERS_FILE`로 위치를 넘기고, libworker는 그것이 있을 때만 본다(없으면 단독 실행). 변수는 있는데 표가 없거나 못 읽으면 쓰기 명령 거절(`docs/command-path.md` 4.2) |
 | 막기 단계 | Manager 설정 `command_guard`: `off` · `warn`(어긋난 명령을 기록만) · `enforce`(거절, 기본). 읽기 명령(`get_status`, 정의에 `"read": true`인 명령)은 늘 허용. Manager API 워커의 관리 조작은 운용 모드에서 늘 `forbidden`(이 단계와 별개) |

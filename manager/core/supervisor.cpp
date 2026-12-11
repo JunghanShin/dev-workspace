@@ -6,6 +6,7 @@
 #include <cmath>
 #include <csignal>
 
+#include "integration.hpp"
 #include "log.hpp"
 #include "schema.hpp"
 
@@ -64,29 +65,6 @@ std::string basename(const std::string& p) {
 }
 
 }  // namespace
-
-std::string normpath(const std::string& path) {
-    if (path.empty()) return ".";
-    const bool abs = path[0] == '/';
-    std::vector<std::string> parts;
-    size_t i = 0;
-    while (i <= path.size()) {
-        size_t j = path.find('/', i);
-        if (j == std::string::npos) j = path.size();
-        const std::string seg = path.substr(i, j - i);
-        if (seg.empty() || seg == ".") {
-        } else if (seg == "..") {
-            if (!parts.empty() && parts.back() != "..") parts.pop_back();
-            else if (!abs) parts.push_back("..");
-        } else {
-            parts.push_back(seg);
-        }
-        i = j + 1;
-    }
-    std::string out = abs ? "/" : "";
-    out += join(parts, "/");
-    return out.empty() ? "." : out;
-}
 
 std::string signal_name(int sig) {
     static const std::map<int, const char*> names = {
@@ -218,6 +196,14 @@ void Supervisor::load() {
         w->id = wid.get<std::string>();
         w->type = tname;
         w->files = std::make_unique<WorkerFiles>(fs_, conf.get<std::string>());
+        {
+            std::string ierr;  // 매니저 연동: 등록 때 한 번 읽어 둔다(매니저는 이것만 씀, design.md 4.2)
+            w->integration = normalize_integration(jget(t, "integration"), tname, w->id, &ierr);
+            if (!ierr.empty()) {
+                w->integration_error = ierr;
+                PM_WARN("%s: integration skipped: %s", w->id.c_str(), ierr.c_str());
+            }
+        }
         try {
             const Json builtin = jget(t, "builtin").is_object() ? jget(t, "builtin") : Json::object();
             auto cfg = w->files->read_config();
@@ -364,6 +350,8 @@ Json Supervisor::status(const Worker& w, double now) const {
     s["exec"] = w.exec_path;
     s["peers"] = w.peers;
     s["inputs"] = inputs_status ? inputs_status(w.id) : Json::object();
+    s["integration"] = w.integration;
+    s["integration_error"] = w.integration_error;
     s["desired_state"] = w.desired_state;
     s["actual_state"] = w.actual;
     s["pid"] = w.has_proc() ? Json(w.pid) : Json(nullptr);

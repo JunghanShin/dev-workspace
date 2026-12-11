@@ -97,6 +97,8 @@ const std::vector<ManagerRoute>& manager_routes() {
         // 연결 선언(design.md 6.6.7.4, docs/command-path.md 4.1): 본문은 connections.json 전체
         {"GET", {"connections"}, "get_connections", 200, "", false},
         {"PUT", {"connections"}, "set_connections", 200, "connections", false},
+        // 매니저 연동(design.md 4.2): 등록 때 읽은 워커 선언(정규화)과 틀린 선언
+        {"GET", {"integration"}, "get_integration", 200, "", false},
     };
     return t;
 }
