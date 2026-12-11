@@ -35,7 +35,7 @@
 | 쓰는 곳 | 가져가는 것 | 할 일 |
 |---|---|---|
 | 워크스페이스 안 | 전부 | 그대로 |
-| 다른 보드에서 단독 실행 | ① + ② | `workspace/` 삭제, `-DWORKER_WORKSPACE=OFF`로 빌드. 실행 방법·설정 파일·명령은 같다 |
+| 다른 보드에서 단독 실행 | ① + ② | `-DWORKER_WORKSPACE=OFF`로 빌드(아래 "단독 실행"). 실행 방법·설정 파일·명령은 같다 |
 | 기능만 다른 프로그램에 | ① | `lib/<모듈>/core/` 복사 |
 
 ## 폴더 구성
@@ -288,6 +288,23 @@ Manager가 SIGHUP을 보내면 호스트가 설정 파일을 다시 읽어 바�
 4. `test/test_worker.cpp`: 가짜 장치 모드로 띄워 붙는지(예: 틀의 3단계)
 
 호스트가 가짜 장치를 자식으로 띄우고(죽으면 2초 뒤 다시), 워커 상태·화면에 "가상"으로 표시한다. 모듈은 보통 설정만 다르고, 필요하면 `host()->sim()`.
+
+## 단독 실행 (워크스페이스 없이, libworker `PROTOCOL.md`)
+
+워커 폴더 하나만 있으면 된다. 붙는 쪽이 볼 규칙은 `lib/libworker/PROTOCOL.md`, 무엇을 주고받는지는 `io.json`·`io/`.
+
+```bash
+lib/libworker/tools/standalone/install-standalone.sh .            # 지금 폴더에 <이름>/ (bin, config.json, io, <이름>.service, run.sh)
+<이름>/run.sh                                                     # 앞에서 띄우기
+<이름>/bin/worker-cli --worker <이름> status                       # 상태
+<이름>/bin/worker-cli --worker <이름> call source.set_rate hz=20   # 명령(이름은 io/self.json)
+<이름>/bin/worker-cli --worker <이름> watch source                 # 스트림
+```
+
+- 설정: `<이름>/config.json`(프리셋 `default`에서 만듦, `--preset`으로 고름. 다시 설치해도 덮어쓰지 않음)
+- 서비스: `<이름>/<이름>.service` — `Type=notify`·`WatchdogSec=10`(처리 루프가 멈추면 systemd가 다시 띄움)·`Restart=on-failure`(설정 오류 exit 1은 다시 띄우지 않음). 등록은 파일 맨 위 줄대로(sudo). 소켓은 `/run/<이름>/`이라 CLI는 `XDG_RUNTIME_DIR=/run/<이름> worker-cli …`
+- 다른 언어에서 붙기: Python은 `python/workspace_worker.py`(`send_command`, `Subscriber`), 그 밖은 PROTOCOL.md 3·4대로 소켓에 JSON 한 줄
+- 검사: `dev/standalone-check.sh`(워크스페이스 `dev/check.sh`가 부름)
 
 ## Python 워커
 

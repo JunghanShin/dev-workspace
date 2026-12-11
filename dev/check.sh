@@ -8,6 +8,7 @@
 # Python: manager/test_schema.py(스키마·프리셋), dev/test_workers.py(워커 폴더 구성·사본 라이브러리·패널 id·Python 도우미·정의 파일 형식), dev/test_io_output.py(빌드 뒤 출력 대조),
 # Python 도구: workers/_template/python/test_comm.py(Python ↔ C++ 워커 통신, 틀 빌드 뒤)
 # 빌드: process-manager·게이트웨이·시스템 모니터(monitor), workers/_template + workers/*/ 마다 cmake → ctest, 결과는 /tmp/workspace-check/<저장소 폴더>/<워커>-<ON|OFF>
+# 단독 설치: dev/standalone-check.sh(틀을 install-standalone.sh로 설치 → systemd 알림·worker-cli)
 # ThreadSanitizer(제공 도구, design.md 6.6.9 ③): libworker·libframebus 단위·스트레스 시험, 템플릿과 모든 워커의 시험을 TSan 빌드로.
 #   워커가 빼려면 그 시험에 CTest 라벨 no_tsan(set_tests_properties(<시험> PROPERTIES LABELS no_tsan))
 # 새 워커: 틀로 보통·영상 워커를 만들어 검사·빌드·시험(dev/new-worker-check.sh — 틀이 기준을 지키는 워커를 만드는가)
@@ -138,6 +139,9 @@ if (( ! QUICK )); then
       fi
     done
   done
+  # 단독 설치(libworker PROTOCOL.md): 틀을 폴더 하나에 설치해 systemd 알림·worker-cli 확인
+  step "단독 설치"
+  if out="$(bash "$ROOT/dev/standalone-check.sh" "$OUT/standalone" 2>&1)"; then echo "$out" | tail -1; else echo "$out" | tail -5; fail+=("standalone"); fi
   # Python 워커 통신 도구 ↔ C++ 워커(틀 example-worker): 구독·명령·데이터 버스, 반대 방향(design.md 6.6.7)
   step "Python 통신 도구 ↔ C++"
   run_py test_comm "$ROOT/workers/_template/python" test_comm

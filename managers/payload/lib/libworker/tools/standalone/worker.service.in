@@ -1,0 +1,28 @@
+# 워커 단독 서비스 예시(PROTOCOL.md 1·2·6). install-standalone.sh가 @…@를 채워 <설치 폴더>/<이름>.service로 만든다.
+# 등록: sudo cp <이름>.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now <이름>
+[Unit]
+Description=@NAME@ worker (standalone)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# 초기화가 끝나면 READY=1, 처리 루프가 살아 있는 동안 1 s마다 WATCHDOG=1(단독 빌드, NOTIFY_SOCKET)
+Type=notify
+NotifyAccess=main
+WatchdogSec=10
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/bin/@EXEC@ --config @DIR@/config.json
+# 소켓 자리: /run/@NAME@/<id>.sock, <id>.stream.sock (CLI: XDG_RUNTIME_DIR=/run/@NAME@ worker-cli --worker <id> status)
+RuntimeDirectory=@NAME@
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/@NAME@
+# 설정 오류(exit 1)는 다시 띄워도 같으므로 멈춘 채 둔다
+Restart=on-failure
+RestartSec=2
+RestartPreventExitStatus=1
+TimeoutStopSec=10
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

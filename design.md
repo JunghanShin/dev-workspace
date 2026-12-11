@@ -1210,7 +1210,7 @@ workers/<워커>/workspace/panel/       워커 패널(id = panel.json "id")
 
 ```json
 {
-  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.23.0", "sim": false,
+  "id": "example", "type": "example_worker", "autostart": false, "preset": "default", "temp": false, "libworker": "0.24.0", "sim": false,
   "exec": "/home/user/dev-workspace/workers/example/workspace/bin/example-worker",
   "desired_state": "running", "actual_state": "running",
   "pid": 3884, "last_exit_code": null, "last_signal": null, "last_error": null,
@@ -1242,6 +1242,7 @@ workers/<워커>/workspace/panel/       워커 패널(id = panel.json "id")
 ## 9. 프로세스 계약 (워크스페이스 ↔ 워커)
 
 워커가 무슨 언어로 무엇을 하든 Manager가 보는 것은 이 장뿐이다. 템플릿의 호스트(libworker)가 모두 구현한다. Python 워커는 도우미(`workers/_template/python/workspace_worker.py`)를 복사해 쓴다.
+워커 쪽 요약(워커 폴더에 함께 가는 통신 규칙, 단독 사용 포함)은 `workers/_template/lib/libworker/PROTOCOL.md` — 이 장·6.6.7을 바꾸면 함께 고친다.
 
 ### 9.1 Spawn
 
@@ -1292,7 +1293,7 @@ stdout/stderr는 Manager가 `<데이터>/state/logs/{id}.log`로 직접 리다�
 | spawn보다 먼저 온 것 | 빨리 뜨는 워커는 Manager가 spawn을 마치기(pid를 기록하기) 전에 READY를 보낼 수 있다. 짝 없는 heartbeat는 pid별로 10 s 보관했다가 spawn 직후 처리한다 |
 
 ```text
-READY=1 id=example libworker=0.23.0
+READY=1 id=example libworker=0.24.0
 WATCHDOG=1 id=example progress=1834 config_version=4 source_seq=1834 peer_link=1
 ```
 

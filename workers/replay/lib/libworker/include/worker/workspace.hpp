@@ -3,7 +3,8 @@
 // 워커 코드가 워크스페이스에 닿는 곳은 여기 하나다. 빌드 옵션으로 구현을 고른다:
 //   WORKER_WORKSPACE=ON  (기본) src/workspace/workspace.cpp: Manager heartbeat(WORKSPACE_NOTIFY_SOCKET),
 //                        데이터 폴더 기준 소켓 경로(WORKSPACE_DATA), WORKSPACE_WORKER_ID
-//   WORKER_WORKSPACE=OFF src/standalone.cpp: heartbeat 없음, 소켓은 $XDG_RUNTIME_DIR 또는 /tmp
+//   WORKER_WORKSPACE=OFF src/standalone.cpp: 소켓은 $XDG_RUNTIME_DIR 또는 /tmp, heartbeat는 systemd NOTIFY_SOCKET이 있을 때만
+//                        READY=1·WATCHDOG=1(sd_notify, 단독 서비스 Type=notify·WatchdogSec, PROTOCOL.md 6)
 // 워크스페이스 밖에서 쓸 때는 OFF로 빌드하고 워커의 workspace/ 폴더를 지우면 된다. 나머지 코드는 같다.
 #pragma once
 
@@ -16,7 +17,8 @@ namespace worker {
 // 이 빌드에 워크스페이스 연동이 들어 있는지(WORKER_WORKSPACE)
 bool workspace_build();
 
-// Manager heartbeat(READY, WATCHDOG 한 줄). 연동이 없거나 WORKSPACE_NOTIFY_SOCKET이 없으면(단독 실행) 보내지 않는다
+// heartbeat(READY, WATCHDOG 한 줄). 연동(ON): WORKSPACE_NOTIFY_SOCKET → Manager, 없으면 보내지 않음.
+// 단독(OFF): NOTIFY_SOCKET(systemd) → 앞 칸(READY=1·WATCHDOG=1)만, 없으면 보내지 않음
 class Notifier {
 public:
     Notifier();
@@ -31,6 +33,7 @@ public:
 private:
     int fd_ = -1;
     sockaddr_un addr_{};
+    unsigned len_ = sizeof(sockaddr_un);  // 단독(NOTIFY_SOCKET 추상 이름)은 이름 길이까지만
 };
 
 // 설정 파일에 id가 없을 때 쓸 id(연동: WORKSPACE_WORKER_ID). 없으면 빈 문자열(→ 설정 파일 이름)

@@ -1,10 +1,12 @@
 # libworker: C/C++ 워커 공통 뼈대
 
-워크스페이스 워커 계약(`design.md` 6.6, 9장)을 지키는 데 필요한 부분만 모은 정적 라이브러리. **워크스페이스에 의존하지 않는다.** Manager가 있으면 heartbeat를 보내고, 없으면(단독 실행) 보내지 않는 것 말고는 같은 코드로 돈다.
+워크스페이스 워커 계약(`design.md` 6.6, 9장)을 지키는 데 필요한 부분만 모은 정적 라이브러리. **워크스페이스에 의존하지 않는다.** heartbeat를 받는 곳(연동: Manager, 단독: systemd `NOTIFY_SOCKET`)과 소켓 기본 자리 말고는 같은 코드로 돈다.
+
+**워커에 붙는 쪽이 볼 통신 규칙은 [`PROTOCOL.md`](PROTOCOL.md) 하나**(실행·소켓 경로·명령·스트림·오류·heartbeat·정의와 버전·클라이언트).
 
 | 헤더 | 내용 |
 |---|---|
-| `worker/workspace.hpp` | **워크스페이스 연동(③층)이 닿는 유일한 곳**: Manager heartbeat(`Notifier`), 소켓 기본 경로(`default_command_socket`/`default_stream_socket`), `workspace_data_dir`, `WORKSPACE_WORKER_ID`. 빌드 옵션 `WORKER_WORKSPACE`(기본 ON: `src/workspace/workspace.cpp`, OFF: `src/standalone.cpp` — heartbeat 없음, 소켓은 `$XDG_RUNTIME_DIR`·`/tmp`) |
+| `worker/workspace.hpp` | **워크스페이스 연동(③층)이 닿는 유일한 곳**: Manager heartbeat(`Notifier`), 소켓 기본 경로(`default_command_socket`/`default_stream_socket`), `workspace_data_dir`, `WORKSPACE_WORKER_ID`. 빌드 옵션 `WORKER_WORKSPACE`(기본 ON: `src/workspace/workspace.cpp`, OFF: `src/standalone.cpp` — heartbeat는 systemd `NOTIFY_SOCKET`이 있을 때만 `READY=1`·`WATCHDOG=1`, 소켓은 `$XDG_RUNTIME_DIR`·`/tmp`) |
 | `worker/host.hpp` | **호스트와 모듈**(모듈은 `host()`로 붙은 호스트를 앎, `thread_stall_default`)(design.md 6.6.3): `Host`가 실행 인자·설정(모듈 칸 나눠 주기)·워치독·스레드 감시·heartbeat·명령 소켓(배달, `get_status` 모으기)·종료를 맡고, `Module`(이름, `configure`, `reconfigure`(바로 적용, SIGHUP → `reload_file`), `start`, `add_pollfds`/`on_poll`/`on_timer`/`next_wakeup`, `handle`, `status`, `metrics`, `failed`, `stop`)을 붙인다. `Metrics`(지표 접두어), `alias`(예전 명령 이름), `legacy_keys`(예전 설정), `call_module`(모듈 시험), `libworker_version()`(READY의 `libworker=`, 버전은 CMakeLists `project(... VERSION)`). **기본 안전망**(항상 켜짐, design.md 6.6.9 ②): 모든 진입점 예외 잡기(명령은 오류 응답, `on_timer`·`on_poll` 연달아 3번이면 exit 4, `worker::Fatal`은 바로), 루프 시간 지표 `host_loop_ms`, 멈춘 스레드가 이어지면 워치독보다 먼저 `safe_state()` 뒤 exit 4, `get_status`의 `runtime`. 호스트 키 `stages`, `loop_budget_ms` |
 | `worker/config.hpp` | 설정 파일 읽기(`{"id", "config_version", "config"}`, id 없으면 `WORKSPACE_WORKER_ID` → 파일 이름), 키·타입 검사, 명령 소켓 기본 경로 |
 | `worker/command_server.hpp` | 명령 소켓 서버(9.6). 논블로킹, 단일 스레드 이벤트 루프용 |
@@ -19,6 +21,8 @@
 | `worker/thread.hpp` | `WorkerThread`(이름 있는 스레드. 이름은 운영체제 스레드 이름으로도 붙음(15자, 규칙 `<모듈>.<역할>`), 정지 요청, `beat()`, 예외 → `failed()`), `ThreadWatch`(스레드 멈춤 감지, `all_alive()`일 때만 워치독 갱신. 실행 중 언제 등록해도 안전, 할 일을 다 하고 끝난 스레드는 검사에서 빠짐). 제공 도구: `ThreadOptions`(실시간·nice·CPU 고정)를 `set_options` 또는 `apply_thread_options`로. 권한이 없으면 경고하고 보통으로 계속, `info()`에 적용 결과 |
 | `third_party/nlohmann/json.hpp` | JSON (v3.11.3, MIT) |
 | `tools/run-workers.sh` | 워커 여러 개를 워크스페이스 없이 함께 띄우고 함께 내리는 셸 |
+| `tools/worker-cli.cpp` | 공용 CLI `worker-cli`: 어느 워커에나 `status`, `call <명령> 키=값`, `watch [주제]`(PROTOCOL.md 8). 단독 빌드면 `bin/`에 설치 |
+| `tools/standalone/` | 단독 설치: `install-standalone.sh <워커 폴더> [--dest DIR]`(기본 지금 폴더에 `<이름>/`: `bin/`·`config.json`·`io/`·`<이름>.service`·`run.sh`), `worker.service.in`(Type=notify, WatchdogSec, Restart=on-failure) |
 
 ## 워커 내부 구조 (병렬 파이프라인, design.md 6.6.1)
 

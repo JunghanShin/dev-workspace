@@ -4,7 +4,7 @@
 #     target_link_libraries(<워커> PRIVATE worker)
 # 사본은 원본과 같아야 한다(dev/test_workers.py LibCopies 가 바이트로 비교). 원본을 고치면 모든 사본에 덮어쓰고 그 워커를 시험한다.
 cmake_minimum_required(VERSION 3.16)
-project(libworker VERSION 0.23.0 LANGUAGES CXX)
+project(libworker VERSION 0.24.0 LANGUAGES CXX)
 
 # 워크스페이스 연동(heartbeat, 데이터 폴더 기준 소켓 경로). 워크스페이스 밖에서 쓰면 -DWORKER_WORKSPACE=OFF
 option(WORKER_WORKSPACE "workspace integration (Manager heartbeat, data-folder socket paths)" ON)
@@ -74,6 +74,17 @@ if(NOT COMMAND worker_io)
         configure_file("${out}.new" "${out}" COPYONLY)
         target_sources(${target} PRIVATE "${out}")
     endfunction()
+endif()
+
+# 공용 CLI(PROTOCOL.md 8): 어느 워커에나 명령·상태·스트림. 단독 빌드(OFF)면 워커 실행 파일 옆(bin/)에 설치,
+# 연동 빌드는 만들기만 한다(확정 실행 파일 bin/에 넣지 않음 — 워크스페이스는 화면·REST가 있다)
+if(NOT TARGET worker-cli)
+    add_executable(worker-cli ${CMAKE_CURRENT_SOURCE_DIR}/tools/worker-cli.cpp)
+    target_link_libraries(worker-cli PRIVATE worker)
+    target_compile_options(worker-cli PRIVATE -Wall -Wextra -Wpedantic)
+    if(NOT WORKER_WORKSPACE)
+        install(TARGETS worker-cli RUNTIME DESTINATION bin)
+    endif()
 endif()
 
 # 이 폴더에서 직접 빌드할 때만 단위 시험(jetson-build --test). 워커가 add_subdirectory로 쓸 때는 만들지 않는다
