@@ -1450,7 +1450,7 @@ e2e는 행마다 결과를 적고(`PASS`/`FAIL`, 걸린 시간) 장부의 기대
 | 공통 패키지 | python3, openssh-server, util-linux(`setpriv`), curl 등(없을 때만) |
 | 전원 모드 | Jetson이면 MAXN_SUPER(최대 성능, 개발 보드). `--power-mode <이름|keep>`. `install/bin/workspace-power-mode`: 이름 → `/etc/nvpmodel.conf` 번호, 이미 그 모드면 그대로, 재부팅이 필요하면 알림(설치 중 재부팅 안 함) |
 | 워커 시스템 설치 | 모든 워커 폴더(`_` 제외)의 `workspace/install.sh`(udev, 패키지, SDK). 묻지 않는다. 워커를 등록하지 않는다(6.3.1). 워커 내용은 모른다. 하나가 실패해도 나머지 설치, 끝에 실패 목록 |
-| 미디어 서버 | MediaMTX 서비스 |
+| 선택 부품 | `install/components.json`의 부품 전부(미디어 서버 MediaMTX `media`, 원격 중계 ffmpeg `media_relay`). 개발은 들고 갈 수 있는 것을 다 깐다 — 제품은 11.4, 상세 `docs/components.md` |
 | 서비스 파일 | `/etc/systemd/system/workspace.service`(`ExecStart=… workspace-start.sh --service`). 워크스페이스를 옮기면 다시 실행 |
 
 - 계정, 설정·상태 폴더, 코드 복사는 하지 않는다. 경로에 공백 불가
@@ -1542,6 +1542,8 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 제품 묶음 정의: 프로필 폴더의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`, `ports`(`rest`·`https`, 기본 8080·8443).
 같은 보드에 제품 여럿(기준 C14): 이름이 폴더(`/opt/<이름>`)·서비스 단위·데이터(소켓·nginx·설정)를 가르고, 포트는 `ports` 로 달리 선언한다 — `install.sh` 가 다른 제품과 겹치거나 이미 듣는 포트면 멈춘다(`dev/e2e-product.sh` 나란히 설치). MediaMTX(`workspace-mediamtx.service`)는 보드에 하나로 함께 쓴다.
 
+**선택 부품**(`docs/components.md`, 설계·구현 전): 제품에는 든 워커가 `worker-types.json` `needs`로 선언한 부품만 싣는다(사람이 고르지 않음). 빌드가 `needs`를 합쳐 그 부품만 묶음·SBOM에 넣고 `install.sh`가 설치, 지울 때 다른 제품이 쓰면 남긴다. Manager는 선언한 부품이 없으면 그 워커를 띄우지 않는다(`needs_missing`).
+
 **화면의 제품 빌드**(개발 모드에서만): 설정 > 워크스페이스의 [제품 빌드] → 모달 세 단계. ① 점검(프로필·전원 모드 고르기, 위 점검 항목, 빨간 줄이 있으면 시작 못 함) ② 진행(진행 막대·단계·경과 시간, 자세한 로그, 취소) ③ 완료(파일·크기·SHA-256, [내려받기]). 창을 닫아도 빌드는 계속되고 다시 열면 진행 화면, 한 번에 하나. 깃에 올린 그대로 빌드하므로 화면에서 적용만 한 임시 설정은 들어가지 않는다. 빌드하는 동안(약 2분) 보드 CPU를 많이 쓴다(개발을 멈추고 빌드). REST `/system/product-build`(`GET` 상태, `GET …/check?profile=`, `POST {profile}`, `DELETE` 취소, `GET …/download`)가 PC 명령과 같은 `dev/build_product.py --local`을 자식으로 돌리고 표준 출력의 `##PROGRESS`·`##RESULT`·`##ERROR` 줄로 상태를 만든다.
 
 명령 주체(제어 UI와 외부 운용 인터페이스가 동시에 명령할 때)는 플랫폼이 정하지 않는다. 운용 인터페이스는 워커 하나이고 REST는 클라이언트 하나다. 필요하면 운용 절차나 운용 인터페이스 워커 설계에서 정한다.
@@ -1565,6 +1567,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 | 프레임 버스(데이터 버스) | CPU 공유 메모리, 영상·원시 레코드, Latest·InOrder. NvBufSurface는 미결 |
 | 데이터 버스 녹화·재생 | 구현(`workers/replay`, 녹화 → 재생 왕복 시험) |
 | 계층과 매니저(4.1, `docs/layers.md`) | 구현: 매니저 6개(record·status·mission·payload·fault·config) 기본 탑재, 명령 길 검사 `enforce`, 명령 임대. 그 위에 더한 기능은 `docs/managers-next.md` |
+| 선택 부품(`docs/components.md`: 워커 `needs`, 제품은 필요한 부품만) | 설계. 구현 전 — 지금은 개발 설치가 MediaMTX를 늘 깔고, 제품 묶음은 보드에 따로 깔려 있다고 가정 |
 | 워커 | 세 워커 모두 템플릿 규칙 충족(유닛·모듈·워커 시험, 설계서 3장 ICD, 미준수 목록 없음) |
 
 결정과 그 이유는 `docs/decisions.md`, 지난 단계는 git 기록.
@@ -1668,6 +1671,7 @@ heartbeat 송신 주기 1 s. 초기화가 `watchdog_sec`보다 오래 걸리면 
 |---|---|
 | 설치·사용법, 프로필 만들기 | README.md, install/README.md |
 | 데이터 폴더 설정 파일 하나하나 | docs/config.md |
+| 선택 부품(미디어 서버 등)과 워커 `needs` | docs/components.md |
 | 계층과 매니저(규칙·책임·순서) | docs/layers.md |
 | 매니저 공통 틀(배치·입력·명령 길) | docs/managers.md |
 | 화면 패널 만들기, 디자인 규칙 | ui/README.md |
