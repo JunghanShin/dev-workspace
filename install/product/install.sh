@@ -16,6 +16,8 @@
 #   PREFIX/data/              설정·상태·로그·기록(워커 실행 계정 소유). 처음 설치할 때 프로필로 채우고 첫 계정(admin)·원격 화면 토큰을 만든다
 #   /etc/systemd/system/<이름>.service   자동 시작·자동 재시작(Restart=always), 제품 모드 환경
 #   전원 모드: 제품 빌드에서 고른 모드(PRODUCT_POWER_MODE, keep이면 건드리지 않음)를 맞춘다
+#   선택 부품: 묶음의 COMPONENTS(든 워커가 needs 로 선언한 것, docs/components.md)만 설치. 미디어 서버 실행 파일은
+#     MEDIA_HOME(/opt/workspace-media, 이 보드의 제품들이 함께 씀). 지울 때 다른 제품이 쓰면 남긴다
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -40,6 +42,8 @@ while (( $# )); do
   esac
   shift
 done
+MEDIA_HOME=/opt/workspace-media
+comp_env() { env WORKSPACE_ROOT="$1" WORKSPACE_DATA="$DATA" WORKSPACE_OWNER="${OWNER:-root}" MEDIA_HOME="$MEDIA_HOME" MEDIA_KEEP_UNIT=1 "${@:2}"; }
 UNIT="$NAME.service"
 UNIT_FILE="/etc/systemd/system/$UNIT"
 DATA="$PREFIX/data"
@@ -102,6 +106,15 @@ case "$ACTION" in
     rm -f "$UNIT_FILE" "/etc/systemd/system.conf.d/$NAME-watchdog.conf"
     systemctl daemon-reexec
     systemctl daemon-reload
+    # 선택 부품: 이 보드의 다른 제품(/opt/*/current/COMPONENTS)이 쓰지 않는 것만 지운다
+    if [[ -f "$PREFIX/current/COMPONENTS" ]]; then
+      while IFS=$'\t' read -r cname cinst; do
+        [[ -n "$cname" ]] || continue
+        users="$(grep -lP "^$cname\t" /opt/*/current/COMPONENTS 2>/dev/null | grep -v "^$PREFIX/current/" || true)"  # 다른 제품 없으면 빈 값
+        if [[ -n "$users" ]]; then log "component $cname kept (used by: $(echo $users | tr ' ' ','))"
+        else comp_env "$PREFIX/current" bash "$PREFIX/current/$cinst" --uninstall || log "warning: component $cname uninstall failed"; fi
+      done < "$PREFIX/current/COMPONENTS"
+    fi
     rm -rf "$PREFIX/releases" "$PREFIX/current" "$PREFIX/previous"
     if (( PURGE )); then rm -rf "$DATA" "$PREFIX/backups"; rm -f "$PREFIX/release.pub" "$PREFIX/first-account.txt"; rmdir "$PREFIX" 2>/dev/null || true; log "removed with data"  # rmdir: 다른 판이 남아 있으면 폴더는 둔다
     else log "removed (data kept: $DATA)"; fi
@@ -209,6 +222,13 @@ for inst in "$REL"/workers/*/workspace/install.sh; do
   if WORKSPACE_ROOT="$REL" WORKSPACE_DATA="$DATA" WORKSPACE_OWNER="$OWNER" bash "$inst"; then log "worker $w installed"
   else log "warning: worker $w install failed"; fi
 done
+
+# 선택 부품(docs/components.md): 든 워커가 선언한 것만. 이미 있으면(다른 제품·수동 설치) 각 스크립트가 건너뛴다
+while IFS=$'\t' read -r cname cinst; do
+  [[ -n "$cname" ]] || continue
+  if comp_env "$REL" bash "$REL/$cinst"; then log "component $cname installed"
+  else log "warning: component $cname install failed (workers that need it stay disabled)"; fi
+done < <(cat "$REL/COMPONENTS" 2>/dev/null)
 
 # 전원 모드(제품 빌드에서 고름)
 if [[ "$POWER_MODE" != keep ]]; then

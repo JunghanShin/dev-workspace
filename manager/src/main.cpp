@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
     const pm::Json wd = settings["worker_defaults"];
     pm::Json types = pm::load_types(settings["types_file"].get<std::string>(), settings["types_dir"].get<std::string>(), wd, root);
     pm::add_builtin_types(types, wd, root);
-    pm::mark_requirements(types);
+    pm::mark_requirements(types, root);
     const std::set<std::string> module_ctl = pm::module_controls(types);
     std::set<std::string> api_workers = pm::manager_api_workers(types);
     api_workers.insert(module_ctl.begin(), module_ctl.end());  // 모듈 운용 매니저도 쓰기 소켓

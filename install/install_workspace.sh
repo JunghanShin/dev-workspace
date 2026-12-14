@@ -1,8 +1,8 @@
 #!/bin/bash
 # 워크스페이스 보드 브링업 (design.md 11.1). 시스템에 남기는 것은 최소한이다:
 #   - systemd 서비스 파일 1개(/etc/systemd/system/workspace.service): 부팅 시 워크스페이스의 workspace-start.sh 실행
-#   - 로컬 미디어 서버 서비스 파일 1개(/etc/systemd/system/workspace-mediamtx.service): install_mediamtx.sh.
-#     이미 설치되어 있으면(수동 설치 포함) 건너뛴다. 실행 파일은 워크스페이스, 설정은 데이터 폴더. 원격 중계용 ffmpeg(없을 때만 apt)
+#   - 선택 부품 전부(install/components.json, docs/components.md): 개발은 들고 갈 수 있는 것을 다 깐다.
+#     media = 로컬 미디어 서버 서비스 파일 1개(workspace-mediamtx.service, 이미 있으면 건너뜀), media_relay = ffmpeg(없을 때만 apt)
 #   - 의존 패키지(없을 때만 apt): python3, openssh-server, util-linux(setpriv), curl
 #   - Jetson 전원 모드(nvpmodel): 개발 보드는 최대 성능 MAXN_SUPER로(install/bin/workspace-power-mode)
 #   - 워커의 시스템 설치: 고른 워커의 workers/<폴더>/workspace/install.sh (udev 규칙, 패키지, SDK, 워커가 쓰는 서비스)
@@ -255,11 +255,15 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], "*", "worker-types.json")
                 print("warning: built-in %r disabled on this board (missing: %s)" % (name, ", ".join(missing)), file=sys.stderr)
 PY
 
-# ---- 로컬 미디어 서버 MediaMTX (워커 영상 로컬 시청 + 원격 중계, docs/local-ui-media.md) ---------------
-# 이미 설치되어 있으면 건너뛴다. 실패해도 워크스페이스 설치는 계속하고 끝에 알린다
-echo "==== mediamtx"
-mediamtx_failed=no
-WORKSPACE_ROOT="$SRC" WORKSPACE_DATA="$DATA" bash "$HERE/install_mediamtx.sh" || mediamtx_failed=yes
+# ---- 선택 부품(install/components.json, docs/components.md): 개발은 전부 ----------------------------
+# 미디어 서버(media)·원격 중계(media_relay) 등. 이미 있으면 각 스크립트가 건너뛴다. 실패해도 계속하고 끝에 알린다
+failed_components=()
+while IFS=$'\t' read -r cname cinst; do
+  echo "==== component $cname"
+  WORKSPACE_ROOT="$SRC" WORKSPACE_DATA="$DATA" bash "$SRC/$cinst" || failed_components+=("$cname:$cinst")
+done < <(python3 -c 'import json,sys
+for k, v in json.load(open(sys.argv[1])).items():
+    if not k.startswith("_"): print("%s\t%s" % (k, v["install"]))' "$SRC/install/components.json")
 
 # 프로필이 미디어 서버 설정을 바꿨으면, 이미 돌고 있던 서비스에 적용(워커가 쓰는 서비스는 워커 install.sh가 맡음)
 for f in "${changed[@]}"; do
@@ -287,10 +291,10 @@ else
   echo "warning: UI files missing in $SRC/ui/web (workspace copy incomplete?)" >&2
 fi
 failed=no
-if [[ "$mediamtx_failed" == yes ]]; then
-  echo "FAILED: mediamtx (fix, then: sudo bash $HERE/install_mediamtx.sh)" >&2
+for c in "${failed_components[@]}"; do
+  echo "FAILED component ${c%%:*} (fix, then: sudo bash $SRC/${c#*:})" >&2
   failed=yes
-fi
+done
 if (( ${#failed_workers[@]} > 0 )); then
   echo "FAILED workers: ${failed_workers[*]} (fix, then: sudo bash $SRC/workers/<name>/workspace/install.sh)" >&2
   failed=yes

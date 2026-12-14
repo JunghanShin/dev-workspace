@@ -65,7 +65,7 @@ workers/<이름>/
 ├─ tools/                    CLI 도구(있으면)
 ├─ build/                    빌드 결과(git 제외)
 └─ workspace/                워크스페이스 연동 전부. 밖에서 쓰면 폴더째 삭제              ③
-   ├─ worker-types.json      type, 실행 파일 자리(@WORKER_EXEC@), config_schema, live_keys, integration(매니저 연동)
+   ├─ worker-types.json      type, 실행 파일 자리(@WORKER_EXEC@), config_schema, live_keys, needs(선택 부품), integration(매니저 연동)
    ├─ config.json            사용 중 프리셋, 자동 시작 {"active": "default", "autostart": false}
    ├─ presets/<이름>.json    설정 묶음 {"label": "기본", "config": {...}}. 화면에서 저장, 깃에 올라감
    ├─ prepare.sh             시작할 때마다: 실행 파일을 골라 type 등록
@@ -273,6 +273,10 @@ Manager가 SIGHUP을 보내면 호스트가 설정 파일을 다시 읽어 바�
 - `record.topics`: `[{"topic": "<주제>", "interval_ms": n}]` 기록 주기
 
 귀환처럼 다른 워커를 시키는 대응은 적지 않는다 — 운용 쪽(fault-manager 설정 `policy`)이 정한다. 틀린 선언은 이 워커만 연동에서 빠진다(`GET /integration`의 `errors`, 워커 상태 `integration_error`). 본보기는 이 틀의 `worker-types.json`.
+
+## 선택 부품 (`needs`, docs/components.md)
+
+플랫폼의 선택 부품(`install/components.json`: 미디어 서버 `media`, 원격 중계 `media_relay`)을 쓰면 `worker-types.json`의 `needs`에 적는다(예: 영상을 미디어 서버로 보내는 워커는 `["media"]`). 개발 보드에는 전부 깔려 있어 적지 않아도 돌지만, 제품은 이 선언의 합만 싣는다 — 빠뜨리면 그 장비에서 이 워커가 `disabled`(`needs_missing`)가 된다. 장치 SDK·udev처럼 이 워커만 쓰는 것은 `needs`가 아니라 `workspace/install.sh`에서 깐다.
 
 ## 텔레메트리 발행 (화면 실시간 값)
 

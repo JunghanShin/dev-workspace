@@ -4,14 +4,17 @@
 #
 #   sudo bash install_mediamtx.sh          설치(이미 있으면 건너뜀)
 #   bash install_mediamtx.sh --check       상태만 확인. 아무것도 바꾸지 않는다(root 불필요)
+#   sudo bash install_mediamtx.sh --uninstall   우리 서비스가 MEDIA_HOME 의 실행 파일을 쓰면 서비스와 MEDIA_HOME 을 지움(제품 지우기)
 #
-# 시스템에 남기는 것: 서비스 파일 1개(/etc/systemd/system/workspace-mediamtx.service), ffmpeg(원격 중계용, 없을 때만 apt).
-# 실행 파일은 워크스페이스(install/mediamtx/mediamtx, 압축 파일에서 풂)에서 바로 실행하고, 설정은 데이터 폴더에 둔다.
+# 선택 부품 media(docs/components.md). 원격 중계 ffmpeg 는 따로(media_relay, install_media_relay.sh).
+# 시스템에 남기는 것: 서비스 파일 1개(/etc/systemd/system/workspace-mediamtx.service).
+# 실행 파일은 MEDIA_HOME(기본 install/mediamtx, 압축 파일에서 풂)에서 바로 실행하고, 설정은 데이터 폴더에 둔다.
+# 제품 설치는 MEDIA_HOME=/opt/workspace-media(제품 여럿이 함께 씀), MEDIA_KEEP_UNIT=1(이미 있는 서비스는 그대로),
+# WORKSPACE_OWNER(실행 계정, 묶음 폴더는 root 소유라)를 준다.
 #
 # 순서:
 #   1. MediaMTX가 이미 설치되어 있거나 8554 포트를 다른 프로그램이 쓰고 있으면 건드리지 않는다
 #   2. 압축 파일 sha256 확인(공식 배포 checksums.sha256과 같은 값) → 실행 파일 풀기
-#   3. ffmpeg(원격 중계)가 없으면 설치. 실패해도 계속(로컬 시청은 됨)
 #   4. <데이터>/config/mediamtx.yml이 없을 때만 기본값 복사. 있으면 손대지 않는다
 #   5. 서비스 등록·시작
 # 재실행해도 된다. 워크스페이스 경로를 옮겼으면 다시 실행한다(우리 서비스 파일의 경로 갱신).
@@ -27,7 +30,8 @@ UNIT_PATH="/etc/systemd/system/$UNIT"
 VERSION=v1.21.3
 TARBALL="$HERE/mediamtx/mediamtx_${VERSION}_linux_arm64.tar.gz"
 TARBALL_SHA256=27f038237cb5f77a724f6afc58eca2798f2bc4edf9989895631a80eeb41a4fe2
-BIN="$HERE/mediamtx/mediamtx"
+MEDIA_HOME="${MEDIA_HOME:-$HERE/mediamtx}"
+BIN="$MEDIA_HOME/mediamtx"
 BIN_SHA256=a1621ba39c0aa58430809df28263865e37a75bb4d2f1c87e642ddf5f3f67b19d
 CONF="$WORKSPACE_DATA/config/mediamtx.yml"
 DEFAULT_CONF="$HERE/config/mediamtx.yml"
@@ -35,6 +39,21 @@ RTSP_PORT=8554
 
 CHECK=no
 [[ "${1:-}" == --check ]] && CHECK=yes
+
+# ---- --uninstall: 이 MEDIA_HOME 을 쓰는 우리 서비스만 지운다 --------------------------------
+if [[ "${1:-}" == --uninstall ]]; then
+  [[ "$(id -u)" -eq 0 ]] || { echo "Run as root: sudo bash $0 --uninstall" >&2; exit 1; }
+  if [[ -f "$UNIT_PATH" ]] && grep -q "^ExecStart=$BIN " "$UNIT_PATH"; then
+    systemctl disable --now "$UNIT" 2>/dev/null || true  # 이미 멈췄어도 계속
+    rm -f "$UNIT_PATH"
+    systemctl daemon-reload
+    echo "mediamtx: removed $UNIT"
+  else
+    echo "mediamtx: $UNIT does not run $BIN; left as is"
+  fi
+  [[ "$MEDIA_HOME" == "$HERE/mediamtx" ]] || rm -rf "$MEDIA_HOME"
+  exit 0
+fi
 
 log()  { echo "mediamtx: $*"; }
 warn() { echo "mediamtx: warning: $*" >&2; }
@@ -104,7 +123,6 @@ if [[ "$CHECK" == yes ]]; then
   else
     log "config: $CONF (not created yet)"
   fi
-  log "ffmpeg (remote relay): $(command -v ffmpeg || echo 'not installed')"
   exit 0
 fi
 
@@ -116,8 +134,15 @@ if [[ "$WORKSPACE_ROOT" =~ [[:space:]] || "$WORKSPACE_DATA" =~ [[:space:]] ]]; t
   echo "workspace/data path must not contain spaces" >&2
   exit 1
 fi
-OWNER="$(stat -c %U "$WORKSPACE_ROOT")"
-OWNER_GRP="$(stat -c %G "$WORKSPACE_ROOT")"
+OWNER="${WORKSPACE_OWNER:-$(stat -c %U "$WORKSPACE_ROOT")}"
+OWNER_GRP="$(id -gn "$OWNER")"
+
+# 제품(MEDIA_KEEP_UNIT=1): 보드에 하나를 함께 쓴다. 이미 서비스가 있으면 그것을 쓰고 바꾸지 않는다
+if [[ "${MEDIA_KEEP_UNIT:-0}" == 1 && -f "$UNIT_PATH" ]]; then
+  systemctl enable --now "$UNIT" >/dev/null 2>&1 || true  # 켜기만 시도, 상태는 아래 줄로 알림
+  log "shared $UNIT already installed ($(systemctl is-active "$UNIT" 2>/dev/null || true)); not changed"
+  exit 0
+fi
 
 # ---- 2. 실행 파일 -----------------------------------------------------------------------
 if bin_ok; then
@@ -128,20 +153,13 @@ else
     echo "checksum mismatch: $TARBALL is not the official MediaMTX $VERSION release" >&2
     exit 1
   fi
-  tar -xzf "$TARBALL" -C "$(dirname "$BIN")" mediamtx
+  mkdir -p "$MEDIA_HOME"
+  tar -xzf "$TARBALL" -C "$MEDIA_HOME" mediamtx
   bin_ok || { echo "extracted $BIN does not match the tested build" >&2; exit 1; }
-  chown "$OWNER:$OWNER_GRP" "$BIN"
+  [[ "$MEDIA_HOME" != "$HERE/mediamtx" ]] || chown "$OWNER:$OWNER_GRP" "$BIN"  # 제품 MEDIA_HOME 은 root 소유 그대로
   log "extracted $BIN ($VERSION)"
 fi
 chmod 755 "$BIN"
-
-# ---- 3. ffmpeg (원격 중계) -----------------------------------------------------------------
-if ! command -v ffmpeg >/dev/null; then
-  log "installing ffmpeg (remote relay)"
-  export DEBIAN_FRONTEND=noninteractive
-  { apt-get update && apt-get install -y ffmpeg; } \
-    || warn "could not install ffmpeg (offline?). Local view works; remote relay will not until ffmpeg is installed"
-fi
 
 # ---- 4. 설정(없을 때만) --------------------------------------------------------------------
 mkdir -p "$WORKSPACE_DATA/config"
@@ -158,7 +176,7 @@ log "remote relay: ${t:-off} (edit $CONF to change)"
 # ---- 5. 서비스 ----------------------------------------------------------------------------
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
-sed -e "s|@WORKSPACE_ROOT@|$WORKSPACE_ROOT|g" -e "s|@WORKSPACE_DATA@|$WORKSPACE_DATA|g" -e "s|@WORKSPACE_USER@|$OWNER|g" \
+sed -e "s|@MEDIA_BIN@|$BIN|g" -e "s|@WORKSPACE_ROOT@|$WORKSPACE_ROOT|g" -e "s|@WORKSPACE_DATA@|$WORKSPACE_DATA|g" -e "s|@WORKSPACE_USER@|$OWNER|g" \
   "$HERE/systemd/$UNIT" > "$tmp"
 if [[ -f "$UNIT_PATH" ]] && cmp -s "$tmp" "$UNIT_PATH"; then
   systemctl enable "$UNIT" >/dev/null 2>&1

@@ -173,6 +173,25 @@ def is_local(arg_local, benv):
 
 # ---- 빌드 전 점검(화면 1단계와 같은 것) ------------------------------------------------------------
 
+def component_defs():
+    """선택 부품 정의(install/components.json, docs/components.md). '_'로 시작하는 키는 설명"""
+    d = json.load(open(os.path.join(ROOT, "install", "components.json"), encoding="utf-8"))
+    return {k: v for k, v in d.items() if not k.startswith("_")}
+
+
+def product_components(product):
+    """(제품에 실을 부품 이름 목록, 모르는 이름 목록): 든 워커의 worker-types.json needs 합"""
+    need = set()
+    for w in product.get("workers", {}):
+        tf = os.path.join(ROOT, "workers", w, "workspace", "worker-types.json")
+        if os.path.exists(tf):
+            for decl in json.load(open(tf, encoding="utf-8")).values():
+                if isinstance(decl, dict):
+                    need.update(n for n in decl.get("needs", []) if isinstance(n, str))
+    defs = component_defs()
+    return sorted(need & set(defs)), sorted(need - set(defs))
+
+
 def check(product, local, allow_dirty=False, out=None):
     """[{key, label, ok, detail}] — 하나라도 ok=False면 빌드하지 않는다. info는 워커 정보(빌드가 씀)"""
     items, info = [], {}
@@ -222,6 +241,10 @@ def check(product, local, allow_dirty=False, out=None):
         add("worker:" + w, msg("srv.build.chk.release", "{0} release", w), not problem,
             problem or msg("srv.build.chk.source_preset", "source {0} · preset {1}", src, preset_name))
         info[w] = {"preset": preset_name, "autostart": bool(opt.get("autostart", True)), "source_commit": src}
+    comps, unknown = product_components(product)
+    add("components", msg("srv.build.chk.components", "optional components (worker needs)"), not unknown,
+        msg("srv.build.chk.unknown_component", "unknown component: {0} (install/components.json)", ", ".join(unknown)) if unknown
+        else (", ".join(comps) or msg("srv.build.chk.no_components", "none")))
     if local and not APPS:  # 컴파일할 Python 앱이 없으면 Nuitka·pip·gcc 는 필요 없다 — 심볼 제거(strip)만
         missing = [t for t in ("strip",) if not shutil.which(t)]
         add("tools", msg("srv.build.chk.strip", "symbol removal (strip)"), not missing,
@@ -349,6 +372,17 @@ def stage_tree(product, info, stage, version):
             if os.path.isfile(mf) and "worker_types" in json.load(open(mf, encoding="utf-8")):
                 continue
             shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+    # 선택 부품(docs/components.md): 정의는 늘(Manager가 needs를 확인), 파일은 든 워커가 선언한 부품만(깃에 올린 것만)
+    cp("install/components.json")
+    comps = product_components(product)[0]
+    defs = component_defs()
+    for c in comps:
+        for rel in defs[c].get("files", []):
+            for f in git("ls-files", "--", rel).splitlines():
+                cp(f)
+    with open(os.path.join(stage, "COMPONENTS"), "w") as f:
+        for c in comps:
+            f.write("%s\t%s\n" % (c, defs[c]["install"]))
     cp("install/product/install.sh", "install.sh")
     cp("install/product/verify-bundle.sh", "verify-bundle.sh")
     for name, val in (("PRODUCT_NAME", product["name"]), ("VERSION", version),
@@ -402,10 +436,14 @@ def binaries_and_sbom(stage, product, version, commit):
              for t in THIRD_PARTY]
     for rel, b in sorted(bins.items()):
         comps.append({"type": "application", "name": rel, "version": version, "hashes": [{"alg": "SHA-256", "content": b["sha256"]}]})
+    carried = product_components(product)[0]  # 실은 선택 부품만(docs/components.md)
     mm = re.search(r"^VERSION=(\S+)", open(os.path.join(ROOT, "install", "install_mediamtx.sh"), encoding="utf-8").read(), re.M)
-    if mm:
+    if mm and "media" in carried:
         comps.append({"type": "application", "name": "mediamtx", "version": mm.group(1), "licenses": [{"license": {"id": "MIT"}}],
-                      "description": "installed separately (install/install_mediamtx.sh, sha256 pinned)"})
+                      "description": "component media (install/install_mediamtx.sh, sha256 pinned)"})
+    if "media_relay" in carried:
+        comps.append({"type": "application", "name": "ffmpeg", "version": "system package", "licenses": [{"license": {"id": "LGPL-2.1-or-later"}}],
+                      "description": "component media_relay (board OS package)"})
     comps.append({"type": "application", "name": "nginx", "version": "system package", "licenses": [{"license": {"id": "BSD-2-Clause"}}],
                   "description": "board OS package (front web server)"})
     sbom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
@@ -575,7 +613,7 @@ def build(a):
         manifest = {"name": product["name"], "version": version, "commit": commit, "profile": a.profile,
                     "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "ui": bool(product.get("ui")),
                     "config_write": bool(product.get("config_write")), "power_mode": product.get("power_mode") or "keep",
-                    "login": login_of(product), "workers": info,
+                    "login": login_of(product), "workers": info, "components": product_components(product)[0],
                     "compiled": not a.skip_compile, "stripped": not a.skip_compile,
                     "note": "binaries[].sha256 = shipped bytes (stripped when compiled); release_sha256 = the tested release (BUILD)",
                     "binaries": binaries_and_sbom(stage, product, version, commit)}

@@ -246,16 +246,58 @@ void add_builtin_types(Json& types, const Json& worker_defaults, const std::stri
     }
 }
 
-void mark_requirements(Json& types) {
+// 선택 부품 하나가 이 기계에 있나(docs/components.md 3장): check 목록 중 하나라도 맞으면 있음
+static bool component_present(const Json& def) {
+    const Json checks = def.value("check", Json::array());
+    if (!checks.is_array()) return false;
+    for (const auto& c : checks) {
+        if (!c.is_object()) continue;
+        if (c.contains("unit")) {
+            const std::string u = py_str(c["unit"]);
+            for (const char* d : {"/etc/systemd/system/", "/lib/systemd/system/", "/usr/lib/systemd/system/"})
+                if (g_fs.exists(d + u)) return true;
+        }
+        if (c.contains("command") && which(py_str(c["command"]))) return true;
+    }
+    return false;
+}
+
+static std::string joined(const std::vector<std::string>& v) {
+    std::string out;
+    for (size_t i = 0; i < v.size(); ++i) out += (i ? ", " : "") + v[i];
+    return out;
+}
+
+void mark_requirements(Json& types, const std::string& root) {
+    // "requires"(도구, 기본 탑재)와 "needs"(선택 부품, docs/components.md). 못 맞추면 _requires_met=false, 이유는 _unmet
+    std::string err;
+    const std::string cpath = join_path(root, "install/components.json");
+    Json comps = Json::object();
+    if (g_fs.exists(cpath)) {
+        if (auto c = read_json_file(cpath, err); c && c->is_object()) comps = *c;
+        else PM_ERROR("components %s unreadable: %s", cpath.c_str(), err.c_str());
+    }
     for (auto it = types.begin(); it != types.end(); ++it) {
-        bool ok = true;
+        std::vector<std::string> tools, missing, unknown;
         const Json req = it->value("requires", Json::array());
         if (req.is_array())
             for (const auto& x : req) {
                 const std::string n = py_str(x);
-                ok = ok && (which(n) || g_fs.exists("/usr/bin/" + n));
+                if (!(which(n) || g_fs.exists("/usr/bin/" + n))) tools.push_back(n);
             }
-        (*it)["_requires_met"] = ok;
+        const Json needs = it->value("needs", Json::array());
+        if (needs.is_array())
+            for (const auto& x : needs) {
+                const std::string n = py_str(x);
+                if (!comps.contains(n)) unknown.push_back(n);
+                else if (!component_present(comps[n])) missing.push_back(n);
+            }
+        std::vector<std::string> why;
+        if (!tools.empty()) why.push_back("needs " + joined(tools));
+        if (!missing.empty()) why.push_back("needs_missing: " + joined(missing));
+        if (!unknown.empty()) why.push_back("unknown component: " + joined(unknown));
+        (*it)["_requires_met"] = why.empty();
+        if (!why.empty()) (*it)["_unmet"] = [&] { std::string o; for (size_t i = 0; i < why.size(); ++i) o += (i ? "; " : "") + why[i]; return o; }();
     }
 }
 

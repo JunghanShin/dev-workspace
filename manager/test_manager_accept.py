@@ -1059,8 +1059,15 @@ class Accept(unittest.TestCase):
         e = self.env({"leg": {}, "brk": {"raw_config_json": "{not json"}, "nopreset": {"autostart": False}},
                      builtins={"mon": ("mon_t", {"builtin": {"id": "mon", "autostart": True, "config": {"k": 1}}}),
                                "tool": ("tool_t", {"builtin": {"id": "tool", "autostart": True},
-                                                   "requires": ["no-such-tool-xyz"]})},
+                                                   "requires": ["no-such-tool-xyz"]}),
+                               # 선택 부품(docs/components.md): 있음·없음·모르는 이름
+                               "vid": ("vid_t", {"builtin": {"id": "vid", "autostart": True}, "needs": ["absent_c"]}),
+                               "vok": ("vok_t", {"builtin": {"id": "vok", "autostart": True}, "needs": ["present_c"]}),
+                               "vtypo": ("vtypo_t", {"builtin": {"id": "vtypo", "autostart": True}, "needs": ["nope"]})},
                      legacy=legacy)
+        write_json(os.path.join(e.root, "install", "components.json"),
+                   {"present_c": {"check": [{"unit": "no-such-xyz.service"}, {"command": "sh"}]},
+                    "absent_c": {"check": [{"unit": "no-such-xyz.service"}, {"command": "no-such-tool-xyz"}]}})
         os.makedirs(os.path.join(e.data, "run"), exist_ok=True)
         os.makedirs(os.path.join(e.data, "state", "workers"), exist_ok=True)
         stale = [os.path.join(e.data, "run", "manager-old.sock"), os.path.join(e.data, "state", "workers", "ghost.json")]
@@ -1095,6 +1102,11 @@ class Accept(unittest.TestCase):
                                       "message": "worker cannot run on this machine (needs no-such-tool-xyz)"})
         e.ok({"op": "stop", "id": "tool"})
         self.assertEqual(e.status("tool")["actual_state"], "disabled")
+        s = e.status("vid")
+        self.assertEqual((s["actual_state"], s["last_error"]), ("disabled", "needs_missing: absent_c"))
+        self.assertEqual(e.rest({"op": "start", "id": "vid"})["error"]["code"], "conflict")
+        self.assertEqual(e.status("vtypo")["last_error"], "unknown component: nope")
+        e.wait_state("vok", "running")
         # 프리셋 파일이 없는 워커: 빈 설정으로 시작 가능, 저장하면 파일이 생김
         e.ok({"op": "start", "id": "nopreset"})
         e.wait_state("nopreset", "running")

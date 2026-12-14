@@ -1,0 +1,15 @@
+{
+  "_doc": "선택 부품(docs/components.md). 개발 설치는 전부, 제품은 든 워커의 worker-types.json needs 합만. check: 하나라도 맞으면 이 기계에 있음",
+  "media": {
+    "install": "install/install_mediamtx.sh",
+    "files": ["install/install_mediamtx.sh", "install/mediamtx", "install/config/mediamtx.yml", "install/systemd/workspace-mediamtx.service"],
+    "check": [{"unit": "workspace-mediamtx.service"}, {"unit": "mediamtx.service"}, {"command": "mediamtx"}],
+    "license": "MIT"
+  },
+  "media_relay": {
+    "install": "install/install_media_relay.sh",
+    "files": ["install/install_media_relay.sh"],
+    "check": [{"command": "ffmpeg"}],
+    "license": "LGPL-2.1-or-later"
+  }
+}

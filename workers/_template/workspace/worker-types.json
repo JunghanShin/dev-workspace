@@ -11,6 +11,7 @@
     "start_timeout_sec": 10,
     "watchdog_sec": 5,
     "stop_timeout_sec": 6,
+    "needs": [],
     "integration": {
       "payload": {
         "group": "examples"

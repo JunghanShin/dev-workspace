@@ -276,15 +276,12 @@ void Supervisor::load() {
             const Json rs = jget(runtime, w->id);
             if (rs == Json("running") || rs == Json("stopped")) w->desired_state = rs.get<std::string>();
             else w->desired_state = w->autostart ? "running" : "stopped";
-            const Json met = jget(t, "_requires_met");  // src가 type을 읽을 때 채움("requires" 도구가 다 있나)
+            const Json met = jget(t, "_requires_met");  // src가 채움: "requires" 도구·"needs" 부품(docs/components.md)
             if (met.is_boolean() && !met.get<bool>()) {
-                // 기본 탑재 워커의 필요 도구가 없는 기계: 띄우지 않는다
+                // 이 기계에 필요한 도구·부품이 없다: 띄우지 않는다
                 w->desired_state = "stopped";
                 w->actual = "disabled";
-                std::vector<std::string> req;
-                for (const auto& r : jget(t, "requires"))
-                    if (r.is_string()) req.push_back(r.get<std::string>());
-                w->last_error = "needs " + join(req, ", ");
+                w->last_error = jget(t, "_unmet");
             }
             w->peers = schema::worker_refs(jget(t, "config_schema"), w->config);
         } else {

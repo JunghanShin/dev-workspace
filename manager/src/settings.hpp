@@ -17,7 +17,7 @@ Json load_types(const std::string& path, const std::string& dir, const Json& wor
 // <root>/*/worker-types.json(기본 탑재)을 더한다(같은 이름이 있으면 그것을 씀)
 void add_builtin_types(Json& types, const Json& worker_defaults, const std::string& root);
 // type마다 "requires" 도구가 다 있는지 → _requires_met
-void mark_requirements(Json& types);
+void mark_requirements(Json& types, const std::string& root);
 // "manager_api": true인 워커 id
 std::set<std::string> manager_api_workers(const Json& types);
 // 모듈 운용 매니저(kind manager + module_control true): 쓰기 소켓, 운용 모드에서도 워커 start·stop

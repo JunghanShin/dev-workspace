@@ -367,7 +367,7 @@ fault · payload · record 매니저  ← 등록부 연동 + 운용 쪽 설정(r
 | SIGALRM(자체 워치독 만료) | 재실행. `last_error=stalled` |
 | 그 밖의 시그널(SIGSEGV, OOM 등) | 재실행. `last_signal` 기록 |
 | 실행 불가(설정 파일 오류) | `actual=error`, spawn 안 함. 파일을 고치고 다시 시작 |
-| 이 기계에서 못 씀(기본 탑재의 `requires` 도구 없음) | `actual=disabled` |
+| 이 기계에서 못 씀(기본 탑재의 `requires` 도구 없음, `needs` 부품 없음·모르는 이름) | `actual=disabled`, `last_error` = `needs <도구>`·`needs_missing: <부품>`·`unknown component: <이름>` |
 
 그 밖의 책임:
 
@@ -665,6 +665,7 @@ dev/new-worker.sh [--video] <폴더> [type]    틀 복사·워커 이름 바꾸�
 | `start_timeout_sec`, `watchdog_sec`, `stop_timeout_sec` | Manager 감시 시간(14.2) |
 | `config_schema` | 설정 화면 폼(6.10) |
 | `live_keys` | 재시작 없이 SIGHUP으로 적용할 칸 `<모듈>.<키>`(또는 모듈 이름 = 그 모듈 전부). 모듈의 `reconfigure`가 반영(6.3) |
+| `needs` | 쓰는 선택 부품 이름 목록(`install/components.json`, 예: `["media"]`). 제품은 이 합만 싣고, 이 기계에 없으면 Manager가 띄우지 않는다(`docs/components.md`) |
 
 | `manager_api` | `true`면 Manager API를 쓰는 워커(6.5). 없으면 일반 워커 |
 
@@ -1542,7 +1543,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 제품 묶음 정의: 프로필 폴더의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`, `ports`(`rest`·`https`, 기본 8080·8443).
 같은 보드에 제품 여럿(기준 C14): 이름이 폴더(`/opt/<이름>`)·서비스 단위·데이터(소켓·nginx·설정)를 가르고, 포트는 `ports` 로 달리 선언한다 — `install.sh` 가 다른 제품과 겹치거나 이미 듣는 포트면 멈춘다(`dev/e2e-product.sh` 나란히 설치). MediaMTX(`workspace-mediamtx.service`)는 보드에 하나로 함께 쓴다.
 
-**선택 부품**(`docs/components.md`, 설계·구현 전): 제품에는 든 워커가 `worker-types.json` `needs`로 선언한 부품만 싣는다(사람이 고르지 않음). 빌드가 `needs`를 합쳐 그 부품만 묶음·SBOM에 넣고 `install.sh`가 설치, 지울 때 다른 제품이 쓰면 남긴다. Manager는 선언한 부품이 없으면 그 워커를 띄우지 않는다(`needs_missing`).
+**선택 부품**(`docs/components.md`): 제품에는 든 워커가 `worker-types.json` `needs`로 선언한 부품만 싣는다(사람이 고르지 않음). 빌드가 `needs`를 합쳐 그 부품만 묶음·SBOM에 넣고 `install.sh`가 설치, 지울 때 다른 제품이 쓰면 남긴다. Manager는 선언한 부품이 없으면 그 워커를 띄우지 않는다(`needs_missing`).
 
 **화면의 제품 빌드**(개발 모드에서만): 설정 > 워크스페이스의 [제품 빌드] → 모달 세 단계. ① 점검(프로필·전원 모드 고르기, 위 점검 항목, 빨간 줄이 있으면 시작 못 함) ② 진행(진행 막대·단계·경과 시간, 자세한 로그, 취소) ③ 완료(파일·크기·SHA-256, [내려받기]). 창을 닫아도 빌드는 계속되고 다시 열면 진행 화면, 한 번에 하나. 깃에 올린 그대로 빌드하므로 화면에서 적용만 한 임시 설정은 들어가지 않는다. 빌드하는 동안(약 2분) 보드 CPU를 많이 쓴다(개발을 멈추고 빌드). REST `/system/product-build`(`GET` 상태, `GET …/check?profile=`, `POST {profile}`, `DELETE` 취소, `GET …/download`)가 PC 명령과 같은 `dev/build_product.py --local`을 자식으로 돌리고 표준 출력의 `##PROGRESS`·`##RESULT`·`##ERROR` 줄로 상태를 만든다.
 
@@ -1567,7 +1568,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 | 프레임 버스(데이터 버스) | CPU 공유 메모리, 영상·원시 레코드, Latest·InOrder. NvBufSurface는 미결 |
 | 데이터 버스 녹화·재생 | 구현(`workers/replay`, 녹화 → 재생 왕복 시험) |
 | 계층과 매니저(4.1, `docs/layers.md`) | 구현: 매니저 6개(record·status·mission·payload·fault·config) 기본 탑재, 명령 길 검사 `enforce`, 명령 임대. 그 위에 더한 기능은 `docs/managers-next.md` |
-| 선택 부품(`docs/components.md`: 워커 `needs`, 제품은 필요한 부품만) | 설계. 구현 전 — 지금은 개발 설치가 MediaMTX를 늘 깔고, 제품 묶음은 보드에 따로 깔려 있다고 가정 |
+| 선택 부품(`docs/components.md`: 워커 `needs`, 제품은 필요한 부품만) | 구현: `install/components.json`(media·media_relay), 개발 설치는 전부, 제품 빌드·설치·지우기는 선언 합만, Manager 시작 확인 |
 | 워커 | 세 워커 모두 템플릿 규칙 충족(유닛·모듈·워커 시험, 설계서 3장 ICD, 미준수 목록 없음) |
 
 결정과 그 이유는 `docs/decisions.md`, 지난 단계는 git 기록.

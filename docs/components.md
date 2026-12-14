@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 대상 | 플랫폼이 제공하지만 모든 장비에 필요하지는 않은 공용 부품(예: 미디어 서버) |
-| 상태 | 설계(구현 전). 구현하면 이 줄과 design.md 12장을 고친다 |
+| 상태 | 구현(design.md 12장) |
 | 바탕 | design.md 11.1(설치)·11.4(제품 빌드), `docs/local-ui-media.md`, `docs/decisions.md` 빌드 |
 
 ## 1. 원칙
@@ -36,22 +36,22 @@ nginx는 워커가 아니라 제품 설정(`product.json` `ui`, HTTPS)에 달린
 {
   "media": {
     "install": "install/install_mediamtx.sh",
-    "files": ["install/mediamtx/", "install/config/mediamtx.yml"],
-    "service": "workspace-mediamtx.service",
-    "check": { "service_active": "workspace-mediamtx.service" },
+    "files": ["install/install_mediamtx.sh", "install/mediamtx", "install/config/mediamtx.yml", "install/systemd/workspace-mediamtx.service"],
+    "check": [{"unit": "workspace-mediamtx.service"}, {"unit": "mediamtx.service"}, {"command": "mediamtx"}],
     "license": "MIT"
   },
   "media_relay": {
     "install": "install/install_media_relay.sh",
-    "check": { "command": "ffmpeg" },
+    "files": ["install/install_media_relay.sh"],
+    "check": [{"command": "ffmpeg"}],
     "license": "LGPL-2.1-or-later"
   }
 }
 ```
 
-- `install`: 설치 스크립트(다시 실행해도 같은 결과, 이미 있으면 건너뜀). 지금 `install_mediamtx.sh`가 하는 ffmpeg 설치는 `media_relay`로 나눈다
-- `files`: 제품 묶음에 넣을 파일(실행 파일은 버전·sha256 고정, 지금처럼)
-- `check`: 살아 있나 확인 방법 — `service_active`(systemd 단위가 active) 또는 `command`(실행 파일이 PATH에 있음)
+- `install`: 설치 스크립트(다시 실행해도 같은 결과, 이미 있으면 건너뜀, `--uninstall`). ffmpeg는 `install_mediamtx.sh`에서 떼어 `media_relay`로
+- `files`: 제품 묶음에 넣을 경로(깃에 올린 파일만 — 개발 보드에서 풀어 둔 실행 파일은 넣지 않음)
+- `check`: **설치돼 있나**(하나라도 맞으면 있음) — `unit`(systemd 단위 파일이 있음) 또는 `command`(PATH에 있음). 살아 있나(active)는 보지 않는다: 부팅 때 두 서비스의 시작 순서에 걸리지 않게, 그리고 미디어 서버는 `Restart=always`로 스스로 다시 뜬다. 밖에서 깐 MediaMTX(`mediamtx.service`·PATH)도 있음으로 본다
 
 ## 4. 워커 선언 — `worker-types.json` `needs`
 
@@ -71,18 +71,18 @@ nginx는 워커가 아니라 제품 설정(`product.json` `ui`, HTTPS)에 달린
 
 | 단계 | 내용 |
 |---|---|
-| 모으기(`build_product.py`) | `product.json` `workers`의 type들에서 `needs`를 합친다 → 그 부품의 `install`·`files`만 묶음에 넣는다. `MANIFEST.json`에 `components` 목록, SBOM에는 넣은 부품만 |
+| 모으기(`build_product.py`) | `product.json` `workers`의 type들에서 `needs`를 합친다 → 그 부품의 `files`만 묶음에 넣는다(`components.json`은 늘). `COMPONENTS`·`MANIFEST.json` `components`에 목록, SBOM에는 넣은 부품만 |
 | 점검 | 선언한 부품이 `components.json`에 없으면 빨간 줄(빌드 못 함) |
-| 설치(`install.sh`) | 묶음에 든 부품의 `install`을 부른다. 이미 보드에 있으면 건너뜀 |
-| 지우기(`--uninstall`) | 부품은 다른 제품이 쓰고 있으면 남긴다(`/opt/*/current/MANIFEST.json`의 `components`를 봄). 아무도 안 쓰면 서비스 파일을 지운다 |
+| 설치(`install.sh`) | 묶음의 `COMPONENTS`(이름·설치 스크립트, 빌드가 씀)대로 부른다. 미디어 서버 실행 파일은 `MEDIA_HOME=/opt/workspace-media`(제품 판 폴더가 아니라 함께 쓰는 자리 — 갱신·되돌리기에 흔들리지 않게), 이미 서비스가 있으면 건너뜀(`MEDIA_KEEP_UNIT=1`) |
+| 지우기(`--uninstall`) | 부품은 다른 제품이 쓰고 있으면 남긴다(`/opt/*/current/COMPONENTS`). 아무도 안 쓰면 `install --uninstall`: 미디어 서버는 서비스 파일·`MEDIA_HOME`을 지우고, ffmpeg는 OS 패키지라 남긴다 |
 
 같은 보드의 제품 여럿은 `media`를 하나로 함께 쓴다(지금 규칙 그대로).
 
 ## 7. 실행할 때 확인 (Manager)
 
 - 워커를 띄우기 전에 그 type의 `needs`를 `check`로 본다
-- 하나라도 없으면 시작을 거절한다: 상태 `error`, 이유 `needs_missing: <이름>`. 화면·이벤트·fault에 그대로 보인다. 자동 시작도 같다(다시 띄우기를 반복하지 않음)
-- 부품이 나중에 살아나면 사용자가(또는 운용 절차가) 다시 시작한다. Manager가 부품을 띄우지는 않는다(부품은 systemd 서비스)
+- Manager가 시작할 때 type마다 한 번 본다(기본 탑재의 `requires` 도구와 같은 자리). 하나라도 없으면 `actual=disabled`, `last_error` = `needs_missing: <이름>`(모르는 이름은 `unknown component: <이름>`), `start`는 `conflict`. 화면·상태에 그대로 보인다. 자동 시작도 같다(다시 띄우기를 반복하지 않음)
+- 부품을 나중에 깔았으면 워크스페이스를 다시 시작한다. Manager가 부품을 띄우지는 않는다(부품은 systemd 서비스)
 - 개발 보드는 전부 깔려 있어 늘 통과한다
 
 ## 8. 단독 실행
