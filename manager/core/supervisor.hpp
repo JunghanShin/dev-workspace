@@ -190,7 +190,7 @@ private:
     double tnum(const Json& t, const char* key, double dflt) const;
     double rnum(const char* key) const;
     Json config_errors(const std::string& type, const Json& config) const;
-    void check_schema(const std::string& type, const Json& config) const;
+    Json check_schema(const std::string& type, const Json& config) const;  // 틀리면 bad_request, 맞으면 기본값 칸을 뺀 설정
     void check_unique(const std::string& id, const Json& config) const;
     void change_config(Worker& w, const Json& config, const Json* saved, bool temp);
     void try_live(Worker& w, const Json& old);

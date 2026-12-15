@@ -1,13 +1,8 @@
 {
   "label": "default",
   "config": {
-    "source": {
-      "rate_hz": 10,
-      "size": 256
-    },
-    "processor": {
-      "window": 50
-    },
+    "source": {},
+    "processor": {},
     "peer": {}
   }
 }

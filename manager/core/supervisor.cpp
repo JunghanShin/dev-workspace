@@ -504,9 +504,10 @@ Json Supervisor::config_errors(const std::string& type, const Json& config) cons
     return schema::check_config(it == cfg_.types.end() ? Json() : jget(*it, "config_schema"), config);
 }
 
-void Supervisor::check_schema(const std::string& type, const Json& config) const {
+// 검사를 통과하면 기본값과 같은 칸을 뺀 설정(저장·적용할 것, 기준 U3)
+Json Supervisor::check_schema(const std::string& type, const Json& config) const {
     const Json errs = config_errors(type, config);
-    if (errs.empty()) return;
+    if (errs.empty()) return schema::drop_defaults(jget(cfg_.types.count(type) ? cfg_.types.at(type) : Json(), "config_schema"), config);
     std::vector<std::pair<std::string, std::string>> items;
     for (auto it = errs.begin(); it != errs.end(); ++it)  // 칸마다 {id, args, message}(schema.cpp msg) — 응답 글은 영어 message
         items.emplace_back(it.key(), it->is_object() ? jget(*it, "message").get<std::string>() : py_str(*it));
@@ -580,11 +581,11 @@ void check_if_version(const Worker& w, const Json& if_version) {
 }
 }  // namespace
 
-OpPlan Supervisor::set_config(const Json& id, const Json& config, bool save, const Json& if_version, const Json& preset) {
+OpPlan Supervisor::set_config(const Json& id, const Json& given, bool save, const Json& if_version, const Json& preset) {
     Worker& w = valid(id);
     check_if_version(w, if_version);
-    if (!config.is_object()) throw api_error("bad_request", "config must be an object");
-    check_schema(w.type, config);
+    if (!given.is_object()) throw api_error("bad_request", "config must be an object");
+    const Json config = check_schema(w.type, given);  // 기본값과 같은 칸은 빼고 적용·저장
     check_unique(w.id, config);
     Worker* wp = &w;
     OpPlan plan;
@@ -642,9 +643,9 @@ OpPlan Supervisor::save_preset(const Json& id, const Json& spec, const Json& if_
     const Json name = jget(spec, "name");
     files_call([&] { check_name(name); return 0; });
     if (w.files->has_preset(name)) throw api_error("conflict", "preset " + py_repr(name) + " already exists");
-    const Json config = spec.contains("config") ? spec["config"] : w.config;
-    if (!config.is_object()) throw api_error("bad_request", "config must be an object");
-    check_schema(w.type, config);
+    const Json given = spec.contains("config") ? spec["config"] : w.config;
+    if (!given.is_object()) throw api_error("bad_request", "config must be an object");
+    const Json config = check_schema(w.type, given);
     const Json label = py_truthy(jget(spec, "label")) ? spec["label"] : name;
     OpPlan plan;
     plan.pre.push_back(w.files->write_preset(name, label, config));

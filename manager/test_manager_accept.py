@@ -112,8 +112,9 @@ if os.environ.get("MANAGER_BIN"):  # C++ 판만: 입력 연결 상태(design.md 
 
 SCHEMA = {"groups": [
     {"title": "모듈", "section": "mod", "fields": [
-        {"key": "level", "type": "int", "min": 0, "max": 10, "default": 1},
+        {"key": "level", "type": "int", "min": 0, "max": 10},
         {"key": "name", "type": "string"},
+        {"key": "gain", "type": "number", "default": 1},
         {"key": "peer", "type": "string", "format": "worker_id"}]},
     {"title": "호스트", "fields": [{"key": "watchdog_sec", "type": "number", "min": 1}]}]}
 
@@ -511,9 +512,9 @@ class Accept(unittest.TestCase):
         d = e.ok({"op": "set_config", "id": "w", "config": base, "save": False})
         self.assertEqual((d["temp"], d["config_version"]), (False, 3))
         self.assertEqual(read_json(os.path.join(e.run_dir, "temp_config.json"))["workers"], {})
-        # 저장: 사용 중 프리셋 파일에(label 유지), temp 아님
+        # 저장: 사용 중 프리셋 파일에(label 유지), temp 아님. 기본값과 같은 칸(gain 1)은 빼고 저장·적용(기준 U3)
         saved = {"mod": {"level": 4, "name": "b"}, "extra": [1, 2]}
-        d = e.ok({"op": "set_config", "id": "w", "config": saved})
+        d = e.ok({"op": "set_config", "id": "w", "config": {"mod": {"level": 4, "name": "b", "gain": 1}, "extra": [1, 2]}})
         self.assertEqual((d["temp"], d["config_version"]), (False, 4))
         self.assertEqual(read_json(os.path.join(e.ws["w"], "presets", "default.json")),
                          {"label": "기본", "config": saved})

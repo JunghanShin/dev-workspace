@@ -350,6 +350,25 @@ TEST(schema_sections) {
     CHECK(!pm::schema::check_schema(J(R"({"groups": [{"section": "Bad-Name", "fields": []}]})")).empty());
 }
 
+TEST(schema_drop_defaults) {
+    const Json sch = J(R"({"groups": [
+        {"section": "src", "fields": [{"key": "rate_hz", "type": "number", "default": 10},
+                                      {"key": "mode", "type": "enum", "options": [1, 2], "default": 1},
+                                      {"key": "on", "type": "bool", "default": true},
+                                      {"key": "name", "type": "string", "default": "a"},
+                                      {"key": "items", "type": "list", "default": [], "fields": []}]},
+        {"title": "host", "fields": [{"key": "watchdog_sec", "type": "number", "default": 5}]}]})");
+    // 기본값과 같은 칸은 빠지고, 다른 값·스키마에 없는 칸·빈 구역은 남는다
+    CHECK(pm::py_eq(pm::schema::drop_defaults(sch, J(R"({"src": {"rate_hz": 10.0, "mode": 1, "on": true, "name": "a",
+        "items": [], "hidden": 3}, "watchdog_sec": 5, "peer": {}})")),
+        J(R"({"src": {"items": [], "hidden": 3}, "peer": {}})")));
+    CHECK(pm::py_eq(pm::schema::drop_defaults(sch, J(R"({"src": {"rate_hz": 20, "on": false, "name": "b"}, "watchdog_sec": 6})")),
+                    J(R"({"src": {"rate_hz": 20, "on": false, "name": "b"}, "watchdog_sec": 6})")));
+    // 종류가 다르면 같은 값으로 보지 않는다(1 과 true)
+    CHECK(pm::py_eq(pm::schema::drop_defaults(sch, J(R"({"src": {"mode": true}})")), J(R"({"src": {"mode": true}})")));
+    CHECK(pm::py_eq(pm::schema::drop_defaults(Json(), J(R"({"a": 1})")), J(R"({"a": 1})")));
+}
+
 TEST(schema_host_port) {
     CHECK(pm::schema::check_config(kLink, J(R"({"link": {"listen": "127.0.0.1:9000"}})")).empty());
     for (const char* bad : {"127.0.0.1", ":9000", "host:0", "host:99999"}) {
@@ -701,7 +720,8 @@ TEST(product_refuses_sim) {
 }
 
 TEST(write_ops_and_errors) {
-    const Json schema = J(R"({"groups": [{"section": "mod", "fields": [{"key": "level", "type": "int", "min": 0, "max": 10}]}]})");
+    const Json schema = J(R"({"groups": [{"section": "mod", "fields": [{"key": "level", "type": "int", "min": 0, "max": 10},
+                                                                         {"key": "gain", "type": "number", "default": 1}]}]})");
     Json decl = Json::object();
     decl["config_schema"] = schema;
     Json workers = Json::object();
@@ -718,7 +738,8 @@ TEST(write_ops_and_errors) {
     e = api_error_of([&] { r.sup->get(Json()); });
     CHECK_EQ(e.message, std::string("unknown worker id None"));
     // 저장: 프리셋 파일 생성(label 은 이름 그대로 — 사람 글을 저장하지 않음, 화면이 언어팩 글로), 버전 +1
-    Json d = r.run(r.sup->set_config(Json("w"), J(R"({"mod": {"level": 3}})"), true));
+    // 기본값과 같은 칸(gain 1)은 저장하지 않는다(기준 U3: 프리셋은 기본값과 다른 값만)
+    Json d = r.run(r.sup->set_config(Json("w"), J(R"({"mod": {"level": 3, "gain": 1}})"), true));
     CHECK_EQ(d["config_version"], Json(2));
     CHECK(pm::py_eq(load(r.dir + "/ws/w/presets/default.json"), J(R"({"label": "default", "config": {"mod": {"level": 3}}})")));
     // 새 이름으로 저장 → 사용 중

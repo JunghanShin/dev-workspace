@@ -336,6 +336,31 @@ Json check_config(const Json& schema, const Json& config) {
     return errs;
 }
 
+Json drop_defaults(const Json& schema, const Json& config) {
+    Json out = config;
+    if (!py_truthy(schema) || !out.is_object()) return out;
+    auto strip = [](const std::vector<Json>& fields, Json& obj) {
+        for (const auto& f : fields) {
+            const Json k = get(f, "key");
+            if (!k.is_string() || !f.is_object() || !f.contains("default")) continue;
+            const Json& d = f["default"];
+            if (!(d.is_number() || d.is_string() || d.is_boolean())) continue;
+            const std::string key = k.get<std::string>();
+            auto it = obj.find(key);
+            if (it != obj.end() && same(*it, d)) obj.erase(it);
+        }
+    };
+    for (const auto& [section, fields] : sections_of(schema)) {
+        if (section.is_null()) {
+            strip(fields, out);
+        } else if (section.is_string()) {
+            auto it = out.find(section.get<std::string>());
+            if (it != out.end() && it->is_object()) strip(fields, *it);
+        }
+    }
+    return out;
+}
+
 Json worker_refs(const Json& schema, const Json& config) {
     Json out = Json::object();
     if (!py_truthy(schema) || !config.is_object()) return out;
