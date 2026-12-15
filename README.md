@@ -292,7 +292,7 @@ sudo bash ~/dev-workspace/install/install_workspace.sh --profile myproj --reset-
 - **PC 명령:** `dev/build-product.sh <프로필>`(결과는 `dist/`, `--check`는 점검만)
 - **정의:** 프로필의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`
 - **묶음:** 확정 워커 실행 파일(심볼 제거), Manager·REST·logger·시스템 모니터(Nuitka로 컴파일, 소스 없음), 워커마다 고른 프리셋 하나(설정 잠금), 기본 화면(시스템 모니터 + 워커 패널), 설치 스크립트
-- **장비 설치:** 묶음을 풀고 `sudo bash <폴더>/install.sh --owner <계정>`. `/opt/<이름>`에 버전별로 놓고 서비스(`Restart=always`), 장비별 REST 토큰, 고른 전원 모드를 맞춥니다. `--rollback`, `--status`, `--uninstall`
+- **장비 설치:** 묶음을 풀고 `sudo bash <폴더>/install.sh --owner <계정>`. `/opt/<이름>`에 버전별로 놓고 서비스(`Restart=always`), 장비별 REST 토큰, 고른 전원 모드를 맞춥니다. `--rollback`, `--status`, `--uninstall`. 지금 판보다 먼저 만든 묶음은 거절합니다(`--allow-downgrade`로 일부러만)
 
 ## 프로젝트 저장소로 쓰기
 

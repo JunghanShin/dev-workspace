@@ -102,8 +102,11 @@ import json, sys, os, hashlib
 r = sys.argv[1]
 sbom = json.load(open(os.path.join(r, "SBOM.json")))
 names = {c["name"] for c in sbom["components"]}
-assert {"nlohmann-json", "cpp-httplib", "mediamtx"} <= names, names
-bins = json.load(open(os.path.join(r, "MANIFEST.json")))["binaries"]
+assert {"nlohmann-json", "cpp-httplib"} <= names, names
+manifest = json.load(open(os.path.join(r, "MANIFEST.json")))
+# 미디어 서버는 든 워커가 needs 로 선언할 때만 묶음에 들어간다(docs/components.md)
+assert ("mediamtx" in names) == ("media" in manifest["components"]), (names, manifest["components"])
+bins = manifest["binaries"]
 assert "gateway/bin/gateway" in bins, sorted(bins)
 for rel, b in bins.items():
     assert hashlib.sha256(open(os.path.join(r, rel), "rb").read()).hexdigest() == b["sha256"], rel
@@ -301,6 +304,21 @@ for r in "${rows[@]}"; do
 done
 (( bad == 0 )) || { cat "$W/fault-results.tsv"; fail "fault matrix: see $W/fault-results.tsv"; }
 echo "e2e: fault matrix $(grep -c $'\tPASS\t' "$W/fault-results.tsv") PASS, $(grep -c $'\tSKIP\t' "$W/fault-results.tsv") skipped of ${#rows[@]} (docs/fault-matrix.md)"
+
+# 5b) 낮은 판 거절(기준 U5): 먼저 만든 묶음은 아무것도 바꾸지 않고 거절, --allow-downgrade 면 깔리고, --rollback 으로 돌아온다
+bundle0="$(SOURCE_DATE_EPOCH=946684800 bundle_make "$W/dist0")"  # 2000-01-01 에 만든 묶음
+v0="$(basename "$bundle0" .tar.gz)"; v0="${v0#e2e-}"
+[[ "$v0" == 20000101-0000-* ]] || fail "SOURCE_DATE_EPOCH did not set the bundle version ($v0)"
+inst0="$(unpack "$bundle0")"
+bash "$inst0/install.sh" --prefix /opt/e2e --owner ws >"$W/install0.log" 2>&1 && fail "older bundle installed without --allow-downgrade"
+grep -q "refused: $v0 is older than the current $v1" "$W/install0.log" || { tail -5 "$W/install0.log"; fail "older bundle: no refusal"; }
+[[ "$(basename "$(readlink /opt/e2e/current)")" == "$v1" && ! -d "/opt/e2e/releases/$v0" ]] || fail "refused install changed the device"
+bash "$inst0/install.sh" --prefix /opt/e2e --owner ws --allow-downgrade >"$W/install0b.log" 2>&1 || { tail -15 "$W/install0b.log"; fail "--allow-downgrade install"; }
+[[ "$(basename "$(readlink /opt/e2e/current)")" == "$v0" ]] || fail "--allow-downgrade did not switch to $v0"
+bash /opt/e2e/current/install.sh --rollback --prefix /opt/e2e >"$W/rollback0.log" 2>&1 || { cat "$W/rollback0.log"; fail "rollback to $v1"; }
+[[ "$(basename "$(readlink /opt/e2e/current)")" == "$v1" ]] || fail "rollback did not return to $v1"
+until_ok 90 health_ok || fail "not healthy after rollback to $v1"
+echo "e2e: older bundle refused, forced with --allow-downgrade, rolled back to $v1"
 
 # 6) 고장 난 갱신(게이트웨이가 바로 끝남)은 install.sh 가 건강 확인에서 잡아 바로 전 판으로 되돌린다(O4)
 printf '#!/bin/sh\nexit 1\n' > "$ROOT/gateway/bin/gateway"

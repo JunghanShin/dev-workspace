@@ -1538,7 +1538,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
 | 전원 모드 | 설치가 MAXN_SUPER로 | 제품 빌드에서 고른 모드(`product.json` `power_mode`, 모달에서 바꿈, `keep` = 장비 설정 그대로)를 설치(`install.sh`)가 맞춤. 그 장비에 없는 모드면 설치 전에 멈춤 |
 | 서비스 | `workspace.service`, `Restart=on-failure`(5 s, 5분에 5번) | `<이름>.service`, `Restart=always`, 제품 환경(`WORKSPACE_PRODUCT=1`, `WORKSPACE_CONFIG_WRITE`), 워치독 `WatchdogSec=60`(Manager 가 건강할 때만 알림) + 보드 하드웨어 워치독(`RuntimeWatchdogSec=60`) |
 | 놓는 곳 | 깃 저장소 폴더 | `/opt/<이름>/releases/<버전>`(root 소유, 읽기 전용) + `current` 링크, 데이터 `/opt/<이름>/data` |
-| 갱신·되돌리기 | `git pull` | 새 묶음 설치 → `current` 전환, `--rollback`으로 바로 전 버전. 설치는 묶음 서명을 확인(`verify-bundle.sh`) — 처음 설치한 키(`/opt/<이름>/release.pub`)가 서명한 묶음만 |
+| 갱신·되돌리기 | `git pull` | 새 묶음 설치 → `current` 전환, `--rollback`으로 바로 전 버전. 설치는 묶음 서명을 확인(`verify-bundle.sh`) — 처음 설치한 키(`/opt/<이름>/release.pub`)가 서명한 묶음만. 지금 판보다 먼저 만든 묶음은 거절(옛 묶음을 실수로 깔지 않게, 기준 U5) — 뜻한 되돌림은 `--rollback` 또는 `--allow-downgrade` |
 
 제품 묶음 정의: 프로필 폴더의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`, `ports`(`rest`·`https`, 기본 8080·8443).
 같은 보드에 제품 여럿(기준 C14): 이름이 폴더(`/opt/<이름>`)·서비스 단위·데이터(소켓·nginx·설정)를 가르고, 포트는 `ports` 로 달리 선언한다 — `install.sh` 가 다른 제품과 겹치거나 이미 듣는 포트면 멈춘다(`dev/e2e-product.sh` 나란히 설치). MediaMTX(`workspace-mediamtx.service`)는 보드에 하나로 함께 쓴다.

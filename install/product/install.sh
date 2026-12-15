@@ -4,6 +4,7 @@
 #   sudo bash install.sh [--prefix DIR] [--owner USER] [--no-start] [--trust-key FILE]   설치(또는 새 버전으로 갱신)
 #     묶음 서명을 확인한다(verify-bundle.sh, 기준 S16): 처음 설치는 묶음의 키를 PREFIX/release.pub 에 고정하고
 #     (--trust-key 면 그 파일을), 그 뒤 갱신은 고정한 키가 서명한 묶음만 받는다
+#     지금 판보다 먼저 만든 묶음은 거절한다(기준 U5). 뜻한 되돌림은 --rollback 또는 --allow-downgrade
 #   sudo bash install.sh --rollback [--prefix DIR]                     바로 전 버전으로 되돌림
 #   sudo bash install.sh --status [--prefix DIR]                       설치된 버전·서비스 상태
 #   sudo bash install.sh --uninstall [--purge] [--prefix DIR]          서비스·실행 파일 제거(--purge면 데이터도)
@@ -25,12 +26,13 @@ NAME="$(cat "$HERE/PRODUCT_NAME")"
 VERSION="$(cat "$HERE/VERSION")"
 PREFIX="/opt/$NAME"
 OWNER="${SUDO_USER:-}"
-ACTION=install START=1 PURGE=0 TRUST_KEY="" ARCHIVE=""
+ACTION=install START=1 PURGE=0 TRUST_KEY="" ARCHIVE="" ALLOW_DOWNGRADE=0
 while (( $# )); do
   case "$1" in
     --prefix) PREFIX="$2"; shift ;;
     --owner) OWNER="$2"; shift ;;
     --no-start) START=0 ;;
+    --allow-downgrade) ALLOW_DOWNGRADE=1 ;;
     --rollback) ACTION=rollback ;;
     --status) ACTION=status ;;
     --uninstall) ACTION=uninstall ;;
@@ -130,6 +132,21 @@ if [[ -n "$TRUST_KEY" && ! -f "$PINNED" ]]; then  # 처음 설치를 미리 아�
 fi
 bash "$HERE/verify-bundle.sh" "$HERE" "$PINNED" || { log "bundle refused (see above)"; exit 1; }
 [[ -f "$PINNED" ]] || { mkdir -p "$PREFIX" && install -m 644 -o root -g root "$HERE/release.pub" "$PINNED"; }
+# 낮은 판 거절(기준 U5): 판 이름 앞부분(YYYYMMDD-HHMM, 묶음을 만든 시각)이 지금 판보다 이르면 아무것도 바꾸지 않고 멈춘다.
+# 실수로 옛 묶음을 깔아 고친 결함이 되살아나지 않게. 뜻한 되돌림은 --rollback(바로 전 판) 또는 --allow-downgrade.
+# 처음 설치, 같은 시각(같은 분), 그 꼴이 아닌 판 이름은 막지 않는다
+if [[ -L "$PREFIX/current" ]]; then
+  cur="$(basename "$(readlink "$PREFIX/current")")"
+  new_t="${VERSION:0:13}" cur_t="${cur:0:13}"
+  if [[ "$new_t" =~ ^[0-9]{8}-[0-9]{4}$ && "$cur_t" =~ ^[0-9]{8}-[0-9]{4}$ && "$new_t" < "$cur_t" ]]; then
+    if (( ALLOW_DOWNGRADE )); then
+      log "warning: installing $VERSION, older than the current $cur (--allow-downgrade)"
+    else
+      log "refused: $VERSION is older than the current $cur (go back with --rollback, or force with --allow-downgrade)"
+      exit 1
+    fi
+  fi
+fi
 POWER_MODE="$(cat "$HERE/PRODUCT_POWER_MODE" 2>/dev/null || echo keep)"
 if [[ "$POWER_MODE" != keep ]]; then  # 설치 전에: 이 장비에 없는 모드면 아무것도 바꾸지 않고 멈춘다
   bash "$HERE/install/bin/workspace-power-mode" --check "$POWER_MODE" \

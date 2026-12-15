@@ -447,7 +447,7 @@ def binaries_and_sbom(stage, product, version, commit):
     comps.append({"type": "application", "name": "nginx", "version": "system package", "licenses": [{"license": {"id": "BSD-2-Clause"}}],
                   "description": "board OS package (front web server)"})
     sbom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
-            "metadata": {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "metadata": {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z", build_clock()),
                          "component": {"type": "application", "name": product["name"], "version": version,
                                        "properties": [{"name": "commit", "value": commit}]}},
             "components": comps}
@@ -560,6 +560,17 @@ def write_public_key(stage, key):
                    capture_output=True)
 
 
+def build_clock():
+    """묶음 시각. SOURCE_DATE_EPOCH(재현 빌드 관례, 초)가 있으면 그 시각(UTC), 없으면 지금(지역 시각).
+    판 이름 앞부분이 이 시각이라 장비의 낮은 판 거절(install.sh, 기준 U5)이 이것으로 순서를 본다"""
+    e = os.environ.get("SOURCE_DATE_EPOCH", "")
+    if not e:
+        return time.localtime()
+    if not e.isdigit():
+        raise BuildError("srv.build.bad_epoch", "bad SOURCE_DATE_EPOCH: {0} (seconds since 1970)", repr(e))
+    return time.gmtime(int(e))
+
+
 def sums(stage):
     lines = []
     for dp, _, fs in os.walk(stage):
@@ -598,7 +609,8 @@ def build(a):
         raise BuildError("srv.build.checks_failed", "checks failed: {0}", "; ".join("%s: %s" % (txt(i["label"]), txt(i["detail"])) for i in bad))
     runner = Runner(local, benv) if not a.skip_compile else None
     commit = git("rev-parse", "--short", "HEAD")
-    version = time.strftime("%Y%m%d-%H%M") + "-" + commit
+    clock = build_clock()
+    version = time.strftime("%Y%m%d-%H%M", clock) + "-" + commit
     name = "%s-%s" % (product["name"], version)
     stage = os.path.join(a.out, name)
     out = os.path.join(a.out, name + ".tar.gz")
@@ -611,7 +623,7 @@ def build(a):
             compile_apps(stage, version, runner)
         progress(93, "srv.build.p.sums", "manifest and checksums")
         manifest = {"name": product["name"], "version": version, "commit": commit, "profile": a.profile,
-                    "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "ui": bool(product.get("ui")),
+                    "created": time.strftime("%Y-%m-%dT%H:%M:%S%z", clock), "ui": bool(product.get("ui")),
                     "config_write": bool(product.get("config_write")), "power_mode": product.get("power_mode") or "keep",
                     "login": login_of(product), "workers": info, "components": product_components(product)[0],
                     "compiled": not a.skip_compile, "stripped": not a.skip_compile,

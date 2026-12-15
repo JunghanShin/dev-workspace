@@ -182,6 +182,7 @@
  "srv.build.no_product": "프로필 {0}에 product.json이 없습니다(install/profiles/{0}/product.json)",
  "srv.build.no_board": "컴파일할 aarch64 보드를 WORKSPACE_BOARD(dev/board.env)에 정하세요(Nuitka)",
  "srv.build.no_release": "{0}/{1} 없음: dev/release-worker.sh {2} 로 확정하세요",
+ "srv.build.bad_epoch": "SOURCE_DATE_EPOCH 값이 맞지 않습니다(1970년부터 초): {0}",
  "srv.build.bad_power_mode": "전원 모드 값이 맞지 않습니다: {0}",
  "srv.build.bad_ports": "포트 값이 맞지 않습니다(rest·https, 1–65535 서로 다른 정수): {0}",
  "srv.build.checks_failed": "점검 실패: {0}",
