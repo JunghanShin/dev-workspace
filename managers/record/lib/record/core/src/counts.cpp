@@ -28,6 +28,16 @@ void bump(Json& o, const std::string& k, int64_t n = 1) {
     else *it = it->get<int64_t>() + n;
 }
 
+// 셀 수도 있는 줄인지 글자만 보고(해석 전에). 기록 줄은 빈칸 없는 JSON(make_line)이라 이 글자가 없으면 셀 줄이 아니다.
+// 보드 7일 기록 4 GB 중 이걸 지나는 줄은 1천 개 남짓 — 줄마다 JSON 을 해석하면 수 분, 거르면 수 초
+bool might_count(std::string_view l) {
+    constexpr std::string_view ev = R"("type":"event")", cmd = R"("type":"command")", wk = R"("type":"worker")",
+                               bad = R"("ok":false)", exited = R"("actual_state":"exited")";
+    if (l.find(ev) != std::string_view::npos) return true;
+    if (l.find(cmd) != std::string_view::npos) return l.find(bad) != std::string_view::npos;
+    return l.find(exited) != std::string_view::npos && l.find(wk) != std::string_view::npos;
+}
+
 Json empty_counts() {
     return Json{{"events", Json::object()}, {"command_errors", Json::object()}, {"worker_failures", Json::object()},
                 {"lines", 0}};
@@ -46,12 +56,14 @@ std::string count_chunk(const FindQuery& q, std::string_view data) {
     while (pos < data.size()) {
         size_t nl = data.find('\n', pos);
         if (nl == std::string_view::npos) nl = data.size();
-        std::string line(data.substr(pos, nl - pos));
+        const std::string_view raw = data.substr(pos, nl - pos);
         pos = nl + 1;
+        if (!raw.empty()) ++lines;  // 본 줄(연 파일의 줄 전부. 시간 범위는 셀 줄에만 적용)
+        if (!might_count(raw)) continue;  // 대부분(topic 줄)은 해석하지 않고 넘김
+        std::string line(raw);
         if (!line.empty() && line.back() == '\r') line.pop_back();
         Json r;
         if (!find_match(tq, line, &r)) continue;
-        ++lines;
         const std::string type = str(r, "type");
         if (type == "event") {
             const Json v = r.contains("v") && r["v"].is_object() ? r["v"] : Json::object();

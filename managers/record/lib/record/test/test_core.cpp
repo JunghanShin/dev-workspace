@@ -342,7 +342,7 @@ static void test_counts() {
     CHECK(all["events"]["cam1"]["link_down"]["n"] == 2 && all["events"]["cam1"]["link_down"]["severity"] == "error");  // 심각도는 나중 것
     CHECK(all["command_errors"] == Json::parse(R"({"bad_request":2})"));
     CHECK(all["worker_failures"] == Json::parse(R"({"fc":{"exit_2":1,"SIGSEGV":1},"cam":{"stalled":1}})"));  // changed:false 는 안 셈
-    CHECK(all["files"] == 2 && all["lines"] == 10);
+    CHECK(all["files"] == 2 && all["lines"] == 11);  // 본 줄(JSON 아닌 줄 포함)
     CHECK(all.dump().find("secret") == std::string::npos && all.dump().find("heartbeat") == std::string::npos);  // 사람 글 없음
     const Json day = record::counts(dir, Json::parse(R"({"since":"2026-12-10"})"), "bootnew0");
     CHECK(day["files"] == 1 && day["command_errors"]["bad_request"] == 1 && day["worker_failures"].contains("cam"));

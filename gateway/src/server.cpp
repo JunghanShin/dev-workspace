@@ -1075,6 +1075,8 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
         return json_error(400, "bad_request", "body must be {\"cmd\": \"...\", \"args\": {...}}");
     ctx.cmd = b.value["cmd"].get<std::string>();  // 기록에는 명령 이름만(인자는 넣지 않음)
     ctx.read = kinds_of(id).of(ctx.cmd) == CmdKind::Read;
+    // 제한 시간: 기본(WORKSPACE_REST_COMMAND_TIMEOUT), 계약에 timeout_s 가 있으면 그만큼(상한 60 s) — 기록 세기처럼 오래 걸리는 읽기
+    const double timeout = kinds_of(id).timeout_for(ctx.cmd, command_timeout_.load());
     // 운용 모드: 읽기·역할 명령만(워커 전용·계약에 없는 명령은 개발 모드에서, docs/command-path.md 3장)
     if (!development() && kinds_of(id).of(ctx.cmd) == CmdKind::Other) return development_required();
     // 위험 명령 확인(기준 F3, docs/command-confirm.md): 계약에 confirm 이 있는 명령은 보내는 쪽이 사람에게 물었다는 표시가 있어야 한다.
@@ -1099,14 +1101,14 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
             Json mreq = Json::object();
             mreq["cmd"] = "mission.send";
             // 남은 시간을 실어 보낸다: mission 은 이보다 늦게 답하지 않는다(설정에서 상한을 낮춰도, 기준 B13). 답이 돌아올 몫 200 ms 를 남김
-            const long long deadline_ms = std::max(100LL, static_cast<long long>(command_timeout_.load() * 1000) - 200);
+            const long long deadline_ms = std::max(100LL, static_cast<long long>(timeout * 1000) - 200);
             mreq["args"] = Json{{"target", id}, {"cmd", b.value["cmd"]}, {"args", py_truthy(args) ? args : Json::object()},
                                 {"deadline_ms", deadline_ms}};
             mreq["from"] = ctx.from;
             if (rid.is_string()) mreq["request_id"] = rid;  // 입구가 한 번만 넘기게(입구 libworker 가 기억)
             mreq["trace_id"] = ctx.rid;  // 추적용 요청 ID(로그 맞대기, O2). 한 번만 실행하는 request_id 와는 다르다
             const std::string mpath = socket_path(mresp, "command_socket", cfg_.data_dir, "cmd", entry);
-            const CommandResult mr = worker_command(mpath, mreq, 1.0, command_timeout_.load());
+            const CommandResult mr = worker_command(mpath, mreq, 1.0, timeout);
             if (mr.kind == CommandResult::NoSocket)
                 return json_error(503, "unavailable", entry + " is not running (commands go through it)");
             return finish_command(entry, mr);
@@ -1127,7 +1129,7 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
     request["from"] = ctx.from;  // 워커는 게이트웨이(믿는 곳)가 붙인 것만 쓴다(docs/command-path.md 5장)
     if (rid.is_string()) request["request_id"] = rid;
     request["trace_id"] = ctx.rid;  // 추적용 요청 ID(O2)
-    const CommandResult r = worker_command(path, request, 1.0, command_timeout_.load());
+    const CommandResult r = worker_command(path, request, 1.0, timeout);
     return finish_command(id, r);
 }
 

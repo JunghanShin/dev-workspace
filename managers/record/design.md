@@ -105,7 +105,7 @@
 → {"events": {"<src>": {"<code>": {"severity": "warning", "n": 12}}},
    "command_errors": {"<error.code>": n},
    "worker_failures": {"<워커 id>": {"exit_2": n, "SIGSEGV": n, "stalled": n}},
-   "files": n, "lines": n}
+   "files": n, "lines": n}   // lines: 연 파일에서 본 줄 수
 ```
 
 | 무엇 | 세는 줄 | 나누는 것 |
@@ -116,6 +116,7 @@
 
 - 사람 글은 내보내지 않는다(code·신호 이름·종료 코드만). 이벤트 내용·명령 인자도 세지 않는다
 - 찾기와 같은 분할·병합(`record.find` 처리 단위 공유): 조각마다 센 것을 더한다. 줄 하나만 보고 세므로 조각 경계에 상관없다
+- 빠르게: 셀 수 있는 줄(`"type":"event"`, `"type":"command"`+`"ok":false`, `"type":"worker"`+`"actual_state":"exited"`)만 글자로 골라 해석한다. 보드 7일 기록 4 GB 중 1천 줄 남짓. 그래도 수 초 걸려 계약에 `"timeout_s": 30`(게이트웨이 기본 3 s 대신, `docs/command-path.md` 3장)
 - 보는 곳: `dev/system-check.sh` 가 최근 7일을 표로(판정 없이 알림만). 화면(시스템 모니터)은 두지 않음. 지표 `record_finds` 는 찾기·세기를 함께 센다
 - 하지 않음: 게이트웨이 앞단에서 거절된 요청(401·403·428)은 기록에 남지 않아 세지 않는다(게이트웨이 메모리 숫자 `requests.rejected` 그대로). 운영 쪽으로 올리기(위성)도 하지 않음 — 장비 회수·`install.sh --backup` 때 기록과 함께 나간다
 

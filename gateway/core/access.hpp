@@ -7,6 +7,7 @@
 //   세션 표(Sessions: 쉼 만료·절대 만료), 로그인 실패 제한(LoginLimiter), 명령 기록 한 줄(record_line)
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <mutex>
@@ -101,6 +102,12 @@ enum class CmdKind { Read, Role, Other };
 struct CommandKinds {
     std::set<std::string> read, role, operate;
     std::set<std::string> confirm;  // 계약에 "confirm"(확인 글)이 있는 명령 — 보내는 쪽이 확인했다는 표시가 있어야 한다(기준 F3)
+    std::map<std::string, double> timeout;  // 계약에 "timeout_s"가 있는 명령(오래 걸리는 읽기 등): 기본 제한 시간보다 길면 이만큼 기다림
+    static constexpr double kMaxTimeout = 60.0;  // 계약이 적어도 이 이상은 안 기다림(워커 호스트의 명령 상한과 같음)
+    double timeout_for(const std::string& cmd, double base) const {
+        auto it = timeout.find(cmd);
+        return it == timeout.end() ? base : std::max(base, std::min(it->second, kMaxTimeout));
+    }
     CmdKind of(const std::string& cmd) const {
         if (cmd == "get_status" || read.count(cmd)) return CmdKind::Read;
         return role.count(cmd) || operate.count(cmd) ? CmdKind::Role : CmdKind::Other;

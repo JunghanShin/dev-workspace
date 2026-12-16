@@ -56,6 +56,7 @@
 
 - **모드(`docs/modes.md`):** 배포 형태가 정한다. 워크스페이스 개발, 제품 묶음 운용, 실행 중 바꾸지 않음(토글·`PUT /mode` 없음, 제품 동작 미리 보기는 시작할 때 `WORKSPACE_ACCESS_MODE=operation`). 게이트웨이가 시작할 때 정해 process-manager에 알리고, process-manager는 `access_mode`로 들고 `peers.json`에 반영
 - **사용자 역할은 그대로:** 역할 명령은 `operator` 이상, 워커 전용 명령·관리 조작은 `maintainer`(design.md 6.4·`docs/gateway.md` 3장). 모드는 그 위에 더 거는 조건이다
+- **제한 시간:** 게이트웨이는 워커 명령을 `WORKSPACE_REST_COMMAND_TIMEOUT`(기본 3 s)까지 기다린다. 오래 걸리는 명령(큰 기록을 훑는 `record.counts`·`record.find`)은 계약에 `"timeout_s": n`(1~60)을 적으면 그 명령만 그만큼 기다린다(기본보다 짧게는 안 됨, 상한 60 s = 워커 호스트의 명령 상한). 명령 입구(mission)를 거칠 때 넘기는 `deadline_ms`도 같은 값
 - **막을 때 답:** `403 {"error": {"code": "forbidden", "message": "development mode required"}, "need": "development"}`. 화면은 이 답을 "제품(운용)에서는 안 됩니다"로 보여 주고, 운용 모드에서는 그 버튼을 미리 흐리게 한다
 
 ## 4. 허용 목록

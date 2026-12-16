@@ -209,7 +209,8 @@ class FakeManager(UnixServer):
             return {"ok": True, "data": {"config": WORKERS[wid] or {}, "preset": "default"}}
         if op == "get_io" and wid == "w2":  # 명령 종류(docs/command-path.md 3장)
             return {"ok": True, "data": {"id": "w2", "common": {"commands": {"get_status": {}}},
-                                         "self": {"commands": {"diag.dump": {}, "stream.start": {"operate": True}}}, "includes": {},
+                                         "self": {"commands": {"diag.dump": {}, "stream.start": {"operate": True},
+                                                                   "slow": {"read": True, "timeout_s": 2}}}, "includes": {},
                                          "provides": {"example": {"commands": {"source.set_rate": {},
                                                                                "source.get": {"read": True},
                                                                                "source.reset": {"confirm": "카운터를 0으로?"}}}},
@@ -1045,6 +1046,13 @@ class Commands(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(T["w2"].requests[-1]["cmd"], "source.reset")
         self.assertEqual(self.srv.json("POST", "/workers/w2/command", {"cmd": "source.set_rate"})[0], 200)  # 표시 없는 명령은 그대로
+
+    def test_command_timeout_from_contract(self):
+        """계약의 timeout_s(docs/command-path.md 3장): 그 명령만 기본 제한 시간보다 더 기다림. 없는 워커(w1)는 기본대로 504"""
+        t0 = time.monotonic()
+        st, obj, _ = self.srv.json("POST", "/workers/w2/command", {"cmd": "slow"})
+        self.assertEqual((st, obj), (200, {"late": True}))
+        self.assertGreater(time.monotonic() - t0, COMMAND_TIMEOUT * 2)
 
     def test_worker_errors(self):
         for code, status in (("bad_request", 400), ("unavailable", 503), ("timeout", 504), ("internal", 500),
