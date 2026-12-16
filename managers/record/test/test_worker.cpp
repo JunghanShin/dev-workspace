@@ -301,6 +301,21 @@ static void test_find_split() {
     if (st.value("ok", false) && st["data"].contains("runtime") && st["data"]["runtime"].contains("stages"))
         fst = st["data"]["runtime"]["stages"].value("record.find", Json());
     CHECK(fst.is_object() && fst.value("kind", "") == "split" && fst.value("units", 0) == 3 && fst.value("cancelled", 0) > 0);
+    // 종류별 횟수(record.counts, design.md 2.5): 같은 처리 단위로 큰 폴더를 끝까지 훑어 센다(조각 64 KB 여럿)
+    {
+        std::ofstream o(rec + "/20261125-100000_bootxxxx.jsonl", std::ios::app);
+        for (int i = 0; i < 30; ++i)
+            o << R"({"t":"2026-11-25T11:00:00.000+09:00","type":"event","src":"cam1","v":{"severity":"warning","code":"link_down"}})" "\n";
+        o << R"({"t":"2026-11-25T11:00:01.000+09:00","type":"command","ok":false,"error":{"code":"timeout"}})" "\n";
+        o << R"({"t":"2026-11-25T11:00:02.000+09:00","type":"worker","changed":true,"id":"fc","actual_state":"exited","last_exit_code":2})" "\n";
+    }
+    const Json c = worker::send_command(csock, "record.counts", Json::object(), std::chrono::milliseconds(20000));
+    CHECK(c.value("ok", false));
+    if (c.value("ok", false)) {
+        const Json& cd = c["data"];
+        CHECK(cd["events"]["cam1"]["link_down"]["n"] == 30 && cd["command_errors"]["timeout"] == 1 &&
+              cd["worker_failures"]["fc"]["exit_2"] == 1 && cd["files"] == 4 && cd["lines"].get<int64_t>() >= 60032);
+    }
     kill(pid, SIGTERM);
     CHECK(wait_exit(pid, 15000) == 0);
 }

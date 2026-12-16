@@ -14,7 +14,7 @@
 //                        워커·매니저마다 rs.<id>(스트림 구독, libworker Subscriber) → 큐 → 코어(주제·이벤트, 3단계)
 // 구독할 곳: 입력 파일(WORKSPACE_INPUTS_FILE)의 "many".streams(process-manager가 씀, docs/managers.md 5장).
 //            1 s마다 파일이 바뀌었나 보고 구독을 더하고 뺀다(다시 시작하지 않음)
-// 명령: find(읽기). 지표: lines, bytes, drops, files, write_errors, pm_link, disk_free_mb, finds, subs, subs_up, topics, events
+// 명령: find(읽기), counts(읽기, 종류별 횟수 — design.md 2.5). 지표: lines, bytes, drops, files, write_errors, pm_link, disk_free_mb, finds, subs, subs_up, topics, events
 #pragma once
 
 #include <atomic>
@@ -23,6 +23,7 @@
 #include <mutex>
 #include <string>
 
+#include "record/counts.hpp"
 #include "record/platform.hpp"
 #include "record/store.hpp"
 #include "record/topics.hpp"

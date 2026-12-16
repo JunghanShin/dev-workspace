@@ -221,21 +221,23 @@ void Module::drain() {
 }
 
 bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Reply reply) {
-    if (cmd != "find") return false;
+    if (cmd != "find" && cmd != "counts") return false;
+    const bool count = cmd == "counts";  // 종류별 횟수(design.md 2.5): 같은 처리 단위로 훑고 조각마다 센 것을 더함
     const uint64_t id = next_find_++;
     const FindQuery q = parse_find(Json::parse(args.is_object() ? args.dump() : "{}"), boot_);
     worker::SplitJob job;
-    job.id = "find-" + std::to_string(id);
+    job.id = (count ? "counts-" : "find-") + std::to_string(id);
     job.files = find_candidates(s_.dir, q);  // 이름만(readdir)
     job.select = [q](std::vector<std::string>& files) { find_prune(q, files); };  // 시간 범위 밖 파일은 열지 않음
-    job.work = [q](const worker::Chunk&, std::string_view data) { return find_chunk(q, data); };
-    job.enough = [limit = q.limit, n = int64_t{0}](size_t, const std::string& part) mutable {
+    job.work = [q, count](const worker::Chunk&, std::string_view data) { return count ? count_chunk(q, data) : find_chunk(q, data); };
+    job.enough = [count, limit = q.limit, n = int64_t{0}](size_t, const std::string& part) mutable {
+        if (count) return false;  // 세기는 끝까지
         n += static_cast<int64_t>(std::count(part.begin(), part.end(), '\n'));
         return n > limit;  // limit을 넘으면 뒤 조각은 안 봄(more = true)
     };
-    job.merge = [this, id, q](worker::SplitResult&& r) {
+    job.merge = [this, id, q, count](worker::SplitResult&& r) {
         finds_.fetch_add(1);
-        Json out = r.ok ? find_merge(q, r.parts, r.files) : Json{{"error", r.error}};
+        Json out = !r.ok ? Json{{"error", r.error}} : count ? counts_merge(r.parts, r.files) : find_merge(q, r.parts, r.files);
         found_q_.push(FindResult{id, std::move(out)});
     };
     if (!finder_ || !finder_->submit(std::move(job))) {

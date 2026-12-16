@@ -11,6 +11,7 @@
 #   - 장치·상대 연결: 지표 *_link 또는 *_up이 1인지
 #   - 워커 간 연결: 설정이 가리키는 상대 워커(peers)가 있고 돌고 있는지
 #   - 텔레메트리 스트림: 발행하는 워커의 스트림에서 첫 메시지를 받는지
+#   - 최근 7일 종류별 횟수(record.counts, managers/record/design.md 2.5): 이벤트 code·명령 실패·워커 비정상 종료. 판정 없이 표로만
 # 결과는 표로, 하나라도 FAIL이면 종료 코드 1. WARN은 알림
 set -uo pipefail
 BASE="${1:-http://127.0.0.1:8080}"
@@ -114,9 +115,46 @@ elif versions:
 if sysst.get("product"):
     add("OK", "제품 모드", "설정 쓰기 %s" % ("허용" if sysst.get("config_write") else "잠금"))
 
+
+def counts_7d():
+    """최근 7일 종류별 횟수(기록에서 셈). 기록 매니저가 없거나 안 돌면 None, 실패면 글"""
+    rec = next((w for w in workers if w.get("type") == "record-manager" and w["actual_state"] == "running"), None)
+    if rec is None:
+        return None
+    since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 7 * 86400))
+    r = req("/workers/%s/command" % rec["id"])
+    r.data = json.dumps({"cmd": "record.counts", "args": {"since": since}}).encode()
+    r.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(r, timeout=60) as resp:
+            return json.loads(resp.read().decode())
+    except Exception as e:
+        return str(e)[:80]
+
+
 w1 = max(len(r[1]) for r in rows)
 for level, what, detail in rows:
     print("%-4s  %-*s  %s" % (level, w1, what, detail))
+c = counts_7d()
+if c is not None:
+    print("\n최근 7일 횟수(기록 %s개 파일)" % (c.get("files") if isinstance(c, dict) else "-"))
+    if not isinstance(c, dict):
+        print("  못 셈: %s" % c)
+    else:
+        table = []
+        for src, codes in sorted(c.get("events", {}).items()):
+            for code, v in sorted(codes.items()):
+                table.append(("이벤트", "%s %s" % (src, code), v.get("severity") or "-", v.get("n", 0)))
+        for code, n in sorted(c.get("command_errors", {}).items()):
+            table.append(("명령 실패", code, "-", n))
+        for wid, kinds in sorted(c.get("worker_failures", {}).items()):
+            for kind, n in sorted(kinds.items()):
+                table.append(("워커 종료", "%s %s" % (wid, kind), "-", n))
+        if not table:
+            print("  없음")
+        w2 = max(len(t[1]) for t in table) if table else 0
+        for kind, what, sev, n in sorted(table, key=lambda t: -t[3]):
+            print("  %-6s  %-*s  %-8s  %d" % (kind, w2, what, sev, n))
 print("\n%s: FAIL %d, WARN %d" % ("이상 있음" if fails else "정상", fails, sum(1 for r in rows if r[0] == "WARN")))
 sys.exit(1 if fails else 0)
 PY

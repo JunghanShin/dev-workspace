@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "record/counts.hpp"
 #include "record/platform.hpp"
 #include "record/store.hpp"
 #include "record/topics.hpp"
@@ -319,6 +320,49 @@ static void test_topics() {
     CHECK(threw);
 }
 
+// 종류별 횟수(design.md 2.5): 이벤트 code·명령 실패 code·워커 실패 사유. 사람 글은 나가지 않음. 조각으로 나눠도 같음
+static void test_counts() {
+    const std::string dir = tmpdir();
+    {
+        std::ofstream a(dir + "/20261209-100000_bootold0.jsonl");
+        a << R"({"t":"2026-12-09T10:00:00.000+09:00","type":"event","src":"cam1","v":{"severity":"warning","code":"link_down","text":"secret words"}})" "\n";
+        a << R"({"t":"2026-12-09T10:00:01.000+09:00","type":"command","op":"x","ok":false,"error":{"code":"bad_request","message":"no"}})" "\n";
+        a << R"({"t":"2026-12-09T10:00:02.000+09:00","type":"command","op":"x","ok":true})" "\n";
+        a << R"({"t":"2026-12-09T10:00:03.000+09:00","type":"worker","changed":true,"id":"fc","actual_state":"exited","last_exit_code":2,"last_signal":null,"last_error":"exit 2"})" "\n";
+        a << R"({"t":"2026-12-09T10:00:04.000+09:00","type":"worker","changed":false,"id":"fc","actual_state":"exited","last_exit_code":2,"last_signal":null,"last_error":"exit 2"})" "\n";
+        std::ofstream b(dir + "/20261210-100000_bootnew0.jsonl");
+        b << R"({"t":"2026-12-10T10:00:00.000+09:00","t_mono_ns":1,"type":"event","src":"cam1","v":{"severity":"error","code":"link_down"}})" "\n";
+        b << R"({"t":"2026-12-10T10:00:01.000+09:00","t_mono_ns":2,"type":"worker","changed":true,"id":"fc","actual_state":"exited","last_exit_code":null,"last_signal":"SIGSEGV","last_error":"killed by SIGSEGV"})" "\n";
+        b << R"({"t":"2026-12-10T10:00:02.000+09:00","t_mono_ns":3,"type":"worker","changed":true,"id":"cam","actual_state":"exited","last_exit_code":null,"last_signal":"SIGKILL","last_error":"stalled: no heartbeat for 5s"})" "\n";
+        b << R"({"t":"2026-12-10T10:00:03.000+09:00","t_mono_ns":4,"type":"worker","changed":true,"id":"cam","actual_state":"running"})" "\n";
+        b << R"({"t":"2026-12-10T10:00:04.000+09:00","t_mono_ns":5,"type":"command","ok":false,"error":{"code":"bad_request"}})" "\n";
+        b << "not json\n";
+    }
+    const Json all = record::counts(dir, Json::object(), "bootnew0");
+    CHECK(all["events"]["cam1"]["link_down"]["n"] == 2 && all["events"]["cam1"]["link_down"]["severity"] == "error");  // 심각도는 나중 것
+    CHECK(all["command_errors"] == Json::parse(R"({"bad_request":2})"));
+    CHECK(all["worker_failures"] == Json::parse(R"({"fc":{"exit_2":1,"SIGSEGV":1},"cam":{"stalled":1}})"));  // changed:false 는 안 셈
+    CHECK(all["files"] == 2 && all["lines"] == 10);
+    CHECK(all.dump().find("secret") == std::string::npos && all.dump().find("heartbeat") == std::string::npos);  // 사람 글 없음
+    const Json day = record::counts(dir, Json::parse(R"({"since":"2026-12-10"})"), "bootnew0");
+    CHECK(day["files"] == 1 && day["command_errors"]["bad_request"] == 1 && day["worker_failures"].contains("cam"));
+    // 조각을 아무 데서나(줄 끝) 잘라 세어 더해도 같다
+    const record::FindQuery q = record::parse_find(Json::object(), "bootnew0");
+    std::vector<std::string> parts;
+    for (const char* f : {"/20261209-100000_bootold0.jsonl", "/20261210-100000_bootnew0.jsonl"}) {
+        std::ifstream in(dir + f);
+        std::string data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        size_t pos = 0;
+        while (pos < data.size()) {
+            size_t end = data.find('\n', pos);
+            end = end == std::string::npos ? data.size() : end + 1;
+            parts.push_back(record::count_chunk(q, std::string_view(data).substr(pos, end - pos)));  // 줄마다 한 조각
+            pos = end;
+        }
+    }
+    CHECK(record::counts_merge(parts, 2) == all);
+}
+
 int main() {
     test_declared_topics();
     test_topics();
@@ -327,6 +371,7 @@ int main() {
     test_file();
     test_find();
     test_find_split();
+    test_counts();
     if (failures) {
         std::cerr << failures << " failure(s)\n";
         return 1;

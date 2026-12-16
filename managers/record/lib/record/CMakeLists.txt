@@ -1,5 +1,5 @@
 # 모듈 record: ① 코어 record_core(플랫폼 기록 규칙·기록 파일·찾기. libworker 모름) ② 모듈 record_module(호스트에 붙임)
-add_library(record_core STATIC core/src/platform.cpp core/src/store.cpp core/src/topics.cpp)
+add_library(record_core STATIC core/src/platform.cpp core/src/store.cpp core/src/topics.cpp core/src/counts.cpp)
 target_include_directories(record_core PUBLIC core/include)
 target_link_libraries(record_core PUBLIC worker_json)  # JSON 헤더만(libworker 를 모름)
 target_compile_features(record_core PUBLIC cxx_std_17)

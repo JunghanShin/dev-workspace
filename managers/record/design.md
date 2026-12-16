@@ -96,12 +96,35 @@
 - 나눠 찾기(B18): ① 시간 범위(`since`·`until`, `since_ns`·`until_ns`)가 있으면 파일마다 첫·끝 줄만 읽어 범위 밖이 확실한 파일은 열지 않음(시계가 파일 중간에서 뒤로 튄 줄은 못 볼 수 있음 — 첫·끝 중 작은·큰 값으로 판단) ② 남은 파일을 줄 끝에서 조각으로 나눠 처리 단위들이 거름 ③ 번호(파일·조각) 순서로 이은 줄 수가 `limit`을 넘으면 뒤 조각은 취소하고 `more` ④ 답은 차례로 찾은 것과 같음. `files`는 연 파일 수
 - 단위 수·조각 크기: 워커 설정 맨 위 `"split": {"record.find": {"units": 4, "chunk_kb": 4096}}`. 찾기는 장부를 쓰지 않음(짧은 조회)
 
+### 2.5 종류별 횟수 (아키텍처 기준 U1, 2026-12-16 함께 정함)
+
+명령 `record.counts`(읽기 명령). **따로 저장하지 않고 부를 때 기록 파일을 훑어 센다** — 새 저장 상태가 없고 기록과 숫자가 어긋나지 않는다. 그래서 보관 기간(`keep_days`, 기본 14일)까지만 센다.
+
+```json
+{"cmd": "record.counts", "args": {"since": "2026-12-09T00:00:00+09:00", "until": "..."}}   // 또는 since_ns·until_ns, 없으면 남은 기록 전부
+→ {"events": {"<src>": {"<code>": {"severity": "warning", "n": 12}}},
+   "command_errors": {"<error.code>": n},
+   "worker_failures": {"<워커 id>": {"exit_2": n, "SIGSEGV": n, "stalled": n}},
+   "files": n, "lines": n}
+```
+
+| 무엇 | 세는 줄 | 나누는 것 |
+|---|---|---|
+| 이벤트 | `type: event` | 보낸 곳 · `code`(심각도는 마지막 것) |
+| 명령 실패 | `type: command`, `ok: false` | `error.code`(`bad_request`·`timeout`…) |
+| 워커 비정상 종료 | `type: worker`, `changed: true`, `actual_state: exited`(Manager 가 실패마다 한 번 이 상태로 바꿈) | `last_error` 가 `stalled` 로 시작하면 `stalled`, 아니면 `last_signal`(신호 이름), 아니면 `exit_<last_exit_code>`(PROTOCOL: 1 설정·2 장치·3 자원·4 내부) |
+
+- 사람 글은 내보내지 않는다(code·신호 이름·종료 코드만). 이벤트 내용·명령 인자도 세지 않는다
+- 찾기와 같은 분할·병합(`record.find` 처리 단위 공유): 조각마다 센 것을 더한다. 줄 하나만 보고 세므로 조각 경계에 상관없다
+- 보는 곳: `dev/system-check.sh` 가 최근 7일을 표로(판정 없이 알림만). 화면(시스템 모니터)은 두지 않음. 지표 `record_finds` 는 찾기·세기를 함께 센다
+- 하지 않음: 게이트웨이 앞단에서 거절된 요청(401·403·428)은 기록에 남지 않아 세지 않는다(게이트웨이 메모리 숫자 `requests.rejected` 그대로). 운영 쪽으로 올리기(위성)도 하지 않음 — 장비 회수·`install.sh --backup` 때 기록과 함께 나간다
+
 ## 3. 인터페이스 명세 (ICD)
 
 | 무엇 | 내용 |
 |---|---|
 | 입력 | process-manager Manager API 구독(매니저 읽기 소켓 `manager-record-manager.sock`. 설정·환경 변수가 없을 때만 예전 `manager-logger.sock`, libworker `ManagerSubscription`). `io.json` `uses`: 모든 스트림(`many: true`, 정의는 가리지 않음: 내용은 해석하지 않고 그대로 기록) |
-| 명령 | `record.find`(읽기), `get_status` |
+| 명령 | `record.find`·`record.counts`(읽기, `io/self.json` 1.2 에 선언 — REST 보기 권한으로 부름), `get_status` |
 | 주제 | `record`: `{"file": "<지금 파일>", "lines": n, "bytes": n, "drops": n, "disk_free_mb": n}` 1 s |
 | 이벤트 | `disk_low`(warning, 남은 공간 < 5%), `write_failed`(error), `pm_lost`(warning, process-manager 구독이 끊김) |
 | 지표 | `record_lines`, `record_bytes`, `record_drops`, `record_files`, `record_write_errors`, `record_pm_link`, `record_disk_free_mb`, `record_finds`(모듈 접두어 `record_`) |

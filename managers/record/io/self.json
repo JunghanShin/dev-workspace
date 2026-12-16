@@ -1,8 +1,17 @@
 {
   "name": "self",
-  "version": "1.1",
+  "version": "1.2",
   "description": "매니저 정의: record-manager 의 상태(get_status record 칸)·지표(워크스페이스 design.md 6.6.7.1, 아키텍처 기준 I1). 출력 대조(dev/test_io_output.py)가 혼자 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
   "include": [],
+  "commands": {
+    "record.find": {"description": "기록 줄 찾기(design.md 2.4)", "read": true, "args": {"type": "object"},
+                    "reply": {"type": "object", "required": ["lines", "more", "files"], "additionalProperties": true}, "errors": ["busy", "failed"]},
+    "record.counts": {"description": "종류별 횟수: 이벤트 code·명령 실패 code·워커 비정상 종료 사유(design.md 2.5, 기준 U1). 기록 파일을 훑어 셈, 보관 기간까지", "read": true,
+                      "args": {"type": "object"},
+                      "reply": {"type": "object", "required": ["events", "command_errors", "worker_failures", "files", "lines"],
+                                "properties": {"events": {"type": "object"}, "command_errors": {"type": "object"}, "worker_failures": {"type": "object"},
+                                               "files": {"type": "integer"}, "lines": {"type": "integer"}}}, "errors": ["busy", "failed"]}
+  },
   "status": {
     "record": {
       "type": "object",
