@@ -91,6 +91,8 @@ void Module::start(worker::Host& host) {
     start["type"] = "logger";
     start["event"] = "start";
     start["pid"] = static_cast<long long>(::getpid());
+    // 이 기록을 낸 판(기준 U2): 제품은 설치한 판(workspace-start.sh 가 VERSION 을 넘김), 개발 워크스페이스는 없음
+    if (const std::string rel = env_or("WORKSPACE_RELEASE", ""); !rel.empty()) start["release"] = rel;
     put(start);
 
     auto& watch = host.watch();

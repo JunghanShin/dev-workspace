@@ -16,6 +16,7 @@
 - `SBOM.json`(CycloneDX 1.5): 바깥 라이브러리·MediaMTX·nginx·실행 파일마다 sha256
 - `MANIFEST.json` `binaries`: 실행 파일마다 넣은 바이트의 `sha256` 과 확정본의 `release_sha256`. 컴파일한 묶음은 심볼을 지워(strip)
   넣은 바이트가 다르다 — `strip --strip-unneeded <확정본>` 을 다시 하면 `sha256` 이 나온다. 설치는 서명한 `SHA256SUMS` 로 넣은 바이트를 확인
+- `MANIFEST.json` `workers.<이름>`: 소스 커밋, `libworker`(워커가 든 사본 판), `io`(정의 이름 → 판). 보드에서 워커가 READY·`get_status`로 알리는 `libworker`와 같아야 한다(e2e 가 대조, 기준 U2). 기록 매니저의 시작 줄(`"type":"logger","event":"start"`)에도 `release`(설치한 판)가 붙어, 기록만 보고도 어느 판이 낸 것인지 안다
 - 실행 중 판: `GET /health` 의 `release` = 설치한 판(`dev/e2e-product.sh` 가 확인)
 - 같은 묶음을 모든 장비에: 장비 차이는 데이터 폴더 설정(`workspace.env`·프로필)으로만, 묶음 안 분기 없음
 

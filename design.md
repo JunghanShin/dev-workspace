@@ -1519,7 +1519,7 @@ systemd workspace.service ──▶ bash workspace-start.sh --service (root, 계
    ├ 모으기: 시작 셸, install/config·bin, 프로필 파일, 워커 workspace/(확정 실행 파일·고른 프리셋·설치·준비), 시스템 모니터, 기본 화면
    ├ 플랫폼 실행 파일: Manager·게이트웨이·시스템 모니터·매니저는 C++ 확정 실행 파일(*/bin/, dev/release-worker.sh)을 그대로
    │       (예전 Python 부품을 Nuitka 로 컴파일하던 자리 app/<모듈>/ 은 지금 비어 있다 — 컴파일할 Python 앱 없음)
-   └ <이름>-<버전>.tar.gz  (SHA256SUMS + 서명 SHA256SUMS.sig·공개 키 release.pub, MANIFEST.json: 버전·커밋·워커별 소스 커밋·옵션)
+   └ <이름>-<버전>.tar.gz  (SHA256SUMS + 서명 SHA256SUMS.sig·공개 키 release.pub, MANIFEST.json: 버전·커밋·워커별 소스 커밋·libworker 판·io 정의 판·옵션)
        화면 빌드: <데이터>/dist/에 마지막 하나 → [내려받기].  PC 명령: dist/
  장비: tar xzf … && sudo bash <폴더>/install.sh --owner <계정>     (--rollback, --status, --uninstall [--purge])
 ```

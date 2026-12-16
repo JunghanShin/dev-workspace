@@ -111,7 +111,21 @@ assert "gateway/bin/gateway" in bins, sorted(bins)
 for rel, b in bins.items():
     assert hashlib.sha256(open(os.path.join(r, rel), "rb").read()).hexdigest() == b["sha256"], rel
 PY
-echo "e2e: running (HTTPS, login, workers listed, release $v1, SBOM)"
+# 판 들고 다니기(U2): MANIFEST 의 워커 libworker 판 = 돌고 있는 워커가 READY 로 알린 판, 기록 시작 줄에 설치한 판
+lw_ok() {
+  curl -sk -H "Authorization: Bearer $token" https://127.0.0.1:8443/api/board/workers | python3 -c '
+import json, sys
+m = json.load(open("/opt/e2e/current/MANIFEST.json"))["workers"]["replay"]
+assert m.get("libworker") and m.get("io"), m
+ws = json.load(sys.stdin)
+ws = ws.get("workers", ws) if isinstance(ws, dict) else ws
+w = next(x for x in ws if x.get("id") == "replay")
+assert w.get("libworker") == m["libworker"], (w.get("libworker"), m["libworker"])'
+}
+for _ in $(seq 1 30); do lw_ok 2>/dev/null && break; sleep 1; done; lw_ok || { fail "MANIFEST worker libworker version differs from the running worker"; }
+grep -h '"type":"logger"' /opt/e2e/data/records/*.jsonl | grep '"event":"start"' | tail -1 | grep -q "\"release\":\"$v1\"" \
+  || fail "record start line does not carry release $v1"
+echo "e2e: running (HTTPS, login, workers listed, release $v1, SBOM, worker versions)"
 
 # 5a) 자원 예산(C9·O8): 쉬는 동안 플랫폼(워크스페이스 계정 프로세스)의 메모리·CPU, 동시 요청 응답 시간
 sleep 5

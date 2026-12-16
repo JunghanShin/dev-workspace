@@ -192,6 +192,27 @@ def product_components(product):
     return sorted(need & set(defs)), sorted(need - set(defs))
 
 
+def worker_versions(wdir):
+    """MANIFEST 워커 칸의 판(기준 U2): {"libworker": 워커가 든 libworker 사본 판, "io": {정의 이름: 판}}.
+    보드에서는 READY·get_status 의 libworker 와 GET /workers/{id}/io 의 정의 판으로 같은지 본다. 모르면 칸을 뺀다"""
+    out = {}
+    cm = os.path.join(wdir, "lib", "libworker", "CMakeLists.txt")
+    m = re.search(r"project\(\s*libworker\s+VERSION\s+([0-9.]+)", open(cm, encoding="utf-8").read()) if os.path.exists(cm) else None
+    if m:
+        out["libworker"] = m.group(1)
+    io = {}
+    for f in sorted(glob.glob(os.path.join(wdir, "io", "*.json"))):
+        try:
+            d = json.load(open(f, encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(d, dict) and isinstance(d.get("name"), str) and isinstance(d.get("version"), str):
+            io[d["name"]] = d["version"]
+    if io:
+        out["io"] = io
+    return out
+
+
 def check(product, local, allow_dirty=False, out=None):
     """[{key, label, ok, detail}] — 하나라도 ok=False면 빌드하지 않는다. info는 워커 정보(빌드가 씀)"""
     items, info = [], {}
@@ -240,7 +261,8 @@ def check(product, local, allow_dirty=False, out=None):
             problem = msg("srv.build.chk.sim_preset", "preset {0} is a fake-device (sim) preset", preset_name)
         add("worker:" + w, msg("srv.build.chk.release", "{0} release", w), not problem,
             problem or msg("srv.build.chk.source_preset", "source {0} · preset {1}", src, preset_name))
-        info[w] = {"preset": preset_name, "autostart": bool(opt.get("autostart", True)), "source_commit": src}
+        info[w] = {"preset": preset_name, "autostart": bool(opt.get("autostart", True)), "source_commit": src,
+                   **worker_versions(wdir)}
     comps, unknown = product_components(product)
     add("components", msg("srv.build.chk.components", "optional components (worker needs)"), not unknown,
         msg("srv.build.chk.unknown_component", "unknown component: {0} (install/components.json)", ", ".join(unknown)) if unknown

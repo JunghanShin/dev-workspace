@@ -89,6 +89,7 @@ static pid_t spawn(const std::string& config, const std::vector<std::pair<std::s
         unsetenv("WORKSPACE_DATA");
         unsetenv("NOTIFY_SOCKET");
         unsetenv("WORKSPACE_INPUTS_FILE");
+        unsetenv("WORKSPACE_RELEASE");
         for (const auto& [k, v] : env) setenv(k.c_str(), v.c_str(), 1);
         execvp(argv[0], argv.data());  // 에뮬레이터는 이름만 올 수 있다(PATH에서 찾음)
         _exit(127);
@@ -141,7 +142,7 @@ static void test_basic() {
     const std::string sock = g_dir + "/pm.sock", rec = g_dir + "/rec1";
     const int lfd = listen_unix(sock);
     CHECK(lfd >= 0);
-    const pid_t pid = spawn(config(rec, sock));
+    const pid_t pid = spawn(config(rec, sock), {{"WORKSPACE_RELEASE", "20261216-0900-abc1234"}});
     const int c = accept_for(lfd, 15000);  // 에뮬레이터(QEMU)에서는 뜨는 데 몇 초
     CHECK(c >= 0);
     const Json sub = Json::parse(read_line(c, 10000), nullptr, false);
@@ -164,6 +165,9 @@ static void test_basic() {
 
     const auto rs = records(rec);
     CHECK(count(rs, "logger", "start") == 1);
+    for (const auto& r : rs)  // 시작 줄에 이 기록을 낸 판(기준 U2)
+        if (r.value("type", "") == "logger" && r.value("event", "") == "start")
+            CHECK(r.value("release", "") == "20261216-0900-abc1234");
     CHECK(count(rs, "logger", "connected") == 1);
     CHECK(count(rs, "worker") == 2);
     CHECK(count(rs, "command") == 1);
