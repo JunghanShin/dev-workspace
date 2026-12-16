@@ -1,7 +1,10 @@
 #include "record/counts.hpp"
 
+#include <algorithm>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <vector>
 
 namespace record {
 
@@ -51,15 +54,30 @@ std::string count_chunk(const FindQuery& q, std::string_view data) {
     tq.src = Json();
     tq.topic = Json();
     Json out = empty_counts();
-    int64_t lines = 0;
-    size_t pos = 0;
-    while (pos < data.size()) {
+    // 본 줄 수(연 파일의 줄 전부. 시간 범위는 셀 줄에만 적용). 마지막 줄에 \n 이 없으면 하나 더
+    int64_t lines = std::count(data.begin(), data.end(), '\n') + (!data.empty() && data.back() != '\n' ? 1 : 0);
+    // 줄마다 보지 않고 조각 전체에서 표시 글자를 찾아 그 줄만 꺼낸다(셀 줄은 드물다). 줄 시작 위치 순서로, 겹치면 한 번
+    // 표시 글자는 '"' 로 시작해 JSON 에선 첫 글자 찾기가 몇 바이트마다 걸린다 — Boyer-Moore-Horspool 로 건너뛰며 찾음
+    using Searcher = std::boyer_moore_horspool_searcher<std::string_view::const_iterator>;
+    static const std::string_view marks[] = {R"("type":"event")", R"("type":"command")", R"("actual_state":"exited")"};
+    static const Searcher searchers[] = {Searcher(marks[0].begin(), marks[0].end()), Searcher(marks[1].begin(), marks[1].end()),
+                                         Searcher(marks[2].begin(), marks[2].end())};
+    std::vector<size_t> starts;
+    for (const auto& find_mark : searchers) {
+        for (auto it = std::search(data.begin(), data.end(), find_mark); it != data.end();
+             it = std::search(it + 1, data.end(), find_mark)) {
+            const size_t at = static_cast<size_t>(it - data.begin());
+            const size_t nl = data.rfind('\n', at);
+            starts.push_back(nl == std::string_view::npos ? 0 : nl + 1);
+        }
+    }
+    std::sort(starts.begin(), starts.end());
+    starts.erase(std::unique(starts.begin(), starts.end()), starts.end());
+    for (const size_t pos : starts) {
         size_t nl = data.find('\n', pos);
         if (nl == std::string_view::npos) nl = data.size();
         const std::string_view raw = data.substr(pos, nl - pos);
-        pos = nl + 1;
-        if (!raw.empty()) ++lines;  // 본 줄(연 파일의 줄 전부. 시간 범위는 셀 줄에만 적용)
-        if (!might_count(raw)) continue;  // 대부분(topic 줄)은 해석하지 않고 넘김
+        if (!might_count(raw)) continue;
         std::string line(raw);
         if (!line.empty() && line.back() == '\r') line.pop_back();
         Json r;
