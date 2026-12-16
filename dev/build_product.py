@@ -423,8 +423,10 @@ def stage_tree(product, info, stage, version):
 
 # ---- 공급망(기준 O11·O12): 구성 요소 목록(SBOM)과 실행 파일 해시 ------------------------------------------------
 THIRD_PARTY = [  # 사본으로 넣은 바깥 라이브러리 — 판을 바꾸면 여기와 docs/supply-chain.md 를 함께
-    {"name": "nlohmann-json", "version": "3.11.3", "license": "MIT", "path": "workers/_template/lib/libworker/third_party/nlohmann"},
-    {"name": "cpp-httplib", "version": "0.66.0", "license": "MIT", "path": "gateway/lib/third_party/httplib"},
+    {"name": "nlohmann-json", "version": "3.11.3", "license": "MIT", "path": "workers/_template/lib/libworker/third_party/nlohmann",
+     "repo": "https://github.com/nlohmann/json"},  # repo: 정기 취약점 대조(dev/vuln_check.py)가 태그 v<판>으로 찾는다
+    {"name": "cpp-httplib", "version": "0.66.0", "license": "MIT", "path": "gateway/lib/third_party/httplib",
+     "repo": "https://github.com/yhirose/cpp-httplib"},
 ]
 
 

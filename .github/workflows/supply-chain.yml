@@ -1,0 +1,22 @@
+# 고정한 바깥 부품을 공개 취약점 DB(OSV)와 월 1회 대조(아키텍처 기준 U8·O12, dev/vuln_check.py).
+# 코드가 안 바뀌어도 새 취약점은 생긴다 — 커밋 검사(check.yml)와 따로 정해진 날에 돈다.
+# 실패 = 장부(docs/supply-chain.md 「취약점 장부」)에 없는 취약점, 또는 대조가 망가짐(알려진 취약 판이 안 걸림).
+# 판을 올리거나, 해당 없는 이유를 장부에 적으면 다시 통과한다. 바깥 액션은 커밋 해시로 고정(기준 O11)
+name: supply-chain
+
+on:
+  schedule:
+    - cron: "17 2 1 * *"   # 매달 1일 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - name: dev/vuln_check.py
+        run: python3 dev/vuln_check.py

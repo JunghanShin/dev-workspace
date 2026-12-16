@@ -280,6 +280,14 @@ Manager가 SIGHUP을 보내면 호스트가 설정 파일을 다시 읽어 바�
 
 플랫폼의 선택 부품(`install/components.json`: 미디어 서버 `media`, 원격 중계 `media_relay`)을 쓰면 `worker-types.json`의 `needs`에 적는다(예: 영상을 미디어 서버로 보내는 워커는 `["media"]`). 개발 보드에는 전부 깔려 있어 적지 않아도 돌지만, 제품은 이 선언의 합만 싣는다 — 빠뜨리면 그 장비에서 이 워커가 `disabled`(`needs_missing`)가 된다. 장치 SDK·udev처럼 이 워커만 쓰는 것은 `needs`가 아니라 `workspace/install.sh`에서 깐다.
 
+## 바깥 의존 (공급망, docs/supply-chain.md)
+
+워커가 끌고 오는 SDK·라이브러리(사본, `install.sh`가 받는 것, OS 패키지)를 워커 README에 표로 둔다. 플랫폼의 월 취약점 대조(`dev/vuln_check.py`)는 플랫폼 부품만 보므로, 워커 것은 여기 적고 워커를 고칠 때 같은 방법(OSV에서 그 판 찾기)으로 본다. 틀 자체는 libworker 사본(nlohmann-json, 플랫폼이 봄) 말고 바깥 의존이 없다.
+
+| 무엇 | 판 | 어떻게 들어오나 | 지원 종료 | 마지막 확인 |
+|---|---|---|---|---|
+| (예) 카메라 SDK | 2.3.1 | `install.sh`가 받아 sha256 확인 | 제조사 공지 | 2026-12 OSV 경보 없음 |
+
 ## 텔레메트리 발행 (화면 실시간 값)
 
 계속 바뀌는 값은 `get_status` 폴링 대신 발행한다(design.md 6.6.2, 9.7). 예제 모듈 `source`가 본보기다: `start()`에서 `worker::Publisher`(스레드 `<모듈>.pub`)를 `host.stream_socket()`에 열고, `on_timer`에서 구독자가 있을 때만 `{"seq", "kf", "t", "topics": {"<주제>": {...}}, "events": [], "events_next": 0}` 한 줄을 `publish`(줄은 `worker::stream_line`으로 만든다: 호스트 이벤트 큐를 `events`에 비워 붙임). 새 구독자(`keyframe_requested()`)와 5초마다 `kf: true`. 패널은 `ctx.stream("<id>", 10, onLine)(셸이 넘김, 화면 하나에 스트림 연결 하나, docs/stream-mux.md)`(예제 패널 `startStream`).
