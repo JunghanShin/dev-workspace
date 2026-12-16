@@ -42,7 +42,7 @@ bash ~/dev-workspace/install/install_mediamtx.sh --check
 
 | 항목 | 위치 |
 |---|---|
-| 압축 파일(MediaMTX v1.21.3 linux arm64, 공식 배포) | `install/mediamtx/mediamtx_v1.21.3_linux_arm64.tar.gz` (sha256 `27f03823…`, 배포 페이지 `checksums.sha256`과 같은 값) |
+| 압축 파일(MediaMTX v1.22.1 linux arm64, 공식 배포) | `install/mediamtx/mediamtx_v1.22.1_linux_arm64.tar.gz` (sha256 `8e87db9f…`, 배포 페이지 `checksums.sha256`과 같은 값) |
 | 실행 파일 | `install/mediamtx/mediamtx`. 설치할 때 압축 파일에서 풉니다(git에는 넣지 않음, sha256 `a1621ba3…`) |
 | 설정 | `<데이터>/config/mediamtx.yml` (기본값 `install/config/mediamtx.yml`, 없을 때만 복사. 프로필에 있으면 프로필 것) |
 | 서비스 | `/etc/systemd/system/workspace-mediamtx.service`. 워크스페이스와 독립이고 자동으로 다시 시작 |

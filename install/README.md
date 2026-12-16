@@ -20,7 +20,7 @@
 | `install_mediamtx.sh` | 로컬 미디어 서버(MediaMTX) 설치: 워커 영상 로컬 시청(+ 켜면 원격 중계). 이미 설치되어 있으면 건너뜀. `--check`는 상태만 확인. [docs/local-ui-media.md](../docs/local-ui-media.md) |
 | `systemd/workspace.service` | 서비스 파일 원본 |
 | `systemd/workspace-mediamtx.service` | MediaMTX 서비스 파일 원본. 워크스페이스와 독립(자동 재시작) |
-| `mediamtx/` | MediaMTX v1.21.3(arm64) 공식 압축 파일. 설치할 때 같은 폴더에 `mediamtx`를 풀고 서비스가 바로 실행. sha256 고정 |
+| `mediamtx/` | MediaMTX v1.22.1(arm64) 공식 압축 파일. 설치할 때 같은 폴더에 `mediamtx`를 풀고 서비스가 바로 실행. sha256 고정 |
 | `config/` | 데이터 폴더 설정 기본값(일반 값). 데이터 폴더에 없는 파일만 복사. 현장 값은 넣지 않는다 |
 | `profiles/<이름>/` | 프로필(프로젝트·현장 설정). 설치할 때 이름을 고른다. 예: `myproj` |
 | `bin/workspace-network-apply` | `network.conf` 적용(시작할 때 root로) |

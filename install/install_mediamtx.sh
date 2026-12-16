@@ -27,12 +27,12 @@ WORKSPACE_DATA="${WORKSPACE_DATA:-${WORKSPACE_ROOT}_data}"
 UNIT=workspace-mediamtx.service
 UNIT_PATH="/etc/systemd/system/$UNIT"
 # 시험한 버전. 바꾸면 다시 시험하고 두 해시를 함께 고친다(압축 파일 해시 = 배포 페이지 checksums.sha256)
-VERSION=v1.21.3
+VERSION=v1.22.1
 TARBALL="$HERE/mediamtx/mediamtx_${VERSION}_linux_arm64.tar.gz"
-TARBALL_SHA256=27f038237cb5f77a724f6afc58eca2798f2bc4edf9989895631a80eeb41a4fe2
+TARBALL_SHA256=8e87db9faa4f875a1edbae708cfc817ded30ea24a0a249a7f30ae46015d53bf7
 MEDIA_HOME="${MEDIA_HOME:-$HERE/mediamtx}"
 BIN="$MEDIA_HOME/mediamtx"
-BIN_SHA256=a1621ba39c0aa58430809df28263865e37a75bb4d2f1c87e642ddf5f3f67b19d
+BIN_SHA256=f02bca188f6faef3e226fa2dcbe9bc0a472b00d479d4172a600b1c590ba89c4b
 CONF="$WORKSPACE_DATA/config/mediamtx.yml"
 DEFAULT_CONF="$HERE/config/mediamtx.yml"
 RTSP_PORT=8554
@@ -60,6 +60,17 @@ warn() { echo "mediamtx: warning: $*" >&2; }
 
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 bin_ok() { [[ -f "$BIN" ]] && [[ "$(sha "$BIN")" == "$BIN_SHA256" ]]; }
+# 시험한 판을 MEDIA_HOME 에 푼다(압축 파일 해시 → 풀기 → 실행 파일 해시). 실패하면 끝낸다
+extract() {
+  [[ -f "$TARBALL" ]] || { echo "missing $TARBALL" >&2; exit 1; }
+  if [[ "$(sha "$TARBALL")" != "$TARBALL_SHA256" ]]; then
+    echo "checksum mismatch: $TARBALL is not the official MediaMTX $VERSION release" >&2
+    exit 1
+  fi
+  mkdir -p "$MEDIA_HOME"
+  tar -xzf "$TARBALL" -C "$MEDIA_HOME" mediamtx
+  bin_ok || { echo "extracted $BIN does not match the tested build" >&2; exit 1; }
+}
 
 # 원격 중계 대상(설정의 runOnAvailable 끝 주소). relay_target <설정 파일>
 relay_target() {
@@ -137,25 +148,33 @@ fi
 OWNER="${WORKSPACE_OWNER:-$(stat -c %U "$WORKSPACE_ROOT")}"
 OWNER_GRP="$(id -gn "$OWNER")"
 
-# 제품(MEDIA_KEEP_UNIT=1): 보드에 하나를 함께 쓴다. 이미 서비스가 있으면 그것을 쓰고 바꾸지 않는다
+# 제품(MEDIA_KEEP_UNIT=1): 보드에 하나를 함께 쓴다. 이미 서비스가 있으면 그것을 쓰고 서비스는 바꾸지 않는다.
+# 단 그 서비스가 이 MEDIA_HOME 의 실행 파일을 쓰고 이 묶음의 판이 더 새것이면 실행 파일만 올리고 다시 띄운다
+# (고친 것이 장비까지 닿게, 기준 U5). 옛 묶음이 함께 쓰는 서버를 내리지는 않는다
 if [[ "${MEDIA_KEEP_UNIT:-0}" == 1 && -f "$UNIT_PATH" ]]; then
+  if grep -q "^ExecStart=$BIN " "$UNIT_PATH" && ! bin_ok; then
+    have="$("$BIN" --version 2>/dev/null | head -1 || true)"  # 없거나 깨진 실행 파일이면 빈 값
+    if [[ -z "$have" || "$(printf '%s\n%s\n' "$have" "$VERSION" | sort -V | tail -1)" == "$VERSION" ]]; then
+      extract
+      systemctl restart "$UNIT"
+      log "shared $UNIT updated: ${have:-none} -> $VERSION"
+      exit 0
+    fi
+    log "shared $UNIT runs $have (newer than $VERSION); not changed"
+    exit 0
+  fi
   systemctl enable --now "$UNIT" >/dev/null 2>&1 || true  # 켜기만 시도, 상태는 아래 줄로 알림
   log "shared $UNIT already installed ($(systemctl is-active "$UNIT" 2>/dev/null || true)); not changed"
   exit 0
 fi
 
 # ---- 2. 실행 파일 -----------------------------------------------------------------------
+REPLACED=0  # 새 판을 풀었으면 도는 서비스를 다시 띄운다(아래 5)
 if bin_ok; then
   log "binary ok: $BIN ($VERSION)"
 else
-  [[ -f "$TARBALL" ]] || { echo "missing $TARBALL" >&2; exit 1; }
-  if [[ "$(sha "$TARBALL")" != "$TARBALL_SHA256" ]]; then
-    echo "checksum mismatch: $TARBALL is not the official MediaMTX $VERSION release" >&2
-    exit 1
-  fi
-  mkdir -p "$MEDIA_HOME"
-  tar -xzf "$TARBALL" -C "$MEDIA_HOME" mediamtx
-  bin_ok || { echo "extracted $BIN does not match the tested build" >&2; exit 1; }
+  extract
+  REPLACED=1
   [[ "$MEDIA_HOME" != "$HERE/mediamtx" ]] || chown "$OWNER:$OWNER_GRP" "$BIN"  # 제품 MEDIA_HOME 은 root 소유 그대로
   log "extracted $BIN ($VERSION)"
 fi
@@ -180,7 +199,10 @@ sed -e "s|@MEDIA_BIN@|$BIN|g" -e "s|@WORKSPACE_ROOT@|$WORKSPACE_ROOT|g" -e "s|@W
   "$HERE/systemd/$UNIT" > "$tmp"
 if [[ -f "$UNIT_PATH" ]] && cmp -s "$tmp" "$UNIT_PATH"; then
   systemctl enable "$UNIT" >/dev/null 2>&1
-  if systemctl is-active --quiet "$UNIT"; then
+  if systemctl is-active --quiet "$UNIT" && (( REPLACED )); then
+    systemctl restart "$UNIT"
+    log "restarted $UNIT on the new binary ($VERSION)"
+  elif systemctl is-active --quiet "$UNIT"; then
     log "already installed and running: $UNIT (not restarted)"
   else
     systemctl start "$UNIT"

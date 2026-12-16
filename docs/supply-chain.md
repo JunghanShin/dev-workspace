@@ -5,7 +5,7 @@
 | 무엇 | 어떻게 고정 | 바꿀 때 | 지원 종료 |
 |---|---|---|---|
 | C++ 바깥 라이브러리(nlohmann-json 3.11.3, cpp-httplib 0.66.0) | 저장소 사본(`third_party/`), 판은 `dev/build_product.py` `THIRD_PARTY` — 검사가 머리 파일의 판과 맞춘다 | 사본·`THIRD_PARTY`·이 표를 함께 | 판별 지원 없음(최신 판만 고침) — 월 대조로 본다 |
-| MediaMTX v1.21.3 | 압축 파일·실행 파일 sha256(`install/install_mediamtx.sh`) | 다시 시험하고 두 해시를 함께 | 판별 지원 없음 — 월 대조로 본다 |
+| MediaMTX v1.22.1 | 압축 파일·실행 파일 sha256(`install/install_mediamtx.sh`) | 다시 시험하고 두 해시를 함께 | 판별 지원 없음 — 월 대조로 본다 |
 | 제품 컴파일 도구(Nuitka 4.4, patchelf 0.19.3.0, ordered-set 4.1.0) | `pip install ==판`(`dev/build_product.py`) | 보드 빌드로 확인한 뒤 | 판별 지원 없음 — 월 대조로 본다 |
 | GitHub Actions | 커밋 해시(`.github/workflows/check.yml`, 주석에 태그) | 해시와 태그 주석을 함께 | — (러너 ubuntu-24.04: 표준 지원 2029-05) |
 | 플랫폼 실행 파일 | 확정본 `*/bin/BUILD` 의 sha256(시험한 바이트) | `dev/release-worker.sh` | — |
@@ -34,4 +34,4 @@ CI `.github/workflows/supply-chain.yml`이 매달 1일과 손으로 돌린다. �
 |---|---|---|---|
 | cpp-httplib 0.66.0 | 0.18.3 의 CVE-2025-0825(널 뒤 CRLF, 0.18.4 고침)·CVE-2025-53628·53629·46728(청크 본문 무한 할당, 0.23.0 고침)·머리 신뢰(CVE-2025-66570·66577)를 고친 판으로 올림(2026-12, 받은 파일은 GitHub 태그 v0.66.0 의 git 해시와 대조) | nginx 가 앞에서도 받는다 | 예외 없음 |
 | nlohmann-json 3.11.3 | 알려진 것 없음(2026-12 확인) | — | — |
-| MediaMTX v1.21.3 | CVE-2026-145670(제어 API 설정 응답에 자격 정보, 1.21.4 고침) · CVE-2026-144967(경로 끝 `/` 재지정의 열린 재지정, 1.22.0 고침, 낮음·사용자 클릭 필요) — 2026-12 월 대조(`dev/vuln_check.py`)로 발견 | 145670: 닿지 않음(`mediamtx.yml` `api: false`). 144967: 닿음(WebRTC :8889·HLS :8888 모든 인터페이스, `/media/` nginx 경유) | 받아들임(2026-12-16): 145670 해당 없음, 144967 은 1.22 이상으로 올릴 때까지 — 판 올림은 영상 경로 e2e·보드 확인과 함께 따로 |
+| MediaMTX v1.22.1 | 2026-12 대조 시 공개 경보 없음. 앞 판 v1.21.3 의 CVE-2026-145670(제어 API 자격 노출, `api: false` 라 안 닿았음)·CVE-2026-144967(열린 재지정, 닿았음)은 이 판에서 고쳐짐 — 2026-12-16 올림(우리 설정으로 띄워 RTSP 송출·WebRTC·재지정 확인) | 보드 안(루프백·장비 망) | 판 올릴 때 다시 |
