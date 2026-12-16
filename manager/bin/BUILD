@@ -1,6 +1,6 @@
 # manager 워커 실행 파일(Jetson aarch64). dev/release-worker.sh가 만든다. 손으로 고치지 않는다
-source_commit: c92d924
+source_commit: 2d11a6e
 build_env: jetson-dev 2.1
-built: 2026-12-14 11:10
+built: 2026-12-16 10:42
 sha256:
-  a13582dbd5ac2cb6b49628566b33f86a8c651589ed0a95dcbb7aad1b8610b3f0  process-manager
+  f0b7ddeac14d1d49ca65b04d294c290a0ce35400a438f48e1f5db5b14a6ee76c  process-manager
