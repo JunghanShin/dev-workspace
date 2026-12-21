@@ -220,11 +220,83 @@ bool simple_body_type(const std::string& content_type) {
     std::string t = to_lower(strip(content_type.substr(0, content_type.find(';'))));
     return t == "application/x-www-form-urlencoded" || t == "multipart/form-data" || t == "text/plain";
 }
+// Host 헤더에서 포트 떼고 소문자로([::1]:8080 -> ::1, board.local:8080 -> board.local)
+std::string host_only(const std::string& raw) {
+    std::string h = to_lower(strip(raw));
+    if (h.empty()) return "";
+    if (h.front() == '[') {
+        const size_t rb = h.find(']');
+        return rb == std::string::npos ? "" : h.substr(1, rb - 1);
+    }
+    const size_t col = h.rfind(':');
+    if (col != std::string::npos && h.find(':') == col) h.resize(col);
+    return h;
+}
+bool is_ipv4(const std::string& h) {
+    int parts = 0;
+    size_t i = 0;
+    while (i < h.size()) {
+        if (parts >= 4) return false;
+        size_t j = i;
+        int val = 0;
+        while (j < h.size() && h[j] >= '0' && h[j] <= '9') {
+            val = val * 10 + (h[j] - '0');
+            if (val > 255) return false;
+            ++j;
+        }
+        if (j == i || j - i > 3) return false;
+        ++parts;
+        if (j == h.size()) break;
+        if (h[j] != '.') return false;
+        i = j + 1;
+        if (i == h.size()) return false;
+    }
+    return parts == 4;
+}
+bool is_ipv6(const std::string& h) {
+    if (h.find(':') == std::string::npos) return false;
+    for (char c : h)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == ':' || c == '.')) return false;
+    return true;
+}
+bool allowed_write_host(const std::string& raw_host, const std::vector<std::string>& extra) {
+    const std::string h = host_only(raw_host);
+    if (h.empty()) return false;
+    if (h == "localhost" || ends_with(h, ".localhost") || ends_with(h, ".local")) return true;
+    if (is_ipv4(h) || is_ipv6(h)) return true;
+    for (const auto& a : extra)
+        if (h == a) return true;
+    return false;
+}
 }  // namespace
+
+std::vector<std::string> parse_allowed_hosts(const std::string& raw, const std::string& hostname) {
+    std::vector<std::string> out;
+    auto push = [&](const std::string& s) {
+        const std::string h = host_only(s);
+        if (!h.empty() && std::find(out.begin(), out.end(), h) == out.end()) out.push_back(h);
+    };
+    push(hostname);
+    size_t i = 0;
+    while (i < raw.size()) {
+        size_t j = i;
+        while (j < raw.size() && raw[j] != ',' && raw[j] != ' ' && raw[j] != '\t') ++j;
+        push(raw.substr(i, j - i));
+        i = j + 1;
+    }
+    return out;
+}
 
 WriteVerdict check_write_origin(const WriteRequest& w) {
     WriteVerdict v;
     if (w.method == "GET" || w.method == "HEAD" || w.method == "OPTIONS" || w.bearer) return v;
+    // DNS rebinding 방어(S4): IP·localhost·*.local·보드 hostname·허용 목록 밖의 Host 로 오는 쓰기 거절
+    if (!strip(w.host).empty() && !allowed_write_host(w.host, w.allowed_hosts)) {
+        v.status = 403;
+        v.code = "cross_origin";
+        v.message = "unrecognized Host header (add to WORKSPACE_ALLOWED_HOSTS if intentional)";
+        return v;
+    }
     const std::string site = to_lower(strip(w.sec_fetch_site));
     bool cross = site == "cross-site" || site == "same-site";
     const std::string origin = strip(w.origin);

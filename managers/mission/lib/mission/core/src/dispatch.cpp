@@ -8,6 +8,21 @@ namespace mission {
 Access access_from_peers(const Json& doc) {
     Access a;
     if (!doc.is_object() || !doc.contains("workers") || !doc["workers"].is_object()) return a;
+    a.table = true;
+    if (doc.contains("entry") && doc["entry"].is_object() && doc["entry"].value("id", Json()).is_string()) {
+        const std::string entry = doc["entry"]["id"].get<std::string>();
+        if (doc["workers"].contains(entry) && doc["workers"][entry].is_object()) {
+            const Json& allow = doc["workers"][entry].value("allow", Json::object());
+            if (allow.is_object())
+                for (const auto& [who, v] : allow.items()) {
+                    bool can_send = (v == Json("*"));
+                    if (!can_send && v.is_array())
+                        for (const auto& c : v)
+                            if (c.is_string() && c.get<std::string>() == "mission.send") can_send = true;
+                    if (can_send) a.entry_senders.insert(who);
+                }
+        }
+    }
     for (const auto& [target, w] : doc["workers"].items()) {
         if (!w.is_object() || !w.contains("via") || !w["via"].is_object()) continue;
         for (const auto& [who, v] : w["via"].items()) {
@@ -27,7 +42,10 @@ Access access_from_peers(const Json& doc) {
 
 Verdict check_access(const Access& a, const std::string& origin, const std::string& target, const std::string& cmd,
                      const Json& args, const Contract* c) {
-    if (!a.listed.count(origin)) return Verdict::Pass;
+    if (!a.listed.count(origin)) {
+        if (!a.table || origin == "screen" || origin.rfind("remote:", 0) == 0 || a.entry_senders.count(origin)) return Verdict::Pass;
+        return Verdict::Deny;
+    }
     const auto t = a.via.find(target);
     if (t == a.via.end()) return Verdict::Deny;
     const auto w = t->second.find(origin);

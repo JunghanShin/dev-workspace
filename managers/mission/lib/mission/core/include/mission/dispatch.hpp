@@ -45,9 +45,13 @@ struct Request {
 struct Access {
     std::map<std::string, std::map<std::string, std::optional<std::set<std::string>>>> via;  // 대상 → 보낸 곳 → 명령(nullopt = 전부)
     std::set<std::string> listed;                                                           // via 어디엔가 있는 보낸 곳
+    bool table = false;                  // peers 표를 읽었나(없으면 단독 실행: 검사하지 않음)
+    std::set<std::string> entry_senders;  // 입구(entry)의 allow 에 있는 곳(게이트웨이·역할 mission 을 쓰는 매니저 등)
 };
 Access access_from_peers(const Json& doc);
 enum class Verdict { Pass, Allow, Deny };
+// via 에 없는 보낸 곳: 게이트웨이가 넘긴 것(screen·remote:*, 게이트웨이가 안쪽 명령까지 판정)과 입구 allow 에 있는 곳(fault 같은
+// 매니저 — 대응은 maintainer 가 규칙에 적은 것)만 Pass, 그 밖은 Deny(command_guard 가 꺼져도 여기서 막힘). 표가 없으면 Pass.
 // lease.renew {"role"}은 그 역할의 명령을 하나라도 보내도 되면 허락
 Verdict check_access(const Access& a, const std::string& origin, const std::string& target, const std::string& cmd,
                      const Json& args, const Contract* c);

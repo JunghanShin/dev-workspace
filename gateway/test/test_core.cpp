@@ -896,6 +896,24 @@ void test_write_origin() {
     CHECK_EQ(v("POST", "", "", "Multipart/Form-Data; boundary=x", 10), 415);
     // 토큰을 실었으면 브라우저 쿠키가 아니다
     CHECK_EQ(v("POST", "http://evil.example", "cross-site", "text/plain", 10, true), 0);
+    // DNS rebinding 방어(S4): IP·localhost·*.local·허용 목록 밖의 Host 는 Origin 이 같아도 거절
+    auto vh = [](const char* host, const char* origin, std::vector<std::string> allow = {}, bool bearer = false) {
+        WriteRequest w;
+        w.method = "POST";
+        w.host = host;
+        w.origin = origin;
+        w.bearer = bearer;
+        w.allowed_hosts = std::move(allow);
+        return check_write_origin(w).status;
+    };
+    CHECK_EQ(vh("evil.test", "http://evil.test"), 403);
+    CHECK_EQ(vh("evil.test:8080", ""), 403);
+    CHECK_EQ(vh("evil.test", "http://evil.test", {}, true), 0);                    // Bearer 토큰은 허용
+    CHECK_EQ(vh("192.168.1.10:8080", "http://192.168.1.10:8080"), 0);              // IPv4
+    CHECK_EQ(vh("[::1]:8080", "http://[::1]:8080"), 0);                            // IPv6
+    CHECK_EQ(vh("localhost:8080", "http://localhost:8080"), 0);                    // localhost
+    CHECK_EQ(vh("myboard.corp:8080", "http://myboard.corp:8080", parse_allowed_hosts("myboard.corp", "jetson01")), 0);
+    CHECK_EQ(vh("jetson01:8080", "http://jetson01:8080", parse_allowed_hosts("", "jetson01")), 0);
 }
 
 void test_media_auth() {

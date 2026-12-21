@@ -158,6 +158,8 @@ class NginxFront(unittest.TestCase):
         st, h, data = self.req("POST", "/media/siyi/whep", raw=b"v=0 offer", headers={"Content-Type": "application/sdp"})
         self.assertEqual((st, json.loads(data)["path"], json.loads(data)["body"]), (201, "/siyi/whep", "v=0 offer"))
         self.assertEqual(h["location"], "/media/siyi/whep/abc123")  # 세션 주소도 /media/ 아래(PATCH·DELETE가 같은 길로)
+        # 웹 보기 경로(/media/)로 외부 송출(WHIP)은 늘 403
+        self.assertEqual(self.req("POST", "/media/siyi/whip", raw=b"v=0 offer")[0], 403)
         st, h, data = self.req("DELETE", "/media/siyi/whep/abc123")
         self.assertEqual((st, json.loads(data)["path"]), (200, "/siyi/whep/abc123"))
         st, h, data = self.req("GET", "/api/ui", headers={"Host": "board.test:8080"})
@@ -596,6 +598,8 @@ class Render(unittest.TestCase):
         self.assertIn("proxy_pass http://gateway/api/auth/check;", full)
         self.assertIn("proxy_method GET;", full)
         self.assertIn("location ^~ /media/", full)
+        self.assertIn("location ~* /whip(/|$)", full)
+        self.assertIn("return 403;", full)
         nomod = self.render("configure arguments: --with-http_ssl_module", dict(RENDER_AUTH="on"))
         self.assertNotIn("location ^~ /media/", nomod)
         self.assertNotIn("auth_request", nomod)
@@ -654,6 +658,7 @@ class Render(unittest.TestCase):
             self.assertIn("server unix:/x/gw.sock;", text)
             self.assertIn("root /ws/ui/web;", text)
             self.assertIn("location ^~ /media/", text)  # 영상 넘기기 기본 켬(docs/media-proxy.md)
+            self.assertIn('"~^[A-Za-z0-9._-]{8,64}$"', text)  # X-Request-Id 안전 글자 제한(JSON 깨짐 방지)
             self.assertIn('add_header Cache-Control "no-cache" always;', text)  # 업데이트 뒤 옛 화면 파일 방지
 
 

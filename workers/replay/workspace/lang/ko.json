@@ -16,5 +16,6 @@
  "cfg.common.stop_timeout_sec.label": "종료 대기",
  "cfg.common.thread_stall_sec.label": "스레드 멈춤 판정",
  "cfg.replay.dir.empty_label": "기본 위치(<데이터>/records/framebus)",
- "cfg.replay.bus_socket.empty_label": "기본 위치(<데이터>/run/frames/<id>.sock)"
+ "cfg.replay.bus_socket.empty_label": "기본 위치(<데이터>/run/frames/<id>.sock)",
+ "confirm.replay.delete": "녹화를 지웁니다. 되돌릴 수 없습니다. 계속할까요?"
 }

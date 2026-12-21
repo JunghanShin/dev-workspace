@@ -80,11 +80,14 @@ struct WriteRequest {
     std::string method, origin, sec_fetch_site, host, content_type;
     long long content_length = 0;
     bool bearer = false;
+    std::vector<std::string> allowed_hosts;  // 보드 hostname + WORKSPACE_ALLOWED_HOSTS(소문자)
 };
 struct WriteVerdict {
     int status = 0;  // 0 = 통과, 403·415 = 거절
     std::string code, message;
 };
+// DNS rebinding 방어용 추가 허용 호스트 목록(쉼표·공백 구분 + 보드 자체 hostname, 소문자)
+std::vector<std::string> parse_allowed_hosts(const std::string& raw, const std::string& hostname);
 WriteVerdict check_write_origin(const WriteRequest& w);
 
 // 설정 쓰기의 기대 판(아키텍처 기준 D2): If-Match 머리에 화면이 읽은 config_version.
@@ -111,6 +114,15 @@ struct CommandKinds {
     CmdKind of(const std::string& cmd) const {
         if (cmd == "get_status" || read.count(cmd)) return CmdKind::Read;
         return role.count(cmd) || operate.count(cmd) ? CmdKind::Role : CmdKind::Other;
+    }
+    // 단일 모듈 단축 이름("delete" 등)도 계약의 "<모듈>.<명령>" confirm 으로 매칭
+    bool needs_confirm(const std::string& cmd) const {
+        if (confirm.count(cmd)) return true;
+        if (cmd.find('.') != std::string::npos) return false;
+        const std::string suf = "." + cmd;
+        for (const auto& c : confirm)
+            if (c.size() > suf.size() && c.compare(c.size() - suf.size(), suf.size(), suf) == 0) return true;
+        return false;
     }
 };
 CommandKinds command_kinds(const Json& io);  // io가 null(계약 없음)이면 get_status만 읽기

@@ -139,7 +139,7 @@ read_kv() {
 
 # 실행 설정. 경로 관련 키는 받지 않는다(이 스크립트가 데이터 폴더 기준으로 정한다)
 read_kv "$DATA/config/workspace.env" WORKSPACE_REST_BIND WORKSPACE_REST_PORT WORKSPACE_REST_COMMAND_TIMEOUT WORKSPACE_UI_MEDIA_URL WORKSPACE_UI_TITLE WORKSPACE_LOG_LEVEL \
-  WORKSPACE_REST_TOKEN WORKSPACE_UI WORKSPACE_GATEWAY_CACHE WORKSPACE_ACCESS_MODE \
+  WORKSPACE_REST_TOKEN WORKSPACE_UI WORKSPACE_GATEWAY_CACHE WORKSPACE_ACCESS_MODE WORKSPACE_ALLOWED_HOSTS \
   WORKSPACE_HTTPS WORKSPACE_HTTPS_PORT WORKSPACE_HTTPS_CERT WORKSPACE_HTTPS_KEY WORKSPACE_HTTP_REDIRECT
 
 # 로그인(docs/modes.md): 워크스페이스(개발)는 늘 없음. 제품은 빌드할 때 고른 값(묶음의 PRODUCT_LOGIN, 빌드 기본 on — 파일이 없는 옛 묶음만 off).
@@ -327,15 +327,23 @@ else
   if [[ -n "$NGINX_BIN" && "${WORKSPACE_NGINX:-on}" != off ]]; then
     # 설정 만들기·점검은 gateway/nginx/apply.sh(docs/live-settings.md): 설정 탭 바로 적용과 같은 스크립트·같은 계정.
     # workspace.env의 HTTPS(docs/https.md: 사용자 인증서 또는 보드 자체 서명 <데이터>/config/tls/)·로그인(/media/ 막기,
-    # docs/media-auth.md)을 읽어 render.sh로 만들고 nginx -t. 실패하면 게이트웨이가 TCP로 직접 받는다
+    # docs/media-auth.md)을 읽어 render.sh로 만들고 nginx -t. 실패하면 개발에서는 TCP 직결, 제품은 보안 머리·HTTPS 없이 열지 않고 종료
     mkdir -p "$NG_DIR"
     chown -R "$OWNER_UID:$OWNER_GID" "$NG_DIR"
     if env HOME="$OWNER_HOME" NGINX_BIN="$NGINX_BIN" setpriv --reuid="$OWNER_UID" --regid="$OWNER_GID" --init-groups \
          bash "$ROOT/gateway/nginx/apply.sh" "$DATA" "$ROOT" "$GW_SOCK" 2>&1 | sed 's/^/workspace-start: /'; [[ ${PIPESTATUS[0]} -eq 0 ]]; then
       use_nginx=1
+    elif [[ "${WORKSPACE_PRODUCT:-0}" == 1 ]]; then
+      log "error: nginx config test failed in product mode; refusing plain TCP fallback"
+      shutdown
+      exit 1
     else
       log "nginx: config test failed, gateway listens on TCP itself"
     fi
+  elif [[ "${WORKSPACE_PRODUCT:-0}" == 1 && "${WORKSPACE_NGINX:-on}" != off ]]; then
+    log "error: nginx is required in product mode (install nginx or set WORKSPACE_NGINX=off explicitly)"
+    shutdown
+    exit 1
   fi
   if (( use_nginx )); then
     log "gateway: behind nginx ($GW_BIN, $GW_SOCK)"

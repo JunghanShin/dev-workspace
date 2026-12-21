@@ -45,9 +45,9 @@ function render(ctx, r, l) {
     h("td", {}, h("div", { class: "btnrow" },
       ui.iconButton({ icon: "play", title: tr("panel.replay.017"), onClick: () => act(tr("panel.replay.010"), () =>
         command(ctx, "replay.play_start", { name: i.name, speed: Number(els.speed.value) || 1, loop: els.loop.checked })) }),
-      ui.iconButton({ icon: "trash", title: tr("panel.replay.018"), kind: "danger", onClick: () => {
-        if (confirm(tr("panel.replay.019", i.name))) act(tr("panel.replay.018"), () => command(ctx, "replay.delete", { name: i.name }));
-      } }))))) : [h("tr", {}, h("td", { colspan: 8, class: "hint center" }, r ? tr("panel.replay.003") : tr("panel.replay.016")))]));
+      // 확인은 계약(confirm.replay.delete)으로 셸이 묻는다(docs/command-confirm.md)
+      ui.iconButton({ icon: "trash", title: tr("panel.replay.018"), kind: "danger", onClick: () =>
+        act(tr("panel.replay.018"), () => command(ctx, "replay.delete", { name: i.name })) }))))) : [h("tr", {}, h("td", { colspan: 8, class: "hint center" }, r ? tr("panel.replay.003") : tr("panel.replay.016")))]));
 }
 
 function stamp() {

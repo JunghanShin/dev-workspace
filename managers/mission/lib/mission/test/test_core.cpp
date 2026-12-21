@@ -108,6 +108,17 @@ static void test_access() {
     CHECK(mission::check_access(a, "dev", "cam", "anything", Json::object(), nullptr) == V::Allow);    // "*"
     CHECK(mission::check_access(a, "ext", "cam", "lease.renew", Json{{"role", "mount"}}, nullptr) == V::Allow);
     CHECK(mission::check_access(a, "ext", "cam", "lease.renew", Json{{"role", "other"}}, nullptr) == V::Deny);
+    // via 에 없는 곳(2026-12-17): 게이트웨이가 넘긴 것·입구 allow(mission.send 또는 *)에 있는 곳만 Pass, 나머지 Deny. 표가 없으면 Pass
+    const mission::Access e = mission::access_from_peers(Json::parse(R"({"entry": {"id": "mm"}, "workers": {
+        "mm": {"allow": {"gateway": "*", "fault-manager": ["mission.send"], "reader": ["mission.get_queues"], "empty": []}}, "cam": {"allow": {}}}})"));
+    CHECK(mission::check_access(e, "screen", "cam", "x.y", Json::object(), nullptr) == V::Pass);
+    CHECK(mission::check_access(e, "remote:ci", "cam", "x.y", Json::object(), nullptr) == V::Pass);
+    CHECK(mission::check_access(e, "fault-manager", "cam", "x.y", Json::object(), nullptr) == V::Pass);
+    CHECK(mission::check_access(e, "reader", "cam", "x.y", Json::object(), nullptr) == V::Deny);
+    CHECK(mission::check_access(e, "empty", "cam", "x.y", Json::object(), nullptr) == V::Deny);
+    CHECK(mission::check_access(e, "siyi", "cam", "x.y", Json::object(), nullptr) == V::Deny);
+    CHECK(mission::check_access(e, "screenx", "cam", "x.y", Json::object(), nullptr) == V::Deny);
+    CHECK(mission::check_access(mission::access_from_peers(Json()), "siyi", "cam", "x.y", Json::object(), nullptr) == V::Pass);
     CHECK(mission::fast_command(nullptr, "get_status") && mission::fast_command(nullptr, "lease.renew"));
     mission::Contract c;
     c.read.insert("mount.get");

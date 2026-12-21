@@ -33,6 +33,64 @@ def wait_for(fn, timeout=10.0):
     return fn()
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Unix socket peer credentials (Linux)")
+class Guard(unittest.TestCase):
+    """Python 명령 서버도 C++ 워커와 같은 명령하는 곳 검사(2026-12-17 점검: 아무 로컬 프로세스나 쓰기 명령을 보낼 수 있었다)"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="pyguard")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.peers = os.path.join(self.tmp, "peers.json")
+        self.sock = os.path.join(self.tmp, "p.sock")
+
+    def table(self, allow, guard="enforce"):
+        with open(self.peers, "w") as f:
+            json.dump({"guard": guard, "peers": {"me": {"pid": os.getpid()}},
+                       "workers": {"p": {"read": ["x.get"], "allow": allow}}}, f)
+        os.utime(self.peers, ns=(time.time_ns(), time.time_ns() + 1))
+
+    def call(self, srv, cmd):
+        import socket
+        out = {}
+        c = socket.socket(socket.AF_UNIX)
+        c.connect(self.sock)
+        c.sendall((json.dumps({"cmd": cmd}) + "\n").encode())
+        t = threading.Thread(target=lambda: out.setdefault("r", json.loads(c.makefile().readline())))
+        t.start()
+        for _ in range(40):
+            srv.serve(0.05)
+            if not t.is_alive():
+                break
+        t.join(2)
+        c.close()
+        return out.get("r") or {}
+
+    def test_guard(self):
+        srv = ww.CommandServer(self.sock, lambda cmd, args: ww.ok_reply({"cmd": cmd}), worker_id="p", peers_file=self.peers)
+        srv.open()
+        self.addCleanup(srv.close)
+        self.assertEqual(self.call(srv, "x.set")["error"]["code"], "forbidden")   # 표 없음: 쓰기 거절
+        self.assertTrue(self.call(srv, "get_status")["ok"])                      # get_status 는 늘 읽기
+        self.table({})
+        self.assertEqual(self.call(srv, "x.set")["error"]["code"], "forbidden")   # 허용 목록에 없음
+        self.assertTrue(self.call(srv, "x.get")["ok"])                           # 읽기
+        self.table({"me": ["x.set"]})
+        self.assertTrue(self.call(srv, "x.set")["ok"])
+        self.assertEqual(self.call(srv, "x.other")["error"]["code"], "forbidden")
+        self.table({"me": "*"})
+        self.assertTrue(self.call(srv, "x.other")["ok"])
+        self.table({}, guard="warn")
+        import io
+        from contextlib import redirect_stderr
+        buf = io.StringIO()
+        with redirect_stderr(buf):
+            self.assertTrue(self.call(srv, "x.set")["ok"])                       # warn: 실행 + stderr 로그 한 줄
+        self.assertIn("command guard (warn):", buf.getvalue())
+        # 표 경로가 없으면(단독 실행) 보지 않음
+        free = ww.CommandServer(self.sock + "2", lambda cmd, args: ww.ok_reply(), worker_id="p", peers_file="")
+        self.assertEqual(free.guard.check(os.getpid(), "x.set"), (True, ""))
+
+
 @unittest.skipUnless(sys.platform.startswith("linux") and BIN and os.access(BIN, os.X_OK), "needs WORKER_BIN (Linux)")
 class Comm(unittest.TestCase):
     def setUp(self):

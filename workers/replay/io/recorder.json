@@ -1,6 +1,6 @@
 {
   "name": "recorder",
-  "version": "1.0",
+  "version": "1.1",
   "description": "데이터 버스 녹화·재생: 다른 워커의 프레임 버스를 파일로 녹화하고, 녹화를 자기 프레임 버스로 다시 내보낸다(워크스페이스 design.md 6.7). 칸의 뜻은 workers/replay/design.md",
   "commands": {
     "replay.record_start": {
@@ -233,6 +233,7 @@
     },
     "replay.delete": {
       "description": "녹화 지우기(재생·녹화 중인 것은 안 됨)",
+      "confirm": "confirm.replay.delete",
       "args": {
         "type": "object",
         "properties": {

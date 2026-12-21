@@ -1,6 +1,6 @@
 {
   "name": "config",
-  "version": "1.0",
+  "version": "1.1",
   "description": "소프트웨어 버전과 설정 스냅숏(managers/config/design.md 2·3·4장). config-manager가 낸다",
   "topics": {
     "config": {
@@ -23,7 +23,7 @@
     "config.snapshot": {"description": "지금 것을 남김(바꾸는 것 없음)", "operate": true,
                         "args": {"type": "object", "properties": {"label": {"type": "string"}}},
                         "reply": {"type": "object", "additionalProperties": true}, "errors": ["unavailable", "internal", "busy"]},
-    "config.restore": {"description": "워커 설정·연결 선언을 스냅숏대로(개발 모드에서만: process-manager가 검사). 워크스페이스 설정 파일은 되돌리지 않음",
+    "config.restore": {"description": "워커 설정·연결 선언을 스냅숏대로(개발 모드에서만: process-manager가 검사). 워크스페이스 설정 파일은 되돌리지 않음", "confirm": "confirm.config.restore",
                        "args": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}, "workers": {"type": "array", "items": {"type": "string"}}}},
                        "reply": {"type": "object", "additionalProperties": true}, "errors": ["bad_request", "busy"]}
   }

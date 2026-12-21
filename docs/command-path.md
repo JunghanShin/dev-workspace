@@ -57,6 +57,7 @@
 - **모드(`docs/modes.md`):** 배포 형태가 정한다. 워크스페이스 개발, 제품 묶음 운용, 실행 중 바꾸지 않음(토글·`PUT /mode` 없음, 제품 동작 미리 보기는 시작할 때 `WORKSPACE_ACCESS_MODE=operation`). 게이트웨이가 시작할 때 정해 process-manager에 알리고, process-manager는 `access_mode`로 들고 `peers.json`에 반영
 - **사용자 역할은 그대로:** 역할 명령은 `operator` 이상, 워커 전용 명령·관리 조작은 `maintainer`(design.md 6.4·`docs/gateway.md` 3장). 모드는 그 위에 더 거는 조건이다
 - **제한 시간:** 게이트웨이는 워커 명령을 `WORKSPACE_REST_COMMAND_TIMEOUT`(기본 3 s)까지 기다린다. 오래 걸리는 명령(큰 기록을 훑는 `record.counts`·`record.find`)은 계약에 `"timeout_s": n`(1~60)을 적으면 그 명령만 그만큼 기다린다(기본보다 짧게는 안 됨, 상한 60 s = 워커 호스트의 명령 상한). 명령 입구(mission)를 거칠 때 넘기는 `deadline_ms`도 같은 값
+- **입구에 직접 감싸 보낸 것:** 명령 입구에 `mission.send {"target", "cmd"}`를 직접 보내도 게이트웨이는 안쪽 명령을 그 대상(`target`)의 계약으로 같은 표대로 판정한다(운용 모드에서 워커 전용 403, `confirm` 명령은 확인 표시 없으면 428, `docs/command-confirm.md`). 감싸서 피해 가지 못하게(2026-12-17 점검). 모양이 틀린 감싸기는 판정 없이 넘기고 입구가 `bad_request`
 - **막을 때 답:** `403 {"error": {"code": "forbidden", "message": "development mode required"}, "need": "development"}`. 화면은 이 답을 "제품(운용)에서는 안 됩니다"로 보여 주고, 운용 모드에서는 그 버튼을 미리 흐리게 한다
 
 ## 4. 허용 목록
@@ -137,8 +138,9 @@ process-manager가 연결 선언·계약·모드·지금 떠 있는 프로세스
 
 | 곳 | 무엇을 | 어떻게 |
 |---|---|---|
-| ① 게이트웨이 | 화면·원격의 요청 | 사용자 역할 + 3장 표(모드 × 종류). 명령 종류는 그 워커의 계약(`GET /workers/{id}/io`와 같은 것, 계약 파일이 바뀌면 다시 읽음)으로 가린다. 넘길 때 `from`을 붙인다. 기록 줄에 `from` |
-| ② 워커 명령 소켓(libworker) | 소켓에 붙은 모든 상대 | 상대 pid(`SO_PEERCRED`) → `peers`에서 찾기(pid 같음, 또는 `getpgid(pid)`가 pgid와 같음) → 그 워커의 `read`·`allow`에 명령이 있나. 신뢰하는 곳(게이트웨이)이면 명령의 `from`을 쓰고, 아니면 찾은 이름을 `from`으로(명령에 적힌 `from`은 무시). `warn`이면 어긋나도 실행하고 이벤트·로그 한 줄, `enforce`면 `forbidden` |
+| ① 게이트웨이 | 화면·원격의 요청 | 사용자 역할 + 3장 표(모드 × 종류). 명령 종류는 그 워커의 계약(`GET /workers/{id}/io`와 같은 것, 계약 파일이 바뀌면 다시 읽음)으로 가린다. 입구에 직접 보낸 `mission.send`는 안쪽 명령까지(3장). 넘길 때 `from`을 붙인다. 기록 줄에 `from` |
+| ② 워커 명령 소켓(libworker, Python 도우미 `CommandServer`도 같은 규칙) | 소켓에 붙은 모든 상대 | 상대 pid(`SO_PEERCRED`) → `peers`에서 찾기(pid 같음, 또는 `getpgid(pid)`가 pgid와 같음) → 그 워커의 `read`·`allow`에 명령이 있나. 신뢰하는 곳(게이트웨이)이면 명령의 `from`을 쓰고, 아니면 찾은 이름을 `from`으로(명령에 적힌 `from`은 무시). `warn`이면 어긋나도 실행하고 이벤트·로그 한 줄, `enforce`면 `forbidden` |
+| ②′ 명령 입구(mission) | 입구를 거쳐 온 명령의 보낸 곳(`origin`) | `via`에 있는 곳은 그 표대로. `via`에 없는 곳은 게이트웨이가 넘긴 것(`screen`·`remote:*`, ①이 판정)과 입구 `allow`에 있는 곳(역할 `mission`을 쓰는 매니저 등)만 통과, 그 밖은 거절(2026-12-17: 전에는 없는 곳을 다 통과시켜 ②가 `warn`·`off`면 아무 데나 보낼 수 있었다). `peers.json` 없이 단독이면 보지 않음 |
 | ③ process-manager | 외부 연동 워커의 Manager API 쓰기(`manager-<워커>.sock`) | 운용 모드면 관리 조작 op(시작·정지·설정·프리셋·자동 시작) `forbidden "development mode required"`. 화면의 같은 요청은 게이트웨이가 먼저 막는다 |
 
 - **막는 정도:** ①·③은 늘 막는다. ②는 Manager 설정 `command_guard`(기본 `enforce`, 되돌리려면 `warn`)
@@ -160,7 +162,9 @@ process-manager가 연결 선언·계약·모드·지금 떠 있는 프로세스
 |---|---|
 | 게이트웨이 | 수락 시험: 운용·개발 × 읽기·역할·전용·관리 조작의 답, 403 모양, 원격 토큰의 `from`, 기록 줄 `from`, 계약 없는 명령 |
 | process-manager | 수락 시험: `commanders` 검사, `peers.json` 내용(모드·워커 시작/정지·게이트웨이 다시 붙음에 따라), Manager API 쓰기 × 모드 |
-| libworker | 단위 시험: `WORKSPACE_PEERS_FILE` 없음 → 막지 않음, `warn` → 실행 + 기록, `enforce` → 허용·거절, `from` 믿기·무시, `last_command` |
+| libworker | 단위 시험: `WORKSPACE_PEERS_FILE` 없음 → 막지 않음, `warn` → 실행 + 기록, `enforce` → 허용·거절, `from` 믿기·무시, `last_command`. 틀린 인자·모듈 예외는 `bad_request`·`internal`로 답하고 워커는 살아 있음(`lease.renew {"role": 1}` 포함) |
+| Python 도우미 | `test_comm.py` `Guard`: 표 없음 → 쓰기 거절, 허용·거절·`*`·`warn`, 단독은 보지 않음 |
+| 감싸기·입구 | 수락 시험 `MissionRoute.test_wrapped_send_is_judged`(운용: 감싼 워커 전용 403, 감싼 confirm 428·표시 있으면 200), mission 단위 시험 `test_access`(없는 곳 거절, 화면·원격·입구 allow 통과, 표 없으면 통과) |
 | 보드 | `warn`으로 지켜본 기록에 어긋난 접속이 없음을 확인(워커·매니저 로그 전부), 기본 `enforce` |
 
 ## 8. 구현

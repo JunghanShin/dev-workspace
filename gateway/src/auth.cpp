@@ -242,15 +242,20 @@ Role AuthOn::media_role(const MediaRequest& rq, std::string& who) {
     if (rq.user.empty() && rq.password.empty() && rq.token.empty()) return Role::None;  // 처음 묻기(자격 없음): 실패로 세지 않음
     const double now = mono_now();
     const std::string key = "media:" + rq.ip;  // 화면 로그인과 따로 셈(같은 규칙)
-    if (limiter_.locked_for(key, now) > 0) return Role::None;
+    const std::string ukey = !rq.user.empty() ? "media-user:" + rq.user : "";
+    if (limiter_.locked_for(key, now) > 0 || (!ukey.empty() && limiter_.locked_for(ukey, now) > 0)) return Role::None;
     const auto db = users_.get();
     std::string tname;
     if (const User* u = media_token_user(*db, rq, &tname)) {
         limiter_.success(key);
+        if (!ukey.empty()) limiter_.success(ukey);
         who = u->name + " (token " + tname + ")";
         return u->role;
     }
-    if (!rq.user.empty() && !rq.password.empty()) {  // 계정 이름 + 계정 비밀번호
+    // 평문 RTSP·HLS 포트는 계정 비밀번호를 받지 않는다(토큰만 허용, 기준 S12)
+    const std::string proto = to_lower(rq.protocol);
+    const bool plaintext = (proto == "rtsp" || proto == "hls");
+    if (!plaintext && !rq.user.empty() && !rq.password.empty()) {  // 계정 이름 + 계정 비밀번호(평문 제외)
         const User* u = db->find(rq.user);
         bool ok = false;
         if (u && !u->password_hash.empty()) ok = verify_password(u->password_hash, rq.password);
@@ -258,11 +263,13 @@ Role AuthOn::media_role(const MediaRequest& rq, std::string& who) {
         if (ok && !u->totp.empty()) ok = false;  // 다중 인증 계정은 영상에도 비밀번호만으로 못 들어온다(토큰으로)
         if (ok) {
             limiter_.success(key);
+            if (!ukey.empty()) limiter_.success(ukey);
             who = u->name;
             return u->role;
         }
     }
     limiter_.failure(key, now);
+    if (!ukey.empty()) limiter_.failure(ukey, now);
     return Role::None;
 }
 

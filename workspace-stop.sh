@@ -22,8 +22,10 @@ fi
 
 # 서비스 없이(--foreground) 띄운 경우
 pidfile="$DATA/run/workspace-start.pid"
-if [[ -f "$pidfile" ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
-  pid="$(cat "$pidfile")"
+pid="$(cat "$pidfile" 2>/dev/null || true)"
+# pid 파일 번호가 다른 프로세스에 재사용됐을 수 있으므로 실제 시작 셸인지 확인한다
+if [[ -n "$pid" && "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null &&
+   tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "workspace-start.sh"; then
   kill -TERM "$pid"
   for (( i = 0; i < 400; i++ )); do
     kill -0 "$pid" 2>/dev/null || { echo "workspace-stop: stopped"; exit 0; }

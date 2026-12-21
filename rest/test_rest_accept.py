@@ -710,9 +710,10 @@ def auth_env(data, **extra):
     return env
 
 
-def users_count(srv):
+def users_count(srv, token=None):
     """게이트웨이가 지금 들고 있는 사용자 수(/health?detail=1)"""
-    return srv.json("GET", "/health?detail=1")[1]["gateway"]["users"]["users"]
+    hdrs = {"Authorization": "Bearer " + token} if token else None
+    return srv.json("GET", "/health?detail=1", headers=hdrs)[1]["gateway"]["users"]["users"]
 
 
 def log_lines(data):
@@ -885,11 +886,11 @@ class ManagerRoutes(unittest.TestCase):
         self.assertEqual(obj["error"]["code"], "bad_request")
         self.assertIsNone(req)
         # 크기 초과: 본문을 읽지 않고 400(본문은 보내지 않아 RST 없이 답을 받는다)
-        st, body = raw_request(self.srv.port, CRLF.join([b"PUT /workers/w1/config HTTP/1.1", b"Host: x",
+        st, body = raw_request(self.srv.port, CRLF.join([b"PUT /workers/w1/config HTTP/1.1", b"Host: localhost",
                                                           b"Content-Length: 70000", b"", b""]))
         self.assertEqual(st, 400)
         self.assertEqual(json.loads(body)["error"], {"code": "bad_request", "message": "invalid JSON body: body too large"})
-        st, body = raw_request(self.srv.port, CRLF.join([b"POST /workers/w1/command HTTP/1.1", b"Host: x",
+        st, body = raw_request(self.srv.port, CRLF.join([b"POST /workers/w1/command HTTP/1.1", b"Host: localhost",
                                                           b"Content-Length: 65537", b"", b""]))
         self.assertEqual(st, 400)
         # 한글·배열 본문 그대로
@@ -922,6 +923,8 @@ class ManagerRoutes(unittest.TestCase):
                            ({"Content-Type": "application/x-www-form-urlencoded"}, 415),
                            ({"Origin": "http://" + host, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json"}, 202),
                            ({}, 202),
+                           ({"Origin": "http://evil.example", "Host": "evil.example", "Content-Type": "application/json"}, 403),
+                           ({"Host": "evil.example", "Content-Type": "application/json"}, 403),
                            ({"Origin": "http://evil.example", "Authorization": "Bearer anything"}, 202)):
             with self.subTest(hdrs=hdrs):
                 n = len(self.mgr.requests)
@@ -2140,9 +2143,10 @@ class AuthOn(unittest.TestCase):
     def test_users_file_reload(self):
         """사용자 파일을 바꾸면 다시 시작하지 않아도 반영: 새 사용자, 비밀번호 바꿈·지움은 그 세션을 끝냄"""
         # 다시 읽었는지는 /health?detail=1의 사용자 수로 본다(로그인을 되풀이하면 실패 제한에 걸림)
-        n = users_count(self.srv)
+        tok = AUTH_USERS_TOKEN[self.data]
+        n = users_count(self.srv, tok)
         add_user(self.data, "late", "viewer", "late-pass-1")
-        self.assertTrue(wait_for(lambda: users_count(self.srv) == n + 1, 5))
+        self.assertTrue(wait_for(lambda: users_count(self.srv, tok) == n + 1, 5))
         s = Session(self.srv)
         self.assertEqual(s.login("late", "late-pass-1")[0], 200)
         self.assertEqual(s.json("GET", "/workers")[0], 200)
@@ -2154,7 +2158,7 @@ class AuthOn(unittest.TestCase):
         self.assertEqual(s2.login("late", "late-pass-2")[0], 200)
         self.assertEqual(gw_cli(self.data, "user", "del", "late").returncode, 0)
         self.assertTrue(wait_for(lambda: s2.json("GET", "/workers")[0] == 401, 5))
-        self.assertEqual(users_count(self.srv), n)
+        self.assertEqual(users_count(self.srv, tok), n)
         # 설정 명령의 오류: 짧은 비밀번호, 다른 두 번, 있는 이름, 없는 역할
         for args, stdin in ((("user", "add", "x1", "viewer"), "short\nshort\n"), (("user", "add", "x1", "viewer"), "abcdefgh1\nabcdefgh2\n"),
                             (("user", "add", "m1", "viewer"), "abcdefgh1\nabcdefgh1\n"), (("user", "add", "x1", "admin"), "abcdefgh1\nabcdefgh1\n"),
@@ -2179,7 +2183,8 @@ class AuthOn(unittest.TestCase):
             h = hmac.new(key, struct.pack(">Q", int(t) // 30), hashlib.sha1).digest()
             o = h[19] & 15
             return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7fffffff) % 1000000)
-        before = users_count(self.srv)
+        tok = AUTH_USERS_TOKEN[self.data]
+        before = users_count(self.srv, tok)
         add_user(self.data, "mfa1", "maintainer", "mfa-pass-1")
         r = gw_cli(self.data, "user", "totp", "mfa1")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -2206,7 +2211,7 @@ class AuthOn(unittest.TestCase):
         st, _, _ = self.srv.json("POST", "/api/auth/login", {"name": "mfa1", "password": "mfa-pass-1"})
         self.assertEqual(st, 200)
         self.assertEqual(gw_cli(self.data, "user", "del", "mfa1").returncode, 0)
-        self.assertTrue(wait_for(lambda: users_count(self.srv) == before, 5))  # 다음 시험이 사용자 수를 센다
+        self.assertTrue(wait_for(lambda: users_count(self.srv, tok) == before, 5))  # 다음 시험이 사용자 수를 센다
 
     def test_default_iterations(self):
         """반복 수를 정하지 않으면 200000(docs/gateway.md 3장)"""
@@ -2275,7 +2280,7 @@ class AuthLimits(unittest.TestCase):
                     self.assertEqual((st, obj["error"]["code"]), (503, "unavailable"))
             self.assertIn("no users in", slurp(srv.log_path))
             add_user(data, "m1", "maintainer", PASSWORDS["m1"])
-            self.assertTrue(wait_for(lambda: users_count(srv) == 1, 5))
+            self.assertTrue(wait_for(lambda: srv.json("GET", "/workers")[0] == 401, 5))
             s = Session(srv)
             self.assertEqual(s.login("m1", PASSWORDS["m1"])[0], 200)
             self.assertEqual(s.json("GET", "/workers")[0], 200)
@@ -2430,6 +2435,49 @@ class MissionRoute(unittest.TestCase):
                 mm.close()
 
 
+    @unittest.skipUnless(REST_BIN, "C++ 게이트웨이 전용(감싸기 판정)")
+    def test_wrapped_send_is_judged(self):
+        """명령 입구에 직접 보낸 mission.send 도 안쪽 명령을 직접 보낼 때와 같이 판정(운용 모드 403·확인 428).
+        2026-12-17 점검: 바깥 mission.send 만 보고 넘겨 운용에서 워커 전용·confirm 명령이 그대로 나갔다"""
+        T["mgr"].mission = True
+        srv = Server(name="mwrap", dev=False)  # 운용 모드
+        mm = FakeCommandWorker(os.path.join(T["data"], "run", "cmd", "mm.sock"), "mm")
+        try:
+            def send(inner, **extra):
+                n = len(mm.requests)
+                body = {"cmd": "mission.send", "args": {"target": "w2", "cmd": inner, "args": {}}}
+                body.update(extra)
+                st, obj, _ = srv.json("POST", "/workers/mm/command", body)
+                return st, (obj.get("error") or {}).get("code"), len(mm.requests) - n
+            self.assertEqual(srv.json("POST", "/workers/w2/command", {"cmd": "diag.dump"})[0], 403)  # 직접: 기준
+            self.assertEqual(send("diag.dump"), (403, "forbidden", 0))      # 워커 전용: 운용에서 막힘
+            self.assertEqual(send("source.reset"), (428, "confirmation_required", 0))  # confirm: 표시 없음
+            self.assertEqual(send("source.reset", confirmed=True)[::2], (200, 1))      # 표시 있음: 넘김
+            self.assertEqual(send("source.set_rate")[::2], (200, 1))                   # 역할 명령: 넘김
+            # 모양이 틀린 감싸기는 판정하지 않고 mission 이 bad_request(게이트웨이는 그대로 넘김)
+            self.assertEqual(srv.json("POST", "/workers/mm/command", {"cmd": "mission.send", "args": {"target": 1}})[0], 200)
+        finally:
+            T["mgr"].mission = False
+            srv.stop()
+            mm.close()
+        # 개발 모드에서도 단일 모듈 단축 이름(send·reset)으로 confirm 428 을 우회할 수 없다
+        T["mgr"].mission = True
+        d_srv = Server(name="mwrapdev", dev=True)
+        mm2 = FakeCommandWorker(os.path.join(T["data"], "run", "cmd", "mm.sock"), "mm")
+        try:
+            self.assertEqual(d_srv.json("POST", "/workers/w2/command", {"cmd": "reset"})[0], 428)
+            self.assertEqual(d_srv.json("POST", "/workers/mm/command",
+                                        {"cmd": "send", "args": {"target": "w2", "cmd": "source.reset", "args": {}}})[0], 428)
+            self.assertEqual(d_srv.json("POST", "/workers/mm/command",
+                                        {"cmd": "mission.send", "args": {"target": "w2", "cmd": "reset", "args": {}}})[0], 428)
+            self.assertEqual(d_srv.json("POST", "/workers/mm/command",
+                                        {"cmd": "send", "args": {"target": "w2", "cmd": "reset", "args": {}}, "confirmed": True})[0], 200)
+        finally:
+            T["mgr"].mission = False
+            d_srv.stop()
+            mm2.close()
+
+
 @unittest.skipUnless(REST_BIN, "C++ 게이트웨이 전용(명령 기록)")
 class CommandLog(unittest.TestCase):
     def test_log_lines(self):
@@ -2452,10 +2500,14 @@ class CommandLog(unittest.TestCase):
             for _ in range(3):
                 o.json("GET", "/workers")  # 읽기는 남기지 않음
             self.assertEqual(srv.request("POST", "/api/auth/logout", headers=o.headers())[0], 200)
-            st, obj, _ = srv.json("GET", "/health?detail=1")
+            # 로그인 켬이면 익명 /health?detail=1 은 내부 gateway 상세를 숨기고, 인증된 요청에만 내보낸다
+            st0, obj0, _ = srv.json("GET", "/health?detail=1")
+            self.assertEqual(st0, 200)
+            self.assertNotIn("gateway", obj0)
+            st, obj, _ = m.json("GET", "/health?detail=1")
             g = obj["gateway"]
             self.assertEqual((g["auth"], g["mode"]["mode"], g["log"]["dropped"]), ("on", "operation", 0))
-            self.assertTrue(wait_for(lambda: srv.json("GET", "/health?detail=1")[1]["gateway"]["log"]["written"] >= 9, 5))
+            self.assertTrue(wait_for(lambda: m.json("GET", "/health?detail=1")[1]["gateway"]["log"]["written"] >= 9, 5))
         finally:
             srv.stop()
         lines = log_lines(data)
@@ -2754,21 +2806,29 @@ class MediaAuth(unittest.TestCase):
         srv = Server(dict(auth_env(data), WORKSPACE_MEDIA_AUTH_PORT=str(mport)), name="mediaauth")
         self.addCleanup(srv.stop)
         tok = AUTH_USERS_TOKEN[data]  # m1(maintainer)
-        self.assertEqual(srv.json("GET", "/health?detail=1")[1]["gateway"]["media_auth_port"], mport)
+        ah = {"Authorization": "Bearer " + tok}
+        self.assertNotIn("gateway", srv.json("GET", "/health?detail=1")[1])
+        self.assertEqual(srv.json("GET", "/health?detail=1", headers=ah)[1]["gateway"]["media_auth_port"], mport)
         self.assertEqual(self.media(mport, ip="127.0.0.1", action="publish"), 200)  # 보드 안 송출
         self.assertEqual(self.media(mport), 401)                                     # 자격 없음 → 물음
         self.assertEqual(self.media(mport, token=tok), 200)                          # Bearer·?token=
         self.assertEqual(self.media(mport, user="any", password=tok, protocol="srt"), 200)  # 비밀번호 자리에 토큰
-        self.assertEqual(self.media(mport, user="v1", password=PASSWORDS["v1"]), 200)       # 계정 이름+비밀번호
+        self.assertEqual(self.media(mport, user="any", password=tok, protocol="rtsp"), 200)  # 평문 RTSP 도 토큰은 허용
+        self.assertEqual(self.media(mport, user="v1", password=PASSWORDS["v1"], protocol="rtsp"), 401)  # 평문 RTSP: 계정 비밀번호 거절
+        self.assertEqual(self.media(mport, user="v1", password=PASSWORDS["v1"], protocol="hls"), 401)   # 평문 HLS: 계정 비밀번호 거절
+        self.assertEqual(self.media(mport, user="v1", password=PASSWORDS["v1"], protocol="webrtc"), 200)  # WebRTC: 계정 이름+비밀번호
         self.assertEqual(self.media(mport, action="playback", token=tok), 200)
         self.assertEqual(self.media(mport, action="publish", token=tok), 403)        # 바깥 송출은 늘 거절
         self.assertEqual(self.media(mport, action="api", ip="10.0.0.5"), 403)
-        self.assertEqual(self.media(mport, user="v1", password="wrong", ip="10.0.0.7"), 401)
-        # 틀리면 주소마다 셈(로그인과 같은 5번 제한): 그 뒤에는 맞는 토큰도 잠깐 거절, 다른 주소는 그대로
+        self.assertEqual(self.media(mport, user="v1", password="wrong", ip="10.0.0.7", protocol="webrtc"), 401)
+        # 틀리면 주소·계정마다 셈(로그인과 같은 5번 제한): 주소 잠금, 그리고 주소를 바꿔도 같은 계정 잠금
         for i in range(5):
             self.media(mport, token="bad-%d" % i, ip="10.0.0.9")
         self.assertEqual(self.media(mport, token=tok, ip="10.0.0.9"), 401)
         self.assertEqual(self.media(mport, token=tok, ip="10.0.0.8"), 200)
+        for i in range(5):
+            self.media(mport, user="o1", password="bad-%d" % i, ip="10.2.0.%d" % (i + 1), protocol="webrtc")
+        self.assertEqual(self.media(mport, user="o1", password=PASSWORDS["o1"], ip="10.2.0.99", protocol="webrtc"), 401)
         # 본문이 이상하면 거절, 다른 경로는 없음
         c = http.client.HTTPConnection("127.0.0.1", mport, timeout=5)
         c.request("POST", "/api/auth/media", body=b"[1]")
@@ -2785,7 +2845,7 @@ class MediaAuth(unittest.TestCase):
         with open(yml, "w") as f:
             f.write("# 현장 주석\nlogLevel: info\nrtsp: true\n")
         srv2 = Server(dict(auth_env(data), WORKSPACE_MEDIA_AUTH_PORT=str(free_port())), name="mediaauth2")
-        m2 = srv2.json("GET", "/health?detail=1")[1]["gateway"]["media_auth_port"]
+        m2 = srv2.json("GET", "/health?detail=1", headers=ah)[1]["gateway"]["media_auth_port"]
         text = open(yml).read()
         self.assertIn("\nauthMethod: http\n", text)
         self.assertIn("\nauthHTTPAddress: http://127.0.0.1:%d/api/auth/media\n" % m2, text)

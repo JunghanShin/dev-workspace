@@ -181,10 +181,10 @@ private:
     Reply own(Own o, const RequestView& rq, const std::function<Body()>& body, const std::string& remote,
               const Identity& who, Ctx& ctx);
     void sync_mode(const Json& system);  // gw.mgr: Manager가 다른 모드를 들고 있으면 다시 알림
-    Reply forward(const RequestView& rq, const std::function<Body()>& body, Ctx& ctx);
+    Reply forward(const RequestView& rq, const std::function<Body()>& body, const Identity& who, Ctx& ctx);
     Reply manager_op(const Route& r, const std::function<Body()>& body, const std::string& if_match = "");
     Reply manager_reply(const Json& resp, int ok_status);
-    Reply health(const std::string& query);
+    Reply health(const std::string& query, const Identity& who);
     Reply command(const std::string& id, const std::function<Body()>& body, Ctx& ctx);
     Reply stream(const std::string& id, const std::string& query);
     Reply streams(const std::string& query);  // /streams?ids=a:2,b (docs/stream-mux.md)
@@ -226,6 +226,7 @@ private:
     std::atomic<size_t> in_flight_{0};
     std::atomic<uint64_t> rejected_{0};  // 동시 상한으로 거절한 요청(503 + Retry-After)
     std::atomic<bool> stopping_{false};
+    std::vector<std::string> allowed_hosts_;
     std::unique_ptr<httplib::Server> tcp_, unix_, media_;
     std::vector<std::thread> listeners_;
     int bound_port_ = 0, media_port_ = 0;

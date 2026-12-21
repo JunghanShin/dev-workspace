@@ -23,6 +23,7 @@ import json
 import os
 import signal
 import socket
+import sys
 
 VERSION = "py-1.2"  # READY의 libworker 칸으로 알린다(화면 워커 목록에 보임)
 
@@ -224,14 +225,101 @@ def _listen(path):
     return s
 
 
+class CommandGuard:
+    """명령하는 곳 검사(C++ libworker guard.cpp 와 같은 규칙, 워크스페이스 docs/command-path.md 5장 ②).
+    process-manager 가 쓴 peers 표(WORKSPACE_PEERS_FILE)에서 보낸 프로세스(pid·프로세스 그룹)가 누구인지 찾고,
+    읽기가 아닌 명령은 그 워커의 allow 에 있어야 한다. 표 경로가 없으면(단독 실행) 보지 않는다.
+    표가 없거나 못 읽으면 쓰기는 거절, guard 값 off 는 기록만 안 함, warn 은 실행, 모르는 값은 enforce."""
+
+    def __init__(self, worker_id, path):
+        self.id, self.path = worker_id, path
+        self._stamp = None
+        self.loaded, self.mode = False, "enforce"
+        self.peers, self.read, self.allow, self.allow_all = {}, set(), {}, set()
+        self._logged = {}  # (cmd, reason) -> monotonic time (60s rate limit)
+
+    def _reload(self):
+        try:
+            st = os.stat(self.path)
+            stamp = (st.st_mtime_ns, st.st_ino, st.st_size)
+        except OSError:
+            self._stamp, self.loaded = None, False  # 표가 아직 없음: 쓰기 거절
+            return
+        if stamp == self._stamp:
+            return
+        self._stamp = stamp
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                doc = json.load(f)
+            if not isinstance(doc, dict):
+                return
+            peers = {}
+            for who, p in (doc.get("peers") or {}).items():
+                if isinstance(p, dict):
+                    peers[who] = (int(p.get("pid") or 0), int(p.get("pgid") or 0))
+            w = (doc.get("workers") or {}).get(self.id) or {}
+            read = {c for c in (w.get("read") or []) if isinstance(c, str)}
+            allow, allow_all = {}, set()
+            for who, a in (w.get("allow") or {}).items():
+                if a == "*":
+                    allow_all.add(who)
+                elif isinstance(a, list):
+                    allow[who] = {c for c in a if isinstance(c, str)}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return  # 깨졌다: 직전 표 그대로(처음이면 쓰기 거절)
+        mode = doc.get("guard", "enforce")
+        self.mode = mode if mode in ("off", "warn", "enforce") else "enforce"
+        self.peers, self.read, self.allow, self.allow_all, self.loaded = peers, read, allow, allow_all, True
+
+    def check(self, pid, cmd):
+        """(실행해도 되나, 거절 이유). 단독 실행이면 늘 (True, "")"""
+        if not self.path:
+            return True, ""
+        self._reload()
+        if cmd == "get_status" or cmd in self.read:
+            return True, ""
+        if not self.loaded:
+            return False, "no peers table yet"
+        if self.mode == "off":
+            return True, ""
+        try:
+            pgid = os.getpgid(pid) if pid > 0 else -1
+        except OSError:
+            pgid = -1
+        who = next((n for n, (p, g) in self.peers.items() if (p > 0 and p == pid) or (g > 0 and g == pgid)), "")
+        if who and (who in self.allow_all or cmd in self.allow.get(who, ())):
+            return True, ""
+        reason = ("%s is not allowed to send %s" % (who, cmd)) if who else "unknown process (pid %d)" % pid
+        ok = self.mode != "enforce"
+        now = time.monotonic()
+        key = (ok, cmd, reason)
+        if now - self._logged.get(key, -999.0) > 60.0:
+            if len(self._logged) > 256:
+                self._logged.clear()
+            self._logged[key] = now
+            sys.stderr.write("command guard (%s): %s: %s\n" % ("warn" if ok else "denied", cmd, reason))
+        return ok, reason
+
+
+def _peer_pid(s):
+    try:
+        cred = s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return struct.unpack("3i", cred)[0]
+    except (OSError, AttributeError):
+        return 0
+
+
 class CommandServer:
     """명령 소켓 서버(9.6). handler(cmd, args) → 응답 dict(ok_reply / error_reply). 처리 루프에서 serve(timeout)를 부른다.
-    get_status 같은 명령도 handler가 답한다. 느린 클라이언트가 루프를 막지 않게 논블로킹, 연결마다 1초 상한"""
+    get_status 같은 명령도 handler가 답한다. 느린 클라이언트가 루프를 막지 않게 논블로킹, 연결마다 1초 상한.
+    명령하는 곳 검사: peers 표(WORKSPACE_PEERS_FILE, 워크스페이스가 띄우면 있음)가 있으면 C++ 워커와 같은 규칙으로 거절"""
 
-    def __init__(self, path, handler, max_bytes=65536):
+    def __init__(self, path, handler, max_bytes=65536, worker_id=None, peers_file=None):
         self.path, self.handler, self.max_bytes = path, handler, max_bytes
         self.sock = None
         self._conns = {}  # sock → [버퍼, 마감]
+        self.guard = CommandGuard(worker_id if worker_id is not None else os.environ.get("WORKSPACE_WORKER_ID", ""),
+                                  peers_file if peers_file is not None else os.environ.get("WORKSPACE_PEERS_FILE", ""))
 
     def open(self):
         self.sock = _listen(self.path)
@@ -286,7 +374,11 @@ class CommandServer:
             if not isinstance(req, dict) or not isinstance(req.get("cmd"), str):
                 raise ValueError("cmd is required")
             args = req.get("args") or {}
-            resp = self.handler(req["cmd"], args) if isinstance(args, dict) else error_reply("bad_request", "args must be an object")
+            ok, why = self.guard.check(_peer_pid(s), req["cmd"])
+            if not ok:
+                resp = error_reply("forbidden", "not allowed: " + why)
+            else:
+                resp = self.handler(req["cmd"], args) if isinstance(args, dict) else error_reply("bad_request", "args must be an object")
         except ValueError as e:
             resp = error_reply("bad_request", "invalid request: %s" % e)
         except Exception as e:  # handler 오류가 워커를 죽이지 않게

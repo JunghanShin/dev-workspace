@@ -155,6 +155,8 @@ Gateway::Gateway(GatewayConfig cfg)
     } else {
         recorder_.reset(new NoRecorder());
     }
+    char hn[256] = {};
+    allowed_hosts_ = parse_allowed_hosts(env_or("WORKSPACE_ALLOWED_HOSTS", ""), ::gethostname(hn, sizeof hn - 1) == 0 ? hn : "");
     cache_.on_system = [this](const Json& sys) { sync_mode(sys); };
 }
 
@@ -539,6 +541,7 @@ Reply Gateway::handle(const RequestView& rq, const std::function<Body()>& body, 
         long long cl = 0;
         if (py_int(rq.header("Content-Length"), cl)) wr.content_length = cl;
         wr.bearer = !bearer_token(rq.header("Authorization")).empty();
+        wr.allowed_hosts = allowed_hosts_;
         const WriteVerdict wv = check_write_origin(wr);
         if (wv.status != 0) {
             r = json_error(wv.status, wv.code, wv.message);
@@ -605,7 +608,7 @@ Reply Gateway::dispatch(const RequestView& rq, const std::function<Body()>& body
                         const Identity& who, Ctx& ctx) {
     const Own o = own_route(rq.method, rq.path);
     if (o != Own::None) return own(o, rq, body, remote, who, ctx);
-    return forward(rq, body, ctx);
+    return forward(rq, body, who, ctx);
 }
 
 Reply Gateway::own(Own o, const RequestView& rq, const std::function<Body()>& body, const std::string& remote,
@@ -712,7 +715,7 @@ void Gateway::sync_mode(const Json& system) {
     }
 }
 
-Reply Gateway::forward(const RequestView& rq, const std::function<Body()>& body, Ctx& ctx) {
+Reply Gateway::forward(const RequestView& rq, const std::function<Body()>& body, const Identity& who, Ctx& ctx) {
     const std::string& m = rq.method;
     std::string path = rq.path;
     if (!cfg_.ui_enabled && m == "GET" &&
@@ -756,7 +759,7 @@ Reply Gateway::forward(const RequestView& rq, const std::function<Body()>& body,
     const Route rt = route(m, path, cfg_.product);
     switch (rt.kind) {
         case RouteKind::Health:
-            return health(rq.query);
+            return health(rq.query, who);
         case RouteKind::ProductOff:
             return json_error(404, "not_found", "not available in product mode");
         case RouteKind::ProductBuild:
@@ -822,7 +825,7 @@ Reply Gateway::manager_op(const Route& r, const std::function<Body()>& body, con
     return manager_reply(resp, r.ok_status);
 }
 
-Reply Gateway::health(const std::string& query) {
+Reply Gateway::health(const std::string& query, const Identity& who) {
     std::string manager;
     try {
         manager = py_truthy(get_or(mgr_.call(Json{{"op", "ping"}}), "ok", Json(nullptr))) ? "ok" : "error";
@@ -833,12 +836,12 @@ Reply Gateway::health(const std::string& query) {
     o["rest"] = "ok";
     o["manager"] = manager;
     if (const std::string rel = env_or("WORKSPACE_RELEASE", ""); !rel.empty()) o["release"] = rel;  // 실행 중 판 = 설치한 판(O11)
-    // ?detail=1: 게이트웨이 속사정(신분 확인·모드·명령 기록·캐시). 기본 답은 지금 REST와 같게 둔다
+    // ?detail=1: 게이트웨이 속사정(신분 확인·모드·명령 기록·캐시). 로그인 켬이면 인증된 요청에만 내보낸다
     const Params p = parse_qs(query);
     auto it = p.find("detail");
-    if (it != p.end() && it->second == "1") {
+    const auto slot = auth_slot();
+    if (it != p.end() && it->second == "1" && (!slot->auth->on() || (!who.anonymous && allows(who.role, Need::Read)))) {
         Json g = Json::object();
-        const auto slot = auth_slot();
         g["auth"] = slot->auth->on() ? "on" : "off";
         if (slot->on) g["users"] = slot->on->state();
         g["media_auth_port"] = media_port_ ? Json(media_port_) : Json(nullptr);
@@ -1081,9 +1084,18 @@ Reply Gateway::command(const std::string& id, const std::function<Body()>& body,
     if (!development() && kinds_of(id).of(ctx.cmd) == CmdKind::Other) return development_required();
     // 위험 명령 확인(기준 F3, docs/command-confirm.md): 계약에 confirm 이 있는 명령은 보내는 쪽이 사람에게 물었다는 표시가 있어야 한다.
     // 화면만 묻던 것을 게이트웨이도 본다 — 다른 도구·스크립트가 확인 없이 SD 포맷 같은 일을 보내지 못하게
-    if (kinds_of(id).confirm.count(ctx.cmd) && get_or(b.value, "confirmed", Json(nullptr)) != Json(true))
+    if (kinds_of(id).needs_confirm(ctx.cmd) && get_or(b.value, "confirmed", Json(nullptr)) != Json(true))
         return json_error(428, "confirmation_required", ctx.cmd + " needs confirmation (send \"confirmed\": true after asking)");
     const Json& args = get_or(b.value, "args", Json(nullptr));
+    // 명령 입구에 직접 보낸 mission.send(감싸기, 단일 모듈 단축 send 포함): 안쪽 명령도 직접 보낼 때와 같은 판정(운용 모드·확인).
+    // 감싸서 피해 가지 못하게(2026-12-17 점검). 판정은 여기 한 곳(A2) — mission 은 게이트웨이가 넘긴 것(screen·remote:*)을 다시 보지 않는다
+    if ((ctx.cmd == "mission.send" || ctx.cmd == "send") && kinds_of(id).role.count("mission.send") && args.is_object() &&
+        args.contains("target") && args["target"].is_string() && args.contains("cmd") && args["cmd"].is_string()) {
+        const std::string target = args["target"].get<std::string>(), inner = args["cmd"].get<std::string>();
+        if (!development() && kinds_of(target).of(inner) == CmdKind::Other) return development_required();
+        if (kinds_of(target).needs_confirm(inner) && get_or(b.value, "confirmed", Json(nullptr)) != Json(true))
+            return json_error(428, "confirmation_required", inner + " needs confirmation (send \"confirmed\": true after asking)");
+    }
     // 같은 요청 한 번만(기준 I5, docs/command-path.md 4.3): 화면이 붙인 request_id 를 워커까지 그대로(워커 libworker 가 기억)
     const Json rid = get_or(b.value, "request_id", Json(nullptr));
     if (!rid.is_null() && (!rid.is_string() || rid.get<std::string>().empty() || rid.get<std::string>().size() > 128))

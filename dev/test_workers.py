@@ -794,6 +794,33 @@ class I18n(unittest.TestCase):
         sets = {i for i in self.def_ids(load_json(os.path.join(ROOT, "install", "config", "workspace-settings.json"))) if i.startswith("set.")}
         self.assertEqual(sorted(sets - set(load_json(shell_pack))), [], "설정 탭 정의의 아이디가 셸 팩에 없다")
         used[shell_pack].update(sets)
+        # 계약의 확인 글 아이디(confirm.*, docs/command-confirm.md): 셸 팩 또는 그 워커 자신의 팩(workspace/lang)에 있어야 하고, 쓰는 키로 센다
+        confirms = {}
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*io/*.json"], capture_output=True, text=True).stdout.split():
+            if "/lib/libworker/" in rel or "/test/" in rel or not os.path.exists(os.path.join(ROOT, rel)):
+                continue
+            def walk(o):
+                if isinstance(o, dict):
+                    if isinstance(o.get("confirm"), str) and o["confirm"].startswith("confirm."):
+                        confirms.setdefault(o["confirm"], set()).add(rel)
+                    for v in o.values():
+                        walk(v)
+                elif isinstance(o, list):
+                    for v in o:
+                        walk(v)
+            walk(load_json(os.path.join(ROOT, rel)))
+        shell_keys = set(load_json(shell_pack))
+        missing_confirm = []
+        for k, rels in sorted(confirms.items()):
+            if k in shell_keys:
+                continue
+            for rel in sorted(rels):
+                owner = os.path.join(ROOT, rel.split("/io/", 1)[0])
+                wp = os.path.join(owner, "workspace", "lang", "ko.json")
+                if not (os.path.exists(wp) and k in load_json(wp)):
+                    missing_confirm.append("%s: %s" % (rel, k))
+        self.assertEqual(missing_confirm, [], "계약의 확인 글 아이디가 셸 팩 또는 해당 워커 팩에 없다")
+        used[shell_pack].update(confirms)
         unused = []
         all_used = set().union(*used.values()) if used else set()
         for f, packs in self.screens():
@@ -1861,6 +1888,38 @@ class BundleSigning(unittest.TestCase):
     def test_unsigned_bundle_is_refused(self):
         os.remove(os.path.join(self.stage, "SHA256SUMS.sig"))
         self.assertIn("unsigned bundle", self.verify(self.stage).stderr)
+
+    def test_extra_file_and_symlink_are_refused(self):
+        """목록(SHA256SUMS) 밖 파일이나 심볼릭 링크를 묶음에 끼워 넣으면 거절(기준 S16)"""
+        self.pin()
+        evil = os.path.join(self.stage, "workers", "evil", "workspace", "prepare.sh")
+        os.makedirs(os.path.dirname(evil), exist_ok=True)
+        with open(evil, "w") as f:
+            f.write("#!/bin/bash\n")
+        r = self.verify(self.stage)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("unexpected file", r.stderr)
+        os.remove(evil)
+        os.symlink("/etc/passwd", os.path.join(self.stage, "bin", "link"))
+        r = self.verify(self.stage)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("symlink", r.stderr)
+
+    def test_build_clock_is_always_utc(self):
+        """SOURCE_DATE_EPOCH 유무와 무관하게 UTC 기준이라 지역 시간대 때문에 판 순서가 뒤집히지 않는다"""
+        import time
+        old = os.environ.pop("SOURCE_DATE_EPOCH", None)
+        try:
+            t0 = int(time.time())
+            a = time.strftime("%Y%m%d-%H%M", self.bp.build_clock())
+            os.environ["SOURCE_DATE_EPOCH"] = str(t0)
+            b = time.strftime("%Y%m%d-%H%M", self.bp.build_clock())
+            self.assertEqual(a[:8], b[:8])  # 같은 UTC 날짜(시간대 차이로 9시간 어긋나지 않음)
+        finally:
+            if old is None:
+                os.environ.pop("SOURCE_DATE_EPOCH", None)
+            else:
+                os.environ["SOURCE_DATE_EPOCH"] = old
 
 
 class PythonHelper(unittest.TestCase):

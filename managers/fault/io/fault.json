@@ -1,6 +1,6 @@
 {
   "name": "fault",
-  "version": "1.3",
+  "version": "1.4",
   "description": "이상 목록(managers/fault/design.md 3·4장, 조합·단계 escalate.md, 개발 모드 잡아 두기 docs/modes.md 3장). fault-manager가 낸다. 이벤트 fault_raised·fault_escalated·fault_cleared·fault_action_failed·fault_action_held(notice, 개발 모드에서 잡아 둔 대응: detail {fault, rule, stage, actions})·fault_action_suppressed(warning, 오르내림 상한을 넘어 대응을 멈춤: detail {fault, rule, max_actions, window_s, recent} — 1.3). 지표 fault_held_actions(잡아 둔 대응 수)",
   "topics": {
     "fault": {
@@ -33,7 +33,7 @@
     "fault.ack": {"description": "사람이 봤다는 표시(조건이 남아 있으면 이상은 그대로)", "operate": true,
                   "args": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}},
                   "reply": {"type": "object", "additionalProperties": true}, "errors": ["bad_request"]},
-    "fault.run_action": {"description": "개발 모드에서 잡아 둔 대응을 mission에 보냄(자동 대응과 같은 mission.send, 보내면 목록에서 뺌, docs/modes.md 3장). 운용에서는 대응이 저절로 나가므로 forbidden. 잡아 둔 것이 없으면 bad_request, mission이 끊기면 unavailable(잡아 둔 것은 그대로)", "operate": true,
+    "fault.run_action": {"description": "개발 모드에서 잡아 둔 대응을 mission에 보냄(자동 대응과 같은 mission.send, 보내면 목록에서 뺌, docs/modes.md 3장). 운용에서는 대응이 저절로 나가므로 forbidden. 잡아 둔 것이 없으면 bad_request, mission이 끊기면 unavailable(잡아 둔 것은 그대로)", "operate": true, "confirm": "confirm.fault.run_action",
                          "args": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "description": "이상 이름"},
                                   "stage": {"type": "integer", "minimum": 0, "description": "단계 번호(없으면 0 = 처음 do)"}}},
                          "reply": {"type": "object", "required": ["id", "stage", "sent"],

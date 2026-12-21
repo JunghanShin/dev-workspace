@@ -92,7 +92,7 @@
 
 | 무엇 | 내용 |
 |---|---|
-| 주제 `fault` | `{"active": {"<이상>": {"rule", "worker", "severity", "text", "since_ns", "acked", "stage", "actions": [...], "suppressed"}}, "counts": {"warning", "error", "critical"}, "worst": "none\|warning\|error\|critical", "held_actions": [...]}`, 바뀌면 바로, 그대로면 1 s. 역할 정의 `fault` 1.3 |
+| 주제 `fault` | `{"active": {"<이상>": {"rule", "worker", "severity", "text", "since_ns", "acked", "stage", "actions": [...], "suppressed"}}, "counts": {"warning", "error", "critical"}, "worst": "none\|warning\|error\|critical", "held_actions": [...]}`, 바뀌면 바로, 그대로면 1 s. 역할 정의 `fault` 1.4 |
 | 이벤트 | `fault_raised`, `fault_escalated`, `fault_cleared`, `fault_action_failed`, `fault_action_held`(개발 모드), `fault_action_suppressed`(오르내림 상한) |
 | 명령 | `fault.list`(읽기), `fault.ack {"id"}`(운용 조작), `fault.run_action {"id", "stage"?}`(개발 모드만, 3.1) |
 | 지표 | `fault_active`, `fault_worst`(0 none … 3 critical), `fault_raised`, `fault_escalated`, `fault_actions`, `fault_action_failed`, `fault_held_actions` |

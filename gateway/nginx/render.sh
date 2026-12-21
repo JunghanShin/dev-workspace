@@ -128,6 +128,9 @@ if [[ "$media" != off ]]; then
   mediloc="        # 영상(docs/media-proxy.md): 화면과 같은 주소·인증서로 MediaMTX WebRTC 보기 화면과 신호(WHEP)를 넘긴다.
         # 앞의 /media를 떼고 넘김. 영상 데이터는 WebRTC UDP로 바로(여기 안 거침)
         location ^~ /media/ {$mauth
+            location ~* /whip(/|\$) {
+                return 403;  # 웹 보기 경로(/media/)로 외부 송출(WHIP) 차단 — 송출은 보드 안 워커만
+            }
             proxy_pass http://$media/;
             proxy_redirect / /media/;  # WHEP 세션 주소(Location: /<경로>/whep/<id>)도 /media/ 아래로(PATCH·DELETE가 같은 길로)
             absolute_redirect off;     # 상대 그대로(SSH 터널처럼 포트가 달라도 맞게)

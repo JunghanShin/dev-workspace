@@ -18,6 +18,8 @@
 | 바깥 프로그램 | 사람에게 묻고 `"confirmed": true` 를 붙인다(묻는 방법은 만든 쪽 책임 — 게이트웨이는 표시가 없는 것만 막는다) |
 
 - 본보기: 틀 역할 정의 `example`의 `source.reset`
+- 플랫폼에서 쓰는 곳: `config.restore`(설정 덮어씀), `fault.run_action`(잡아 둔 대응을 장치에 보냄), `replay.delete`(녹화 지움, 패널이 따로 묻던 창은 지움)
+- 감싸기: 명령 입구에 `mission.send`로 감싸 보내도 게이트웨이가 안쪽 명령의 `confirm`을 본다(`docs/command-path.md` 3장)
 - 점검: `dev/test_workers.py` — `confirm`은 비지 않은 글, `read`와 같이 쓰지 않음
 
 ## 3. 시험
