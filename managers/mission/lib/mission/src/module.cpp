@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <fstream>
 #include "mission/module.hpp"
+#include "worker/workspace.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -267,6 +268,10 @@ bool Module::handle(const std::string& cmd, const worker::Json& args, worker::Re
     if (!args.is_object() || !args.contains("target") || !args["target"].is_string() || !args.contains("cmd") ||
         !args["cmd"].is_string()) {
         reply(worker::error_reply("bad_request", "args must be {\"target\": \"<worker>\", \"cmd\": \"...\", \"args\": {...}}"));
+        return true;
+    }
+    if (!worker::valid_worker_id(args["target"].get<std::string>())) {  // 대상 이름이 소켓 경로가 된다(기준 I4)
+        reply(worker::error_reply("bad_request", "target must be a worker id (a-z 0-9 _ -, 1~64)"));
         return true;
     }
     // deadline_ms: 보낸 곳(게이트웨이)이 답을 기다리는 남은 시간. 그보다 늦은 답은 받을 곳이 없다(기준 B13)

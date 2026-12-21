@@ -149,6 +149,12 @@ Json Module::record_start(const Json& args) {
     if (!valid_name(name)) return worker::error_reply("bad_request", "name: a-z A-Z 0-9 - _ (1~64)");
     std::string socket = args.value("socket", std::string());
     const std::string source = args.value("source", std::string());
+    // 경로가 되는 인자(기준 I4): source 는 워커 id, socket 은 '..' 없는 절대 경로의 .sock
+    if (!source.empty() && !worker::valid_worker_id(source))
+        return worker::error_reply("bad_request", "source must be a worker id (a-z 0-9 _ -, 1~64)");
+    if (!socket.empty() && (socket[0] != '/' || socket.find("/../") != std::string::npos || socket.size() < 6 ||
+                            socket.compare(socket.size() - 5, 5, ".sock") != 0))
+        return worker::error_reply("bad_request", "socket must be an absolute path ending in .sock without ..");
     if (socket.empty()) {
         if (source.empty()) return worker::error_reply("bad_request", "source (worker id) or socket is required");
         socket = worker::default_socket(source, "frames");

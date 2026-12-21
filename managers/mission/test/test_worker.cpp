@@ -292,6 +292,14 @@ static void test_mission() {
     CHECK(send_by("slow.f", 2000).value("ok", false));
     CHECK(send_by("slow.f", 0)["error"].value("code", "") == "bad_request");
     CHECK(send_by("slow.f", "1")["error"].value("code", "") == "bad_request");
+    // 대상 이름은 소켓 경로가 된다(기준 I4): 워커 id 형식이 아니면 거절
+    for (const char* bad : {"../cmd/w1", "W1", "", "a/b"}) {
+        const int c = connect_unix(sock);
+        send_line(c, Json{{"cmd", "mission.send"}, {"args", {{"target", bad}, {"cmd", "x.y"}}}, {"from", "screen"}}.dump());
+        const Json r = Json::parse(read_line(c, 8000), nullptr, false);
+        close(c);
+        CHECK(r.is_object() && r.contains("error") && r["error"].value("code", "") == "bad_request");
+    }
     kill(pid, SIGTERM);
     CHECK(wait_exit(pid, 15000) == 0);
     w.finish();

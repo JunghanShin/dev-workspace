@@ -5,6 +5,7 @@
 #include <mutex>
 
 #include "worker/schema.hpp"
+#include "worker/workspace.hpp"
 
 namespace worker {
 namespace input_check {
@@ -129,4 +130,19 @@ Table table_from_bundle(const Json& bundle, const std::map<std::string, std::str
 }
 
 }  // namespace input_check
+}  // namespace worker
+
+namespace worker {
+
+// 워커 id 형식(workspace.hpp). 단독 빌드(WORKER_WORKSPACE=OFF)에서도 쓰므로 늘 빌드되는 이 파일에
+bool valid_worker_id(const std::string& id) {
+    if (id.empty() || id.size() > 64) return false;
+    for (size_t i = 0; i < id.size(); ++i) {
+        const char c = id[i];
+        const bool alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+        if (!alnum && (i == 0 || (c != '_' && c != '-'))) return false;
+    }
+    return true;
+}
+
 }  // namespace worker

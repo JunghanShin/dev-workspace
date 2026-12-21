@@ -38,6 +38,11 @@ int main() {
     m.configure(Json{{"dir", "/tmp/replay_module_test_none"}});
     CHECK(worker::call_module(m, "record_start", {{"name", "a b"}, {"source", "x"}})["error"]["code"] == "bad_request");
     CHECK(worker::call_module(m, "record_start", {{"name", "ok"}})["error"]["code"] == "bad_request");  // source 없음
+    // 경로가 되는 인자(기준 I4): source 는 워커 id, socket 은 '..' 없는 절대 경로의 .sock
+    for (const Json& a : {Json{{"name", "ok"}, {"source", "../cmd/x"}}, Json{{"name", "ok"}, {"source", "X"}},
+                          Json{{"name", "ok"}, {"socket", "rel.sock"}}, Json{{"name", "ok"}, {"socket", "/run/../etc/x.sock"}},
+                          Json{{"name", "ok"}, {"socket", "/tmp/x"}}})
+        CHECK(worker::call_module(m, "record_start", a)["error"]["code"] == "bad_request");
     CHECK(worker::call_module(m, "play_start", {{"name", "none"}})["error"]["code"] == "bad_request");  // 녹화 없음
     CHECK(worker::call_module(m, "play_start", {{"name", "x"}, {"speed", 0}})["error"]["code"] == "bad_request");
     const Json l = worker::call_module(m, "list");

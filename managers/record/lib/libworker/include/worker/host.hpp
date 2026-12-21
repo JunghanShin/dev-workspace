@@ -216,6 +216,8 @@ public:
     // run이 시작할 때 내장 io로 부른다.
     // 시험에서는 provides 객체({"<역할>": 정의})를 직접 넘겨도 된다
     void load_leases(const Json& provides);
+    // 공통·자기·포함 계약의 명령 인자 모양(기준 I4). 역할(provides) 것이 먼저 잡혀 있으면 그대로 둔다
+    void load_arg_schemas(const Json& bundle);
     // 기한이 지난 임대: 그 역할의 safe_state 명령을 모듈에 넣고 이벤트를 쌓는다(run 루프가 부름, 시험에서도)
     void lease_tick(TimePoint now);
     // 다음 임대 기한(없으면 TimePoint::max())
@@ -233,6 +235,7 @@ public:
     std::string metrics() const;
 
 private:
+    void dispatch_checked(const std::string& line, Reply& reply, int peer_pid);  // dispatch 본문(예외는 dispatch 가 받음)
     std::string current_from_;  // current_from()
     struct LeaseDef {
         std::string role;

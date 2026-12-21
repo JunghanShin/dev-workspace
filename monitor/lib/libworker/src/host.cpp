@@ -266,7 +266,37 @@ const InputAddress* Host::uses(const std::string& name) const {
 
 void Host::input_link(const std::string& name, bool up) { input_up_[name] = up; }
 
+namespace {
+std::string format_arg_errors(const std::vector<std::string>& errs) {
+    std::string msg = "invalid args:";
+    for (const auto& e : errs) msg += " " + e + ";";
+    msg.pop_back();
+    return msg;
+}
+}  // namespace
+
+// 명령 하나가 워커를 죽이지 않게(기준 C7·C13): 처리 중 예외는 그 명령의 오류로 답한다. 인자 타입이 틀린 JSON 예외는
+// 보낸 쪽 잘못이라 bad_request, 그 밖은 internal. 모양 검사(I4)가 먼저 거르므로 여기까지 오는 것은 검사 빈틈이다
 void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
+    auto replied = std::make_shared<bool>(false);
+    reply = [replied, inner = std::move(reply)](const Json& resp) {
+        if (*replied) return;
+        *replied = true;
+        inner(resp);
+    };
+    Reply last = reply;  // dispatch_checked 가 감싼 reply(request_id 기억)를 다시 받아 쓴다
+    try {
+        dispatch_checked(line, last, peer_pid);
+    } catch (const nlohmann::json::exception& e) {
+        note_error(std::string("command: ") + e.what());
+        if (!*replied && last) last(error_reply("bad_request", std::string("invalid args: ") + e.what()));
+    } catch (const std::exception& e) {
+        note_error(std::string("command: ") + e.what());
+        if (!*replied && last) last(error_reply("internal", e.what()));
+    }
+}
+
+void Host::dispatch_checked(const std::string& line, Reply& reply, int peer_pid) {
     Json req;
     try {
         req = Json::parse(line);
@@ -278,6 +308,9 @@ void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
     std::string cmd = req["cmd"].get<std::string>();
     const Json args = req.contains("args") && req["args"].is_object() ? req["args"] : Json::object();
     if (const auto a = aliases_.find(cmd); a != aliases_.end()) cmd = a->second;
+    // 단일 모듈 단축 이름도 계약(arg_schemas_·lease·guard)과 같은 이름으로 정규화
+    if (modules_.size() == 1 && cmd.find('.') == std::string::npos && cmd != "get_status" && cmd != "__fault")
+        cmd = modules_.front()->name() + "." + cmd;
     // 명령하는 곳 검사(워크스페이스 docs/command-path.md 5장 ②): 허용 목록 밖이면 warn은 기록만, enforce는 거절
     const std::string claimed = req.contains("from") && req["from"].is_string() ? req["from"].get<std::string>() : "";
     CommandGuard::Decision g;
@@ -344,9 +377,16 @@ void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
             inner(resp);
         };
     }
+    // 계약의 인자 모양(기준 I4): 계약에 args 가 있는 명령(역할·공통·자기)은 호스트·모듈이 쓰기 전에 io 정의의 args 스키마로 거절한다
+    if (const auto sc = arg_schemas_.find(cmd); sc != arg_schemas_.end()) {
+        std::vector<std::string> errs;
+        validate_schema(args, sc->second.schema, sc->second.defs, "args", errs);
+        if (!errs.empty()) return reply(error_reply("bad_request", format_arg_errors(errs)));
+    }
     // 명령 임대(docs/command-lease.md): lease.renew는 호스트가, 임대 명령은 ok일 때 기한을 잡고, safe_state 명령은 임대를 끝냄
     if (cmd == "lease.renew") {
-        const std::string role = args.value("role", "");
+        if (!args.contains("role") || !args["role"].is_string()) return reply(error_reply("bad_request", "args.role must be a string"));
+        const std::string role = args["role"].get<std::string>();
         auto it = leases_.find(role);
         if (it == leases_.end()) return reply(error_reply("bad_request", "no lease on role " + role));
         const auto def = lease_cmds_.find(it->second.cmd);
@@ -363,17 +403,6 @@ void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
             inner(resp);
         };
     }
-    // 계약의 인자 모양(기준 I4): 역할 명령은 모듈에 넘기기 전에 io 정의의 args 스키마로 거절한다 — 범위 밖 값이 장치까지 가지 않게
-    if (const auto sc = arg_schemas_.find(cmd); sc != arg_schemas_.end()) {
-        std::vector<std::string> errs;
-        validate_schema(args, sc->second.schema, sc->second.defs, "args", errs);
-        if (!errs.empty()) {
-            std::string msg = "invalid args:";
-            for (const auto& e : errs) msg += " " + e + ";";
-            msg.pop_back();
-            return reply(error_reply("bad_request", msg));
-        }
-    }
     if (cmd == "get_status") return reply(ok_reply(status()));
     if (cmd == "__fault") {
         if (!fault_enabled_) return reply(error_reply("bad_request", "unknown command: __fault"));
@@ -382,8 +411,8 @@ void Host::dispatch(const std::string& line, Reply reply, int peer_pid) {
         return reply(ok_reply({{"injected", args}}));
     }
     current_from_ = g.from;  // handle 안에서만 뜻이 있음(명령 입구 매니저가 넘길 때 origin으로)
-    route(cmd, args, std::move(reply));
-    current_from_.clear();
+    struct ClearFrom { std::string& s; ~ClearFrom() { s.clear(); } } clear_from{current_from_};
+    route(cmd, args, reply);
 }
 
 // "<모듈>.<명령>"을 그 모듈의 handle로. 모듈이 하나뿐이면 앞부분 없이 써도 된다
@@ -402,6 +431,9 @@ void Host::route(const std::string& cmd, const Json& args, Reply reply) {
         } catch (const Fatal& e) {
             fatal_ = m->name() + ".handle: " + e.what();
             return reply(error_reply("internal", e.what()));
+        } catch (const nlohmann::json::exception& e) {
+            note_error(m->name() + ".handle(" + sub + "): " + e.what());
+            return reply(error_reply("bad_request", std::string("invalid args: ") + e.what()));
         } catch (const std::exception& e) {
             note_error(m->name() + ".handle(" + sub + "): " + e.what());  // 명령 하나의 오류는 그 명령에서 끝
             return reply(error_reply("internal", e.what()));
@@ -701,6 +733,7 @@ int Host::run(int argc, char** argv) {
         std::string ioerr;
         const auto bundle = io_bundle(&ioerr);
         if (bundle.is_object() && bundle.contains("provides")) load_leases(Json::parse(bundle["provides"].dump()));
+        if (bundle.is_object()) load_arg_schemas(Json::parse(bundle.dump()));
         // 받은 칸 실행 중 검사(docs/input-check.md, 0.17): 설정 input_check "warn"(기본) · "off"
         const std::string mode = host_cfg_.value("input_check", std::string("warn"));
         const double period = host_cfg_.value("input_check_period_s", 1.0);
@@ -865,39 +898,6 @@ Json call_module(Module& m, const std::string& cmd, const Json& args) {
     return *out;
 }
 
-// ---- 명령 임대(docs/command-lease.md) -------------------------------------------------------
-
-void Host::load_leases(const Json& provides) {
-    lease_cmds_.clear();
-    safe_states_.clear();
-    arg_schemas_.clear();
-    if (!provides.is_object()) return;
-    for (auto it = provides.begin(); it != provides.end(); ++it) {
-        const Json& def = *it;
-        if (!def.is_object()) continue;
-        bool any = false;
-        if (def.contains("commands") && def["commands"].is_object())
-            for (auto c = def["commands"].begin(); c != def["commands"].end(); ++c) {
-                if (c->is_object() && c->contains("args") && (*c)["args"].is_object())  // 인자 검사(기준 I4)
-                    arg_schemas_[c.key()] = {(*c)["args"], def.value("definitions", Json::object())};
-                if (c->is_object() && c->contains("lease_ms") && (*c)["lease_ms"].is_number_integer()) {
-                    lease_cmds_[c.key()] = {it.key(), (*c)["lease_ms"].get<int>()};
-                    any = true;
-                }
-            }
-        if (def.contains("safe_state") && def["safe_state"].is_object()) safe_states_[it.key()] = def["safe_state"];
-        if (any && !safe_states_.count(it.key()))
-            std::fprintf(stderr, "%s: warning: role %s has lease commands but no safe_state (lease expiry does nothing)\n",
-                         program_.c_str(), it.key().c_str());
-    }
-}
-
-TimePoint Host::next_lease_deadline() const {
-    TimePoint t = TimePoint::max();
-    for (const auto& [role, l] : leases_) t = std::min(t, l.deadline);
-    return t;
-}
-
 void Host::push_event(const std::string& severity, const std::string& code, const std::string& text, const Json& detail) {
     event("host", severity, code, text, detail);
 }
@@ -915,40 +915,6 @@ std::vector<Json> Host::take_events() {
     std::vector<Json> out;
     out.swap(host_events_);
     return out;
-}
-
-void Host::lease_tick(TimePoint now) {
-    std::vector<std::pair<std::string, Lease>> expired;
-    for (auto it = leases_.begin(); it != leases_.end();) {
-        if (now >= it->second.deadline) {
-            expired.push_back(*it);
-            it = leases_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-    for (const auto& [role, l] : expired) {
-        ++lease_expired_;
-        const int64_t late = std::chrono::duration_cast<std::chrono::milliseconds>(now - l.deadline).count();
-        auto ss = safe_states_.find(role);
-        const std::string scmd = ss != safe_states_.end() ? ss->second.value("cmd", "") : "";
-        std::fprintf(stderr, "%s: lease expired on %s (%s from %s), safe state: %s\n", program_.c_str(), role.c_str(), l.cmd.c_str(),
-                     (l.origin.empty() ? l.from : l.origin).c_str(), scmd.empty() ? "(none)" : scmd.c_str());
-        push_event("warning", "lease_expired", role + ": lease expired (" + l.cmd + "), " + (scmd.empty() ? "no safe state" : scmd),
-                   {{"role", role}, {"cmd", l.cmd}, {"from", l.from}, {"origin", l.origin}, {"late_ms", late},
-                    {"safe_state", scmd.empty() ? Json(nullptr) : Json(scmd)}});
-        if (scmd.empty()) continue;
-        const Json sargs = ss->second.contains("args") && ss->second["args"].is_object() ? ss->second["args"] : Json::object();
-        const auto t = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
-        last_command_ = {{"cmd", scmd}, {"from", "lease"}, {"t_mono_ns", t}, {"ok", nullptr}};
-        current_from_ = "lease";
-        route(scmd, sargs, [this, scmd, t](const Json& resp) {
-            const bool ok = resp.is_object() && resp.value("ok", false);
-            if (last_command_.is_object() && last_command_.value("t_mono_ns", int64_t(0)) == t) last_command_["ok"] = ok;
-            if (!ok) std::fprintf(stderr, "%s: safe state %s failed: %s\n", program_.c_str(), scmd.c_str(), resp.dump().c_str());
-        });
-        current_from_.clear();
-    }
 }
 
 }  // namespace worker

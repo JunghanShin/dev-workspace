@@ -1311,8 +1311,79 @@ static void command_args_checked() {
     CHECK(bad["error"]["code"] == "bad_request" && bad["error"]["message"].get<std::string>().find("args.deg") != std::string::npos);
     CHECK(call(R"({"cmd": "mount.angle"})")["error"]["code"] == "bad_request");               // 필요한 칸 없음
     CHECK(call(R"({"cmd": "mount.angle", "args": {"deg": 1, "speed": 9}})")["ok"] == false);  // 계약에 없는 칸
+    CHECK(call(R"({"cmd": "angle", "args": {"deg": 120}})")["error"]["code"] == "bad_request");  // 단일 모듈 단축 이름도 검사
     CHECK(call(R"({"cmd": "mount.stop", "args": {"anything": 1}})")["ok"] == true);           // args 스키마 없는 명령은 그대로
     CHECK(m.got == std::vector<std::string>({"angle", "stop"}));                               // 거절한 것은 모듈에 안 감
+}
+
+// 명령 하나가 워커를 죽이지 않는다(기준 C7·C13, 2026-12-17 점검: lease.renew {"role": 1} 이 abort 했다).
+// 공통·자기 계약의 args 도 역할 명령처럼 모듈·호스트 앞에서 검사하고, 계약이 없어도 호스트가 타입을 보고, 그래도 새는 예외는 그 명령의 오류로
+namespace {
+struct Thrower : worker::Module {
+    std::string name() const override { return "t"; }
+    bool handle(const std::string& cmd, const worker::Json& args, worker::Reply reply) override {
+        if (cmd == "after_reply") {
+            reply(worker::ok_reply({{"once", true}}));
+            throw std::runtime_error("boom after reply");
+        }
+        reply(worker::ok_reply({{"n", args.at("n").get<int>()}}));  // 없거나 타입이 틀리면 JSON 예외
+        return true;
+    }
+};
+}  // namespace
+
+static void command_errors_do_not_kill() {
+    worker::Host host("test");
+    host.add<Thrower>();
+    worker::Json r;
+    auto call = [&](const std::string& line) {
+        r = worker::Json();
+        host.dispatch(line, [&r](const worker::Json& j) { r = j; });
+        return r;
+    };
+    // 계약 없이: 호스트 자신의 타입 확인
+    CHECK(call(R"({"cmd": "lease.renew", "args": {"role": 1}})")["error"]["message"] == "args.role must be a string");
+    CHECK(call(R"({"cmd": "lease.renew", "args": {}})")["error"]["message"] == "args.role must be a string");
+    // 모듈 안의 JSON 예외는 bad_request 로 답하고 워커는 계속
+    auto mjson = call(R"({"cmd": "t.x", "args": {"n": "a"}})");
+    CHECK(mjson["ok"] == false && mjson["error"]["code"] == "bad_request");
+    CHECK(call(R"({"cmd": "t.x", "args": {"n": 3}})")["data"]["n"] == 3);
+    // 모듈이 이미 reply 한 뒤 예외를 던져도 응답은 한 번만 나간다
+    int reply_cnt = 0;
+    host.dispatch(R"({"cmd": "t.after_reply"})", [&](const worker::Json& j) {
+        ++reply_cnt;
+        r = j;
+    });
+    CHECK(reply_cnt == 1 && r["ok"] == true);
+    // 공통 계약(common.json 의 lease.renew args)을 실으면 모양 검사가 먼저 — 메시지가 invalid args
+    host.load_arg_schemas(worker::Json::parse(R"({"common": {"commands": {"lease.renew":
+        {"args": {"type": "object", "required": ["role"], "properties": {"role": {"type": "string"}}}}}}})"));
+    auto bad = call(R"({"cmd": "lease.renew", "args": {"role": 1}})");
+    CHECK(bad["error"]["code"] == "bad_request" && bad["error"]["message"].get<std::string>().find("invalid args") == 0);
+    // request_id 가 붙은 쓰기도 오류로 끝나 in_progress 로 남지 않는다(같은 id 다시 → 기억한 오류)
+    CHECK(call(R"({"cmd": "t.x", "args": {"n": "a"}, "request_id": "r1"})")["ok"] == false);
+    auto again = call(R"({"cmd": "t.x", "args": {"n": "a"}, "request_id": "r1"})");
+    CHECK(again["ok"] == false && again.value("replayed", false));
+    // 호스트 단계에서 새는 예외(장애 주입 인자 타입): 안전망이 bad_request 로 — 없으면 이 시험 프로세스가 abort
+    {
+        char dir[] = "/tmp/lw-throw-XXXXXX";
+        CHECK(mkdtemp(dir) != nullptr);
+        const std::string cfg = std::string(dir) + "/w.json";
+        write_text(cfg, R"({"id": "w1", "config_version": 1, "config": {}})");
+        setenv("WORKER_FAULT_INJECTION", "1", 1);
+        worker::Host h2("test");
+        h2.add<Thrower>();
+        std::string err;
+        CHECK(h2.configure_file(cfg, &err));
+        unsetenv("WORKER_FAULT_INJECTION");
+        worker::Json r2;
+        h2.dispatch(R"({"cmd": "__fault", "args": {"kind": 1}})", [&r2](const worker::Json& j) { r2 = j; });
+        CHECK(r2["error"]["code"] == "bad_request" && r2["error"]["message"].get<std::string>().find("invalid args") == 0);
+    }
+    // 소켓 경로가 되는 워커 id 규칙
+    CHECK(worker::valid_worker_id("siyi-0") && worker::valid_worker_id("a_b"));
+    CHECK(!worker::valid_worker_id("") && !worker::valid_worker_id("../x") && !worker::valid_worker_id("-a") &&
+          !worker::valid_worker_id("A") && !worker::valid_worker_id(std::string(65, 'a')));
 }
 
 static void command_lease() {
@@ -1909,6 +1980,7 @@ int main() {
     stage_deadline_misses();
     host_request_once();
     command_args_checked();
+    command_errors_do_not_kill();
     host_guard_and_last_command();
     queue_drop_oldest();
     queue_reject();

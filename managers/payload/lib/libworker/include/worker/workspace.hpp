@@ -39,6 +39,9 @@ private:
 // 설정 파일에 id가 없을 때 쓸 id(연동: WORKSPACE_WORKER_ID). 없으면 빈 문자열(→ 설정 파일 이름)
 std::string worker_id_from_environment();
 
+// 워커 id 형식(Manager 와 같은 규칙 ^[a-z0-9][a-z0-9_-]{0,63}$). 명령 인자로 받은 id 를 소켓 경로에 넣기 전에 본다(기준 I4)
+bool valid_worker_id(const std::string& id);
+
 // 명령 소켓 기본 경로. 앞에서부터 처음 쓸 수 있는 것:
 //   (연동) <WORKSPACE_DATA>/run/cmd/<id>.sock  →  $XDG_RUNTIME_DIR/<id>.sock  →  /tmp/<id>.sock
 std::string default_command_socket(const std::string& id);
