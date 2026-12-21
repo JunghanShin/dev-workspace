@@ -53,6 +53,7 @@ log() { echo "$NAME install: $*"; }
 [[ "$(id -u)" -eq 0 ]] || { echo "run as root: sudo bash $0 $*" >&2; exit 1; }
 # 건강 확인과 자동 되돌리기(아키텍처 기준 O4): 다시 띄운 뒤 /health 가 HEALTH_WAIT 초 안에 200 이 아니면 바로 전 판으로
 HEALTH_WAIT="${WORKSPACE_HEALTH_WAIT:-90}"
+[[ "$HEALTH_WAIT" =~ ^[1-9][0-9]*$ ]] || { log "error: invalid WORKSPACE_HEALTH_WAIT: $HEALTH_WAIT (must be a positive integer)"; exit 1; }
 health_ok() {
   local port i
   port="$(sed -n 's/^WORKSPACE_REST_PORT=\([0-9][0-9]*\).*/\1/p' "$DATA/config/workspace.env" 2>/dev/null | tail -1)"
@@ -130,7 +131,9 @@ PINNED="$PREFIX/release.pub"
 if [[ -n "$TRUST_KEY" && ! -f "$PINNED" ]]; then  # 처음 설치를 미리 아는 키로
   mkdir -p "$PREFIX" && install -m 644 -o root -g root "$TRUST_KEY" "$PINNED"
 fi
-bash "$HERE/verify-bundle.sh" "$HERE" "$PINNED" || { log "bundle refused (see above)"; exit 1; }
+VERIFIER="$HERE/verify-bundle.sh"
+[[ -f "$PREFIX/current/verify-bundle.sh" ]] && VERIFIER="$PREFIX/current/verify-bundle.sh"
+bash "$VERIFIER" "$HERE" "$PINNED" || { log "bundle refused (see above)"; exit 1; }
 [[ -f "$PINNED" ]] || { mkdir -p "$PREFIX" && install -m 644 -o root -g root "$HERE/release.pub" "$PINNED"; }
 # 낮은 판 거절(기준 U5): 판 이름 앞부분(YYYYMMDD-HHMM, 묶음을 만든 시각)이 지금 판보다 이르면 아무것도 바꾸지 않고 멈춘다.
 # 실수로 옛 묶음을 깔아 고친 결함이 되살아나지 않게. 뜻한 되돌림은 --rollback(바로 전 판) 또는 --allow-downgrade.

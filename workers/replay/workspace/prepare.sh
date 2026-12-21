@@ -13,10 +13,14 @@ NAME="$(basename "$W")"
 EXE="replay-worker"                     # 워커 실행 파일 이름(CMakeLists의 add_executable)
 : "${WORKSPACE_ROOT:?}" "${WORKSPACE_DATA:?}"
 
-case "$(uname -m)" in
-    aarch64) candidates=("$W/build/$EXE" "$W/build/jetson/install/bin/$EXE" "$HERE/bin/$EXE") ;;
-    *) candidates=("$W/build/native/install/bin/$EXE") ;;
-esac
+if [[ "${WORKSPACE_PRODUCT:-0}" == 1 ]]; then
+    candidates=("$HERE/bin/$EXE")
+else
+    case "$(uname -m)" in
+        aarch64) candidates=("$W/build/$EXE" "$W/build/jetson/install/bin/$EXE" "$HERE/bin/$EXE") ;;
+        *) candidates=("$W/build/native/install/bin/$EXE") ;;
+    esac
+fi
 bin=""
 for c in "${candidates[@]}"; do
     if [[ -x "$c" ]]; then bin="$c"; break; fi

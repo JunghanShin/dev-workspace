@@ -28,5 +28,15 @@ else
 fi
 openssl dgst -sha256 -verify "$key" -signature "$dir/SHA256SUMS.sig" "$dir/SHA256SUMS" >/dev/null 2>&1 \
   || fail "signature does not match SHA256SUMS (bundle changed after it was built)"
+# 목록 밖 파일·심볼릭 링크 차단(기준 S16): 묶음 안의 모든 파일(SHA256SUMS·SHA256SUMS.sig 제외)이 서명 목록과 1:1 일치해야 한다
+bad="$(find "$dir" ! -type d ! -type f -print -quit)"
+[[ -z "$bad" ]] || fail "unsupported file or symlink in bundle: ${bad#"$dir/"}"
+actual="$(cd "$dir" && find . -type f ! -path './SHA256SUMS' ! -path './SHA256SUMS.sig' | sed 's|^\./||' | LC_ALL=C sort)"
+listed="$(awk '{ sub(/^[^ ]+  /, ""); print }' "$dir/SHA256SUMS" | LC_ALL=C sort)"
+if [[ "$actual" != "$listed" ]]; then
+  extra="$(comm -23 <(printf '%s\n' "$actual") <(printf '%s\n' "$listed") | head -1)"
+  [[ -n "$extra" ]] && fail "unexpected file in bundle (not in SHA256SUMS): $extra"
+  fail "bundle file list does not match SHA256SUMS"
+fi
 ( cd "$dir" && sha256sum -c --quiet SHA256SUMS ) || fail "checksum mismatch: bundle is damaged"
 echo "bundle: signed by $(fingerprint "$key")"
