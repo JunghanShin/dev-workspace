@@ -142,6 +142,44 @@ class Pieces(unittest.TestCase):
         self.assertIn(r["static_seen"] + r["run_only"], (1,))
 
 
+    def test_cpp_alias_base_and_generic_lambda(self):
+        e = names(self.U)
+        # processor/src/module.cpp:35 src_.subscribe — SamplePort 를 using 별칭(SourcePort)으로 상속한 source::Module 로 펼침
+        self.assertIn(("processor::Module::attach", "source::Module::subscribe"), e)
+        # host.cpp:726 none_of(stages_.begin(), …, [&](const auto& s) { s->name() }) — auto 매개변수를 범위 원소 형으로
+        self.assertIn(("worker::Host::run", "worker::Stage::name"), e)
+        # stage.hpp:177 Input<T> 초기화 목록 q_(opts_.queue, opts_.overflow) — 틀 안이라 안 풀린 생성자
+        self.assertIn(("worker::Input::Input<T>", "worker::BoundedQueue::BoundedQueue<T>"), e)
+
+    def test_path_through_shell_variable_and_for_list(self):
+        import channels
+        sites = {(s.path, s.name) for s in channels.build(INV).ch["path"].sites}
+        self.assertIn(("gateway/nginx/apply.sh", "run/nginx/nginx.conf"), sites)  # dir="${…:-$data/run/nginx}" … "$dir/nginx.conf"
+        self.assertIn(("workspace-start.sh", "config/mode"), sites)  # for f in config/mode …; do … "$DATA/$f"
+        self.assertFalse([n for (_p, n) in sites if n.count("}") > n.count("{")])
+
+    def test_topic_in_code_and_js_factory(self):
+        import channels
+        sites = {(s.path, s.name, s.role) for s in channels.build(INV).ch["topic"].sites}
+        self.assertIn(("manager/src/app.cpp", "workers", "give"), sites)  # pub_.offer({"workers", …})
+        self.assertIn(("gateway/src/mgr_cache.cpp", "system", "take"), sites)  # req["topics"] = Json::array({"workers", "system"})
+        e = names(self.U)
+        # shell.js:403 topPills.link.set(…) — topPills = { link: ui.pill(…) } 이고 pill 이 p.set 을 단 p 를 돌려줌
+        self.assertIn(("renderTop", "pill.<locals>.p.set"), e)
+        # overview.js:72 els.tHealth.set — els.tHealth = ui.tile(…), tile 은 readout(…) 을 그대로 돌려줌(연쇄)
+        self.assertIn(("render", "readout.<locals>.r.set"), e)
+        # overview.js:33 makeCard(ui, h, …) 안 ui.pill — 부르는 자리가 모두 ctx.ui 를 넘김
+        self.assertIn(("makeCard", "pill"), e)
+
+    def test_js_column_helpers(self):
+        import js_trace
+        v = {"line": 10, "end": 10, "col": 20, "end_col": 40}
+        self.assertTrue(js_trace._contains(v, 10, 25))
+        self.assertFalse(js_trace._contains(v, 10, 5))
+        # 계측이 같은 줄 열 3 에 7글자를 넣었으면 계측 열 30 은 원본 23
+        self.assertEqual(js_trace._orig_col({"f:10": [[3, 7]]}, "f:10", 30), 23)
+
+
 class ChanTrace(unittest.TestCase):
     """통로 실행 대조(chan_cmp) — 기록 몇 줄로 대조 규칙을 본다."""
 
@@ -163,6 +201,25 @@ class ChanTrace(unittest.TestCase):
         self.assertEqual(r["signal"]["run"], 1)  # bash 의 신호 3 은 세지 않음
         self.assertIn("HOME", r["env"]["run_only"]["system"])
         self.assertNotIn("config_snapshots", r["metric"]["unseen"])
+
+    def test_shell_env_record_counts(self):
+        import chan_cmp
+        tmp = tempfile.mkdtemp(prefix="dwmap-chan-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, "k-7-sh:workspace-start.sh.txt"), "w") as fh:
+            fh.write("env\tget\tWORKSPACE_DATA\n")
+        r = {x["key"]: x for x in chan_cmp.compare(tmp, INV)[0]}
+        self.assertNotIn("WORKSPACE_DATA", r["env"]["unseen"])
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "bash 4.4+ 가 있는 리눅스 컨테이너 필요")
+    def test_bash_env_hook_both_ways(self):
+        # 내보낸 변수를 읽으면 기록, 안 내보낸 지역 변수는 기록 안 함(사보타주: export 를 빼면 사라진다)
+        box = os.environ["DWMAP_DOCKER"]
+        for export, want in (("export ", True), ("", False)):
+            sh = ("d=$(mktemp -d); printf 'set -u\\n%sWORKSPACE_X=1\\necho $WORKSPACE_X\\n' > $d/t.sh; "
+                  "DWMAP_CHAN=$d BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash $d/t.sh >/dev/null; cat $d/k-* 2>/dev/null; rm -rf $d") % export
+            out = subprocess.run(["docker", "exec", box, "bash", "-c", sh], capture_output=True, text=True).stdout
+            self.assertEqual("env\tget\tWORKSPACE_X" in out, want, out)
 
 
 class SabotageMeters(unittest.TestCase):

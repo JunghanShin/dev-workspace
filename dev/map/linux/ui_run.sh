@@ -11,14 +11,22 @@ cp -r /out/jsi/. /out/ws/
 for m in config fault mission payload record status; do rm -rf /out/ws/managers/$m/build; ln -s /out/build/managers_$m /out/ws/managers/$m/build; done
 mkdir -p /out/ws/workers/_template/build /out/ws/workers/replay/build
 chown -R tester /out/ws
-for w in _template:example-worker replay:replay-worker; do d=${w%%:*}; e=${w#*:}
+# 예제 워커 두 벌: example(자기 패널) · autow(패널 없음 → 자동 상태 화면). _template 은 틀이라 등록 안 됨
+cp -r /out/ws/workers/_template /out/ws/workers/example
+cp -r /out/ws/workers/_template /out/ws/workers/autow && rm -rf /out/ws/workers/autow/workspace/panel
+sed -i 's/"example_worker"/"autow_worker"/' /out/ws/workers/autow/workspace/worker-types.json  # 같은 type 이면 한 워커로 합쳐짐
+for w in example:example-worker autow:example-worker replay:replay-worker; do d=${w%%:*}; e=${w#*:}
   b=workers__template-ON; [ $d = replay ] && b=workers_replay
-  mkdir -p /out/ws/workers/$d/build/native/install/bin; ln -sf /out/build/$b/$e /out/ws/workers/$d/build/native/install/bin/$e; done
+  mkdir -p /out/ws/workers/$d/build/native/install/bin
+  ln -sf /out/build/$b/$e /out/ws/workers/$d/build/native/install/bin/$e   # x86_64 후보
+  ln -sf /out/build/$b/$e /out/ws/workers/$d/build/$e; done                 # aarch64 후보(컨테이너가 arm 이면 이쪽)
 chown -R tester /out/ws
 # 이어서(맥에서):
 #   docker commit --pause=false dwmap dwmap:ui
 #   docker run -d --name dwmap-ui -p 127.0.0.1:18080:8080 -v <저장소>:/src:ro -v <scratch>/linux:/out dwmap:ui sleep infinity
-#   docker exec -d -u tester dwmap-ui bash -c 'cd /out/ws && WORKSPACE_MANAGER_BIN=/out/build/manager/process-manager \
-#       WORKSPACE_GATEWAY_BIN=/out/build/gateway/gateway WORKSPACE_DATA=/home/tester/wsdata bash dev/workspace-dev.sh'
+#   docker exec -d -u tester dwmap-ui bash -c 'mkdir -p /out/chan-live; cd /out/ws && DWMAP_CHAN=/out/chan-live \
+#       LD_PRELOAD=/out/chan_hook.so PYTHONPATH=/src/dev/map/trace/chanpy BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh \
+#       WORKSPACE_MANAGER_BIN=/out/build/manager/process-manager WORKSPACE_GATEWAY_BIN=/out/build/gateway/gateway \
+#       WORKSPACE_DATA=/home/tester/wsdata bash dev/workspace-dev.sh'   (통로 기록을 붙인 채로 — 실 워커 통로·topic)
 #   브라우저로 http://127.0.0.1:18080/ 의 패널·탭을 돌고 {rec:[...__dwRec], ran:[...__dwRan]} 를 JSON 으로 저장
 #   python3 dev/map/ws_map.py jstrace <그 JSON>

@@ -1,20 +1,6 @@
 {
 "edges": [
 {
-"at": "gateway/src/hub.cpp:268",
-"dst": "c:c:@N@gw@S@Upstream@F@running#1@gateway/src/hub.hpp",
-"kind": "run_only.static_miss:cpp.dependent",
-"lang": "cpp",
-"src": "c:c:@N@gw@S@Hub@F@reap#@gateway/src/hub.cpp"
-},
-{
-"at": "workers/_template/lib/processor/src/module.cpp:35",
-"dst": "c:c:@N@source@S@Module@F@subscribe#$@N@std@S@function>#Fv(#&1$@N@ports@S@Sample)#@workers/_template/lib/source/include/source/module.hpp",
-"kind": "run_only.other",
-"lang": "cpp",
-"src": "c:c:@N@processor@S@Module@F@attach#@workers/_template/lib/processor/src/module.cpp"
-},
-{
 "at": "workers/_template/lib/libworker/src/thread.cpp:83",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
@@ -204,20 +190,6 @@
 "src": "c:c:@N@worker@S@Host@F@route#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@std@ST>4#T#T#T#T@map#@N@std@ST>2#T#T@vector#S1_#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#$@N@std@S@function>#Fv(#S4_)#@workers/_template/lib/libworker/src/host.cpp"
 },
 {
-"at": "workers/_template/lib/libworker/src/host.cpp:726",
-"dst": "c:c:@N@worker@S@Stage@F@name#1@workers/_template/lib/libworker/include/worker/stage.hpp",
-"kind": "run_only.static_miss:cpp.dependent",
-"lang": "cpp",
-"src": "c:c:@N@worker@S@Host@F@run#I#**C#@workers/_template/lib/libworker/src/host.cpp"
-},
-{
-"at": "managers/record/lib/libworker/src/split_merge.cpp:471",
-"dst": "c:c:@N@worker@S@Stage@F@name#1@workers/_template/lib/libworker/include/worker/stage.hpp",
-"kind": "run_only.static_miss:cpp.dependent",
-"lang": "cpp",
-"src": "c:c:@N@worker@S@Host@F@warn_unknown_splits#1@workers/_template/lib/libworker/src/split_merge.cpp"
-},
-{
 "at": "workers/_template/lib/libworker/src/host.cpp:102",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
@@ -309,46 +281,11 @@
 "src": "c:c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp"
 },
 {
-"at": "workers/_template/lib/libworker/include/worker/stage.hpp:178",
-"dst": "c:c:@N@worker@S@Stage@F@Stage#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#@workers/_template/lib/libworker/include/worker/stage.hpp",
-"kind": "run_only.ctor",
-"lang": "cpp",
-"src": "c:c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
-},
-{
-"at": "workers/_template/lib/libworker/include/worker/stage.hpp:177",
-"dst": "c:c:@N@worker@ST>1#T@BoundedQueue@F@BoundedQueue#l#$@N@worker@E@Overflow#@workers/_template/lib/libworker/include/worker/queue.hpp",
-"kind": "run_only.ctor",
-"lang": "cpp",
-"src": "c:c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
-},
-{
-"at": "workers/_template/lib/libworker/include/worker/stage.hpp:180",
-"dst": "c:c:@N@worker@ST>1#T@Input@S@Context@F@Context#&>@N@worker@ST>1#T@Input1t0.0#@workers/_template/lib/libworker/include/worker/stage.hpp",
-"kind": "run_only.ctor",
-"lang": "cpp",
-"src": "c:c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
-},
-{
 "at": "workers/_template/lib/libworker/include/worker/stage.hpp:165",
 "dst": "c:c:@N@worker@ST>1#T@BoundedQueue@F@push#t0.0#@workers/_template/lib/libworker/include/worker/queue.hpp",
 "kind": "run_only.static_miss:cpp.dependent",
 "lang": "cpp",
 "src": "c:c:@N@worker@ST>1#T@Input@S@Context@F@push#t0.0#@workers/_template/lib/libworker/include/worker/stage.hpp"
-},
-{
-"at": "workers/_template/lib/libworker/include/worker/stage.hpp:241",
-"dst": "c:c:@N@worker@S@Stage@F@Stage#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#@workers/_template/lib/libworker/include/worker/stage.hpp",
-"kind": "run_only.ctor",
-"lang": "cpp",
-"src": "c:c:@N@worker@ST>1#T@Output@F@Output#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&1t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
-},
-{
-"at": "workers/_template/lib/libworker/include/worker/stage.hpp:241",
-"dst": "c:c:@N@worker@ST>1#T@BoundedQueue@F@BoundedQueue#l#$@N@worker@E@Overflow#@workers/_template/lib/libworker/include/worker/queue.hpp",
-"kind": "run_only.ctor",
-"lang": "cpp",
-"src": "c:c:@N@worker@ST>1#T@Output@F@Output#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&1t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
 },
 {
 "at": "workers/_template/lib/libworker/src/host.cpp:272",
@@ -484,13 +421,6 @@
 "src": "c:c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },
 {
-"at": "workers/_template/lib/libworker/test/test_libworker.cpp:771",
-"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
-"kind": "run_only.dtor",
-"lang": "cpp",
-"src": "c:c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp"
-},
-{
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:441",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
@@ -501,13 +431,6 @@
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:418",
 "dst": "c:c:@F@operator delete#*v#l#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
-"lang": "cpp",
-"src": "c:c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp"
-},
-{
-"at": "workers/_template/lib/libworker/test/test_libworker.cpp:418",
-"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
-"kind": "run_only.dtor",
 "lang": "cpp",
 "src": "c:c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },
@@ -536,13 +459,6 @@
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:735",
 "dst": "c:c:@F@operator delete#*v#l#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
-"lang": "cpp",
-"src": "c:c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp"
-},
-{
-"at": "workers/_template/lib/libworker/test/test_libworker.cpp:735",
-"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
-"kind": "run_only.dtor",
 "lang": "cpp",
 "src": "c:c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },

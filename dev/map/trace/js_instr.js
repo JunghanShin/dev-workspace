@@ -22,6 +22,7 @@ function kids(n, f) {
 }
 
 let total = 0;
+const shift = {};
 for (const file of FILES) {
   const full = path.join(ROOT, file);
   const src = fs.readFileSync(full, "utf8");
@@ -38,6 +39,11 @@ for (const file of FILES) {
     }
     kids(n, walk);
   })(tree);
+  // 넣은 글이 같은 줄 뒤쪽 열을 민다: 실행 기록의 열을 원본 열로 되돌릴 보정표(줄 → [[원본 열, 넣은 길이]…])
+  for (const [pos, text] of ins) {
+    const lc = acorn.getLineInfo(src, pos);
+    (shift[file + ":" + lc.line] = shift[file + ":" + lc.line] || []).push([lc.column + 1, text.length]);
+  }
   ins.sort((a, b) => b[0] - a[0]);
   let out = src;
   for (const [pos, text] of ins) out = out.slice(0, pos) + text + out.slice(pos);
@@ -47,8 +53,8 @@ for (const file of FILES) {
 const prelude = `// dev/map 화면 실행 기록(js_instr.js 가 만듦)
 (function () {
   const rec = new Set(), ran = new Set(), url2file = {};
-  const frameRe = /(?:\\(|at |@)(https?:\\/\\/[^/]+)?(\\/[^\\s()]*?):(\\d+):\\d+\\)?\\s*$/;
-  const frame = (line) => { const m = frameRe.exec(line || ""); return m ? [m[2], +m[3]] : null; };
+  const frameRe = /(?:\\(|at |@)(https?:\\/\\/[^/]+)?(\\/[^\\s()]*?):(\\d+):(\\d+)\\)?\\s*$/;
+  const frame = (line) => { const m = frameRe.exec(line || ""); return m ? [m[2], +m[3], +m[4]] : null; };
   globalThis.__dwRec = rec; globalThis.__dwRan = ran; globalThis.__dwUrl = url2file;
   globalThis.__dwT = function (me) {
     ran.add(me);
@@ -56,7 +62,7 @@ const prelude = `// dev/map 화면 실행 기록(js_instr.js 가 만듦)
     const self = frame(st[1]);
     if (self) url2file[self[0]] = me.slice(0, me.lastIndexOf(":"));
     const up = frame(st[2]);
-    rec.add((up ? (url2file[up[0]] || "url:" + up[0]) + ":" + up[1] : "-") + "|" + me);
+    rec.add((up ? (url2file[up[0]] || "url:" + up[0]) + ":" + up[1] + ":" + up[2] : "-") + "|" + me);
   };
 })();
 `;
@@ -64,4 +70,5 @@ fs.writeFileSync(path.join(ROOT, "ui/web/dwmap-trace.js"), prelude);
 const shell = path.join(ROOT, "ui/web/shell.html");
 const html = fs.readFileSync(shell, "utf8");
 if (!html.includes("dwmap-trace.js")) fs.writeFileSync(shell, html.replace(/<head>/i, '<head><script src="/dwmap-trace.js"></script>'));
+fs.writeFileSync(path.join(ROOT, "dwmap-shift.json"), JSON.stringify(shift));
 console.log(`instrumented ${FILES.length} files, ${total} functions`);

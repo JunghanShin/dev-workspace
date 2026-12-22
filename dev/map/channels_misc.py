@@ -81,9 +81,35 @@ PATH_RE = re.compile(r'''["'`/]((?:config|run|state|records|logs|cache|tmp)/[A-Z
 
 
 def norm_path(p):
+    while p.endswith("}") and p.count("}") > p.count("{"):
+        p = p[:-1]  # "${X:-$data/run/nginx}" 의 닫는 괄호
     p = re.sub(r"\$\{[^}]*\}|\$\w+|<[^>]*>|\{[^}]*\}|%s|\*", "*", p)
     p = re.sub(r"\*+", "*", p)
     return p
+
+
+SH_VAR_PATH = re.compile(r'(?m)^[ \t]*(?:local\s+)?([A-Za-z_]\w*)="?([^"\n]*?)"?[ \t]*(?:$|;|#)')
+DATA_DIR_RE = re.compile(r'((?:config|run|state|records|logs|cache|tmp)(?:/[A-Za-z0-9_.-]+)*)\}?$')
+
+
+def sh_var_paths(c, f, t):
+    """셸 변수로 이은 경로: dir="${X:-$data/run/nginx}" … "$dir/nginx.conf" → run/nginx/nginx.conf,
+    for f in config/mode state/x.bak; do … "$DATA/$f" → 목록의 각 경로. (PATH_RE 는 글자 그대로의 경로만 본다)"""
+    var = {}
+    for m in SH_VAR_PATH.finditer(t):
+        d = DATA_DIR_RE.search(m.group(2).rstrip("}"))
+        if d and "$" in m.group(2):  # 데이터 폴더 변수에 붙인 폴더
+            var[m.group(1)] = d.group(1)
+    for name, base in var.items():
+        for m in re.finditer(r'\$\{?' + name + r'\}?/([A-Za-z0-9_.-]+)', t):
+            if m.group(1) not in ("*",):
+                c.take(norm_path(base + "/" + m.group(1)), f.module, f.path, _ln(t, m.start()))
+    for m in re.finditer(r'(?s)\bfor\s+(\w+)\s+in\s+([^;\n]+);\s*do(.{0,600}?)\bdone\b', t):
+        v, words, body = m.group(1), m.group(2).split(), m.group(3)
+        if re.search(r'/\$\{?' + v + r'\b', body):
+            for w in words:
+                if "/" in w and "$" not in w and DATA_DIR_RE.match(w):
+                    c.take(w, f.module, f.path, _ln(t, m.start(2)))
 
 
 def ch_path(inv, C):
@@ -100,6 +126,8 @@ def ch_path(inv, C):
             if p in ("*", "config/*", "run/*") or p.endswith(".json") and "/" not in p and p in ("package.json",):
                 continue
             c.take(p, f.module, f.path, _mln(t, m))
+        if f.lang == "sh":
+            sh_var_paths(c, f, t)
     # 이름 하나로 '주는 쪽'을 가를 수 없어, 둘 이상 모듈이 같은 경로 글을 쓰면 통로로 본다(아래 summary 대체)
     return c
 

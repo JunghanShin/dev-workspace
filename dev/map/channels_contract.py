@@ -208,6 +208,15 @@ def ch_contract(inv, C):
                     event.take(ev["code"], f.module, f.path, 1)
                 if isinstance(node.get("topic"), str) and "interval_ms" in node:
                     topic.take(node["topic"], f.module, f.path, 1)
+    # 매니저 자기 스트림 주제: pub_.offer({"workers", …}) 가 내고, 구독 요청 ["topics"] = Json::array({"workers", …}) 가 받는다
+    # (계약 io/*.json 밖, 코드에만 있는 주제)
+    for f in files(inv, {"cpp"}, lambda p: not is_test(p) and "/lib/libworker/" not in p):
+        t = strip_cpp(inv.read(f.path))
+        for n in re.finditer(r'\boffer\(\{\s*"([a-z_]+)"', t):
+            topic.give(n.group(1), f.module, f.path, _mln(t, n))
+        for n in re.finditer(r'\["topics"\]\s*=\s*Json::array\(\{([^}]*)\}', t):
+            for q in re.finditer(r'"([a-z_]+)"', n.group(1)):
+                topic.take(q.group(1), f.module, f.path, _ln(t, n.start(1) + q.start()))
     # 이벤트 code 를 글로 읽는 자리(화면·규칙·시험 아님): 엔진이 code 를 비교
     for f in files(inv, {"cpp", "js"}, lambda p: not is_test(p)):
         t = strip_cpp(inv.read(f.path)) if f.lang == "cpp" else strip_js(inv.read(f.path))

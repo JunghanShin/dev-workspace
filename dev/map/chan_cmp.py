@@ -8,7 +8,7 @@
             — 시스템            표준 환경 변수(HOME 등)·저장소 밖 프로그램(awk·nginx)
             — 글에 없음          라이브러리·임시 폴더가 만든 이름
             — 측정기 후보        시험 밖 저장소 글에 있는데 측정기가 못 본 이름(손 판정 대상)
-셸은 변수를 getenv 로 읽지 않아 env 의 셸 쪽은 실행 기록에 안 나온다(정적만). i18n 은 화면(JS) 통로라 js_trace 가 본다.
+셸 쪽 환경 변수는 trace/chansh/bash_env.sh(BASH_ENV + DEBUG trap)가 내보낸 변수 읽기를 기록한다(bash 스크립트만, sh 는 아님). i18n 은 화면(JS) 통로라 js_trace 가 본다.
 """
 import collections
 import fnmatch
@@ -26,7 +26,7 @@ SIGNUM = {1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 6: "SIGABRT", 9: "SIGKILL", 10
 
 def _ours_proc(exe, ours_exe):
     """기록을 남긴 프로세스가 우리 프로그램인가(셸·timeout·nginx·ps·가짜 gst 는 아님). Python 은 우리 코드를 돌린다."""
-    return exe in ours_exe or exe.startswith(("test_", "python3", "py-"))
+    return exe in ours_exe or exe.startswith(("test_", "python3", "py-", "sh:"))  # sh: = 우리 셸 스크립트(bash_env.sh)
 
 
 def load(trace_dir, ours_exe=None):

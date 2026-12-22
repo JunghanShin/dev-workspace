@@ -1,7 +1,8 @@
 """화면 JS 실행 대조(dev/map): 계측 화면(trace/js_instr.js)이 모은 짝 ↔ 정적 JS 연결도(js_ast.js).
 
   python3 dev/map/ws_map.py jstrace <기록 JSON>
-기록 JSON = {"rec": ["<부른 경로>:<줄>|<불린 경로>:<줄>", …], "ran": ["<경로>:<줄>", …]} (브라우저 __dwRec·__dwRan).
+기록 JSON = {"rec": ["<부른 경로>:<줄>[:<열>]|<불린 경로>:<줄>", …], "ran": ["<경로>:<줄>", …], "shift": 계측 열 보정표}
+(브라우저 __dwRec·__dwRan, shift 는 js_instr.js 가 만든 dwmap-shift.json). 열이 있으면 한 줄 여러 함수도 가른다.
 부른 자리가 "url:/x.js:줄" 이면 게이트웨이 주소 규칙(/x → ui/web/x, /panels/<id>/… → 패널 파일)으로 돌린다.
 칸(실행에만 있는 짝)
   same_node        람다·콜백이 품은 함수와 같은 노드(정적도 품은 함수로 봄)
@@ -35,11 +36,35 @@ def _url_file(inv, url):
     return "ui/web" + url
 
 
+def _orig_col(shift, key, col):
+    """계측 사본의 열 → 원본 열(넣은 글이 같은 줄 뒤쪽을 민 만큼 뺀다)."""
+    ins = shift.get(key)
+    if not ins:
+        return col
+    for c in range(col, 0, -1):
+        if c + sum(n for c0, n in ins if c0 <= c) == col:
+            return c
+    return col
+
+
+def _contains(v, line, col):
+    if not (v["line"] <= line <= v["end"]):
+        return False
+    if v.get("col") is None:
+        return True
+    if line == v["line"] and col < v["col"]:
+        return False
+    if line == v["end"] and col > v["end_col"]:
+        return False
+    return True
+
+
 def compare(U, record, inv=None):
     inv = inv or inventory.Inventory()
     js_nodes = {n: v for n, v in U.nodes.items() if v.get("lang") == "js"}
     by_start = {(v["file"], v["line"]): n for n, v in js_nodes.items() if v.get("kind") != "file"}
     static = {(a, b) for (a, b, k) in U.edges if k not in ("defines",) and a in js_nodes and b in js_nodes}
+    defines = {(a, b) for (a, b, k) in U.edges if k == "defines" and a in js_nodes and b in js_nodes}
     miss_at = collections.defaultdict(list)
     for shape, items in U.miss.items():
         if shape.startswith("js."):
@@ -68,6 +93,11 @@ def compare(U, record, inv=None):
         if site == "-":
             shapes["via_outside"] += 1
             continue
+        scol = None
+        parts = site.split(":")
+        if len(parts) >= 3 and parts[-1].isdigit() and parts[-2].isdigit():
+            scol = int(parts[-1])
+            site = ":".join(parts[:-1])
         sf, _, sl = site.rpartition(":")
         if sf.startswith("url:"):
             sf = _url_file(inv, sf[4:])
@@ -75,11 +105,17 @@ def compare(U, record, inv=None):
             shapes["via_outside"] += 1
             continue
         s = U.node_at(sf, int(sl))
+        if scol is not None:  # 열까지 있으면 그 자리를 품은 가장 안쪽 함수
+            ocol = _orig_col(record.get("shift", {}), f"{sf}:{sl}", scol)
+            inner = [x for x in line_cands(sf, int(sl)) if _contains(js_nodes[x], int(sl), ocol)]
+            if inner:
+                s = min(inner, key=lambda x: ((js_nodes[x]["end"] - js_nodes[x]["line"]) * 10000 +
+                                              (js_nodes[x].get("end_col") or 0) - (js_nodes[x].get("col") or 0)))
         # 한 줄에 함수가 여럿이면(객체 글자 {onClick: () => …}) 줄만으로는 부른 함수를 못 가른다:
         # 그 줄을 품은 함수들 가운데 정적 선이 있는 쪽을 부른 쪽으로 본다
         cands = line_cands(sf, int(sl))
         hit_static = [x for x in cands if (x, c) in static]
-        if hit_static and (s, c) not in static:
+        if scol is None and hit_static and (s, c) not in static:
             s = hit_static[0]
         elif c in cands and s != c:
             s = c if len(cands) == 1 else s
@@ -89,14 +125,16 @@ def compare(U, record, inv=None):
         run[(s, c)] += 1
         if (s, c) in static:
             continue
-        if len(cands) > 1 and any(U.nodes[x]["line"] == int(sl) for x in cands):
+        if scol is None and len(cands) > 1 and any(U.nodes[x]["line"] == int(sl) for x in cands):
             shapes["same_line_ambiguous"] += 1
             samples["same_line_ambiguous"].append((s, c, f"{sf}:{sl}"))
             continue
         hit = [sh for ln, sh in miss_at.get(sf, ()) if ln == int(sl)]
         last = c.rsplit(".", 1)[-1].rsplit("::", 1)[-1]
         par = c.rsplit(".<locals>.", 1)[0] if ".<locals>.λ@" in c else None
-        if hit:
+        if par is not None and par == s and (s, c) in defines:
+            k = "own_lambda_via_builtin"  # 자기 안 람다를 내장(map·then·addEventListener)에 넘김 — 지도에는 정의 선으로 있음
+        elif hit:
             k = "static_miss:" + hit[0]
         elif par is not None and par != s:
             k = "lambda_callback"  # 함수 안 람다를 내장(reduce·filter·map)·다른 함수가 대신 부름

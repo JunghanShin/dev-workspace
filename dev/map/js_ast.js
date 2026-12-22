@@ -5,6 +5,8 @@
 // 선(how): name(같은 파일·감싼 함수의 이름) · import(다른 파일 export) · ns(import * as m 의 m.f) · obj(맨 위 객체 속성) ·
 //          this(클래스 메서드) · ctx(shell.js 가 패널에 넘기는 ctx 객체의 속성) · dynamic(동적 import 후보 파일의 export) ·
 //          iife · ref(함수를 값으로 넘김 — 콜백 등록) · defines(품은 함수 → 안쪽 함수)
+// 매개변수로 받은 화면 도구(ctx.ui·h 를 도우미에 넘김) — 부르는 자리가 모두 같은 도구를 넘길 때만
+// 만들기 함수가 돌려준 값의 메서드(factory): const r = readout(); r.set() · els.x = makeCard(); els.x.show() → readout.<locals>.r.set
 // 못 이은 자리(shape): param_call(매개변수로 받은 함수) · member_unknown · builtin_like(흔한 DOM·배열·문자열 메서드 이름) ·
 //          name_unknown · dynamic_import(후보 파일 못 정함) · value_call
 "use strict";
@@ -75,7 +77,7 @@ function addNode(file, qual, n, kind) {
   let id = file + "::" + qual;
   if (seenIds.has(id)) id = id + "@" + n.loc.start.line;
   seenIds.add(id);
-  nodes.push({ id, file, qual, line: n.loc.start.line, end: n.loc.end.line, kind });
+  nodes.push({ id, file, qual, line: n.loc.start.line, end: n.loc.end.line, col: n.loc.start.column + 1, end_col: n.loc.end.column + 1, kind });
   return id;
 }
 
@@ -101,7 +103,7 @@ for (const file of FILES) {
       const id = addNode(file, n._qual || qual, n, "function");
       F.fnOf.set(n, id);
       edges.push({ src: owner, dst: id, how: "defines" });
-      const inner = { parent: scope, names: {}, params: new Set() };
+      const inner = { parent: scope, names: {}, params: new Set(), fnId: id, fnAst: n };
       F.scopes.set(n, inner);
       for (const p of n.params) collectParams(p, inner.params);
       if (n.id && n.type === "FunctionExpression") inner.names[n.id.name] = { kind: "fn", id };
@@ -237,9 +239,18 @@ function collectParams(p, set) {
 function lookup(F, scope, name) {
   for (let s = scope; s; s = s.parent) {
     if (Object.prototype.hasOwnProperty.call(s.names, name)) return s.names[name];
-    if (s.params.has(name)) return { kind: "param" };
+    if (s.params.has(name)) return paramAsCtx(s, name) || { kind: "param" };
   }
   return null;
+}
+
+// 매개변수로 받은 화면 도구: 부르는 자리가 모두 같은 ctx 도구(ctx.ui · const { h } = ctx)를 그 칸에 넘기면 그 도구로 본다
+const paramCtx = new Map();  // 함수 id → [칸마다 ctx 키 | false(엇갈림)]
+function paramAsCtx(s, name) {
+  if (!s.fnId || !paramCtx.has(s.fnId)) return null;
+  const i = s.fnAst.params.findIndex((p) => p.type === "Identifier" && p.name === name);
+  const key = i >= 0 ? paramCtx.get(s.fnId)[i] : null;
+  return key ? { kind: "ctxprop", key } : null;
 }
 
 function bindingTarget(F, b) {
@@ -330,12 +341,114 @@ for (const nd of nodes) {
   if (nd.kind === "function" && nd.qual.indexOf(".") > 0 && !/^λ@/.test(last)) (methodIndex[last] = methodIndex[last] || []).push(nd.id);
 }
 
+// ---- 매개변수 칸에 넘긴 ctx 도구 모으기(2차 전에 모든 파일)
+for (const F of Object.values(files)) {
+  (function pc(n, scope) {
+    if (!n || typeof n.type !== "string") return;
+    if (F.fnOf.has(n)) scope = F.scopes.get(n) || scope;
+    if (n.type === "CallExpression" && n.callee.type === "Identifier") {
+      const t = bindingTarget(F, lookup(F, scope, n.callee.name));
+      if (t) {
+        const row = paramCtx.get(t) || [];
+        n.arguments.forEach((a, i) => {
+          let key = null;
+          if (a.type === "Identifier") { const b = lookup(F, scope, a.name); if (b && b.kind === "ctxprop") key = b.key; }
+          else if (a.type === "MemberExpression" && !a.computed && a.object.type === "Identifier" && a.object.name === CTX_PARAM) key = a.property.name;
+          row[i] = row[i] === undefined ? (key || false) : (row[i] === key ? key : false);
+        });
+        paramCtx.set(t, row);
+      }
+    }
+    kids(n, (c) => pc(c, scope));
+  })(F.tree, F.scopes.get(F.tree));
+}
+
+// ---- 만들기 함수가 돌려준 값: function pill() { const p = el(); p.set = …; return p } → pill().set 은 pill.<locals>.p.set
+const nodeById = new Map(nodes.map((x) => [x.id, x]));
+const astById = new Map();
+for (const F of Object.values(files)) for (const [ast, id] of F.fnOf) astById.set(id, ast);
+function returnedExprs(fn) {
+  const out = [];
+  if (fn.body.type !== "BlockStatement") { out.push(fn.body); return out; }
+  (function w(n) {
+    if (!n || typeof n.type !== "string") return;
+    if (n !== fn && isFn(n)) return;  // 안쪽 함수의 return 은 아님
+    if (n.type === "ReturnStatement" && n.argument) out.push(n.argument);
+    kids(n, w);
+  })(fn.body);
+  return out;
+}
+function simpleCallee(F, scope, call) {  // 이름·ns·ctx 도구만(값 흐름 없이)
+  const c = call.callee;
+  if (c.type === "Identifier") return bindingTarget(F, lookup(F, scope, c.name));
+  if (c.type === "MemberExpression" && !c.computed && c.object.type === "Identifier") {
+    let b = lookup(F, scope, c.object.name);
+    if (b && b.kind === "ctxprop" && ctxProps[b.key] && ctxProps[b.key].ns) b = { kind: "ns", file: ctxProps[b.key].ns };
+    if (b && b.kind === "ns") return exportTarget(b.file, c.property.name);
+  }
+  return null;
+}
+// 돌려준 값이 지역 변수 v 면 v.prop, 다른 부르기(return readout() · const d = ui.dialog(); return d)면 그 함수로 따라간다
+function factoryMethods(fnId, prop, depth) {
+  const nd = nodeById.get(fnId), ast = astById.get(fnId);
+  if (!nd || !ast || (depth || 0) > 4) return [];
+  const F = files[nd.file], scope = F.scopes.get(ast);
+  const out = [];
+  for (const r of returnedExprs(ast)) {
+    let call = r.type === "CallExpression" ? r : null;
+    if (r.type === "Identifier") {
+      const t = nodes.find((x) => x.file === nd.file && x.qual === nd.qual + ".<locals>." + r.name + "." + prop);
+      if (t) { out.push(t.id); continue; }
+      const b = scope && scope.names[r.name];
+      if (b && b.kind === "var" && b.init && b.init.type === "CallExpression") call = b.init;
+    }
+    if (call) { const f = simpleCallee(F, scope, call); if (f && f !== fnId) out.push(...factoryMethods(f, prop, (depth || 0) + 1)); }
+  }
+  return out;
+}
+
 // ---- 2차: 부르기
 for (const file of Object.keys(files)) {
   const F = files[file];
   const dyn = dynFiles(F);
+  // 값 자리에 담긴 부르기: a.b = f() · x = { k: f() } · const x = { k: f() } (받는 쪽 글 → [{call, scope}])
+  const held = {};
+  const hold = (text, call, scope) => { if (text && text.indexOf("?") < 0) (held[text] = held[text] || []).push({ call, scope }); };
+  (function pre(n, scope) {
+    if (!n || typeof n.type !== "string") return;
+    if (F.fnOf.has(n)) scope = F.scopes.get(n) || scope;
+    const put = (lhs, rhs) => {
+      if (!rhs) return;
+      if (rhs.type === "CallExpression") hold(lhs, rhs, scope);
+      if (rhs.type === "ObjectExpression")
+        for (const q of rhs.properties) if (q.type === "Property" && q.key && q.key.name && q.value.type === "CallExpression") hold(lhs + "." + q.key.name, q.value, scope);
+    };
+    if (n.type === "AssignmentExpression" && n.operator === "=") put(memberText(n.left), n.right);
+    if (n.type === "VariableDeclarator" && n.id.type === "Identifier" && n.init && n.init.type === "ObjectExpression") put(n.id.name, n.init);
+    kids(n, (c) => pre(c, scope));
+  })(F.tree, F.scopes.get(F.tree));
+  let depth = 0;
+  function dryCall(n, scope) {  // 이 부르기가 잇는 함수들(선은 남기지 않음)
+    if (depth > 3) return [];
+    depth++;
+    const e0 = edges.length, m0 = misses.length, x0 = ext;
+    call(n, null, scope, null);
+    const got = edges.slice(e0).map((e) => e.dst);
+    edges.length = e0; misses.length = m0; ext = x0; depth--;
+    return got;
+  }
+  function receiverCalls(obj, scope) {
+    const out = [];
+    if (obj.type === "Identifier") {
+      const b = lookup(F, scope, obj.name);
+      if (b && b.kind === "var" && b.init && b.init.type === "CallExpression") out.push({ call: b.init, scope });
+    }
+    const text = memberText(obj);
+    if (text !== "?" && held[text]) out.push(...held[text]);
+    return out;
+  }
   function miss(shape, n, what, owner) { misses.push({ file, line: n.loc.start.line, shape, what: what.slice(0, 70), owner }); }
-  function edge(src, dst, how) { if (src && dst) edges.push({ src, dst, how }); }
+  function edge(src, dst, how) { if ((src || depth) && dst) edges.push({ src, dst, how }); }
 
   function call(n, owner, scope, cls) {
     const c = n.callee;
@@ -393,6 +506,9 @@ for (const file of Object.keys(files)) {
         const ts = dyn.map((f) => exportTarget(f, prop)).filter(Boolean);
         if (ts.length) { for (const t of ts) edge(owner, t, "dynamic"); return; }
       }
+      const made = [];
+      for (const rc of receiverCalls(c.object, scope)) for (const f of dryCall(rc.call, rc.scope)) made.push(...factoryMethods(f, prop));
+      if (made.length) { for (const t of new Set(made)) edge(owner, t, "factory"); return; }
       if (!b && GLOBALS.has(root)) { ext++; return; }
       if (BUILTIN_METHODS.has(prop)) return miss("builtin_like", n, text, owner);
       const cands = methodIndex[prop] || [];

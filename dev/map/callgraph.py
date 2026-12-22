@@ -93,7 +93,8 @@ def load_js(g, inv, path):
         d = json.load(fh)
     for n in d["nodes"]:
         f = inv.files.get(n["file"])
-        g.node(n["id"], name=n["qual"], file=n["file"], line=n["line"], end=n["end"], module=f.module if f else "?", lang="js")
+        g.node(n["id"], name=n["qual"], file=n["file"], line=n["line"], end=n["end"], col=n.get("col"), end_col=n.get("end_col"),
+               module=f.module if f else "?", lang="js")
     for e in d["edges"]:
         g.edges[(e["src"], e["dst"], e["how"])] += 1
     for m in d["misses"]:

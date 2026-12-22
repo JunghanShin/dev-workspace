@@ -3,7 +3,8 @@
 //   DWMAP_CHAN=<폴더> LD_PRELOAD=chan_hook.so <프로그램>
 // 줄(프로세스마다 파일 하나, 같은 줄은 한 번만): <갈래>\t<방향>\t<값>
 //   env  get  NAME               getenv
-//   json send|recv KEY=VALUE     소켓으로 오간 JSON 의 "op"·"cmd"·"code"·"event"·"topic"·"type"·"sub" 값
+//   json send|recv KEY=VALUE     소켓으로 오간 JSON 의 "op"·"cmd"·"code"·"event"·"topic"·"type"·"sub" 값,
+//                                주제 목록("topics" 등)의 글 원소는 topic=이름
 //   key  send|recv KEY           소켓으로 오간 JSON 의 모든 키 이름(지표 이름 등)
 //   http send|recv METHOD PATH   소켓으로 오간 HTTP 요청 줄
 //   exec run  NAME               execve 한 프로그램 이름(끝 이름)
@@ -103,6 +104,24 @@ static void scan_json(const char* dir, const char* b, size_t n) {
     emit("key", dir, b + i + 1, ke - i - 1);
     j++;
     while (j < n && b[j] == ' ') j++;
+    // 주제 목록: "topics"·"peer_topics"·"record_topics"·"provides": ["a", "b"] → json topic=a (주제는 이름 목록으로 오간다)
+    static const char* lists[] = {"topics", "peer_topics", "record_topics", "provides", 0};
+    if (j < n && b[j] == '[') {
+      int is_list = 0;
+      for (int q = 0; lists[q]; q++)
+        if (strlen(lists[q]) == ke - i - 1 && memcmp(b + i + 1, lists[q], ke - i - 1) == 0) is_list = 1;
+      for (size_t v = j + 1; is_list && v < n && b[v] != ']' && v - j < 2048; v++) {
+        if (b[v] != '"') continue;
+        size_t w = v + 1;
+        while (w < n && w - v < 80 && is_name(b[w])) w++;
+        if (w < n && b[w] == '"' && w > v + 1) {
+          char kv[160];
+          int m = snprintf(kv, sizeof kv, "topic=%.*s", (int)(w - v - 1), b + v + 1);
+          emit("json", dir, kv, m);
+        }
+        v = w;
+      }
+    }
     if (j < n && b[j] == '"') {
       size_t v = j + 1, w = v;
       while (w < n && w - v < 80 && is_name(b[w])) w++;

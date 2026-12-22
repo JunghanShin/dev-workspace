@@ -16,9 +16,10 @@
   unknown      그 밖(참조를 못 얻음)
   nodef        우리 코드에 선언만 있고 몸을 못 찾음(헤더만 본 TU 등)
 암묵 부르기(문법이 부름):
-  implicit_dtor  지역 값·delete·소멸자 몸 뒤 멤버·기반 소멸 → 우리 소멸자(표준 틀은 틀 인자 형으로, 인스턴스는 원래 틀로)
+  implicit_dtor  지역 값·값으로 돌려받은 결과(임시)·delete·소멸자 몸 뒤 멤버·기반 소멸 → 우리 소멸자(표준 틀은 틀 인자 형으로, 인스턴스는 원래 틀로)
   implicit_ctor  생성자가 초기화 목록에 없는 멤버를 기본 생성 → 그 멤버 형의 기본 생성자
-  template_member 틀 안 의존 부르기(obj.m()·this->m()) → 그 틀의 같은 이름 메서드(이름으로, 겹치면 모두)
+  ctor_init      틀 안이라 안 풀린 생성자 부르기(초기화 목록의 멤버·기반, 지역 값) → 그 클래스의 인자 수 맞는 생성자
+  template_member 틀 안 의존 부르기(obj.m()·this->m()) → 그 틀의 같은 이름 메서드(이름으로, 겹치면 모두). 일반 람다 auto 매개변수는 그 람다를 받은 알고리즘 범위의 원소 형으로
   생성자의 멤버 기본 초기화 식은 각 생성자가 부르는 것으로 센다. operator new/delete 교체는 링크 때 정해져 잇지 않음.
 """
 import argparse
@@ -128,6 +129,14 @@ def main():
                           "kind": c.kind.name, "virtual": bool(c.kind == K.CXX_METHOD and c.is_virtual_method())}
         return usr
 
+    def base_decl(b):
+        """기반 클래스 선언. using 별칭(SourcePort = ports::SamplePort)으로 상속하면 referenced 가 별칭이라 형으로 푼다."""
+        d = b.type.get_canonical().get_declaration() if b.type is not None else None
+        if d is not None and not d.kind.is_invalid():
+            t = specialized(d) if d.kind != K.CLASS_TEMPLATE else None
+            return t or d
+        return b.referenced
+
     def class_of_type(t):
         decl = t.get_canonical().get_declaration() if t is not None else None
         if decl is None or decl.kind.is_invalid():
@@ -161,6 +170,10 @@ def main():
             return []
         if head.kind == K.MEMBER_REF_EXPR:
             base = list(head.get_children())
+            b0 = strip_x(base[0]) if base else None
+            if b0 is not None and b0.kind == K.DECL_REF_EXPR and b0.referenced is not None and \
+                    b0.referenced.hash in param_cls:
+                return methods_named(param_cls[b0.referenced.hash], name)
             if base and base[0].kind != K.CXX_THIS_EXPR:
                 t = base[0].type
                 if t.kind == ci.TypeKind.POINTER:
@@ -266,11 +279,102 @@ def main():
 
     skip = set()  # 부르기의 머리(callee) 자리 — 함수 값 참조(ref)로 세지 않는다
 
+    param_cls = {}  # 일반 람다 auto 매개변수 → 그 람다를 받은 알고리즘의 범위 원소 클래스
+
+    def strip_x(e):
+        while e is not None and e.kind == K.UNEXPOSED_EXPR and list(e.get_children()):
+            e = list(e.get_children())[0]
+        return e
+
+    def elem_class(t):
+        """컨테이너 형 → 원소 클래스(unique_ptr·shared_ptr·포인터는 벗김)."""
+        t = t.get_canonical()
+        if t.kind in (TK.LVALUEREFERENCE, TK.RVALUEREFERENCE):
+            t = t.get_pointee()
+        if t.get_num_template_arguments() < 1:
+            return None
+        e = t.get_template_argument_type(0).get_canonical()
+        for _ in range(2):
+            if e.kind == TK.POINTER:
+                e = e.get_pointee()
+            elif e.get_num_template_arguments() >= 1 and e.get_declaration().spelling in ("unique_ptr", "shared_ptr"):
+                e = e.get_template_argument_type(0).get_canonical()
+        return class_of_type(e)
+
+    def note_lambda_params(call):
+        """std::none_of(c.begin(), c.end(), [&](const auto& s) {…}) — s 의 형을 c 의 원소로."""
+        kids = list(call.get_children())[1:]
+        lams = [strip_x(k) for k in kids if strip_x(k) is not None and strip_x(k).kind == K.LAMBDA_EXPR]
+        if not lams or not kids:
+            return
+        first = strip_x(kids[0])
+        if first is None or first.kind != K.CALL_EXPR:
+            return
+        head = strip_x(list(first.get_children())[0]) if list(first.get_children()) else None
+        if head is None or head.kind != K.MEMBER_REF_EXPR or head.spelling not in ("begin", "cbegin"):
+            return
+        base = list(head.get_children())
+        cls = elem_class(base[0].type) if base else None
+        if cls is None:
+            return
+        for lam in lams:
+            for prm in lam.get_children():
+                if prm.kind == K.PARM_DECL:
+                    param_cls[prm.hash] = cls
+
+    def arg_count(e):
+        if e is not None and e.kind == K.UNEXPOSED_EXPR:  # 틀 안 (a, b) 초기화는 UNEXPOSED 아래 인자들이 바로 달림
+            return len([k for k in e.get_children() if k.kind.is_expression()])
+        e = strip_x(e)
+        if e is None:
+            return None
+        if e.kind in (K.CALL_EXPR, K.PAREN_EXPR) or e.kind.name in ("PAREN_LIST_EXPR", "CXX_UNRESOLVED_CONSTRUCT_EXPR",
+                                                                       "INIT_LIST_EXPR"):
+            return len([k for k in e.get_children() if k.kind.is_expression()])
+        return 1
+
+    def in_template(c):
+        while c is not None and c.kind != K.TRANSLATION_UNIT:
+            if c.kind in (K.CLASS_TEMPLATE, K.FUNCTION_TEMPLATE, K.CLASS_TEMPLATE_PARTIAL_SPECIALIZATION):
+                return True
+            c = c.semantic_parent
+        return False
+
+    def has_ctor_call(e, cls):
+        for x in e.walk_preorder():
+            if x.kind == K.CALL_EXPR and x.referenced is not None and x.referenced.kind == K.CONSTRUCTOR and \
+                    x.referenced.semantic_parent is not None and \
+                    (specialized(x.referenced.semantic_parent) or x.referenced.semantic_parent).get_usr() == cls.get_usr():
+                return True
+        return False
+
+    def dep_ctor(owner, cls, init):
+        """틀 안이라 생성자 부르기가 안 풀린 초기화(멤버·기반 초기화 목록, 지역 값) → 그 클래스의 인자 수 맞는 생성자."""
+        if cls is None or cls.location.file is None or rel(cls.location.file.name) is None:
+            return
+        if init is not None and has_ctor_call(init, cls):
+            return
+        ctors = [x for x in cls.get_children() if x.kind in (K.CONSTRUCTOR, K.FUNCTION_TEMPLATE) and
+                 x.spelling.split("<")[0] == cls.spelling.split("<")[0]]
+        n = arg_count(init) if init is not None else 0
+        pick = [x for x in ctors if n is not None and len(list(x.get_arguments())) == n] or \
+               [x for x in ctors if n is not None and sum(1 for a in x.get_arguments()) >= n]
+        for m in pick:
+            r2 = rel(m.location.file.name)
+            decl_of.setdefault(m.get_usr(), (r2, m.location.line, m.spelling))
+            raw_edges[(owner, m.get_usr(), r2 if m.is_definition() else None, "ctor_init")] += 1
+            shapes["ctor_init"] += 1
+
     def walk_body(c, owner):
         for ch in c.get_children():
             if ch.kind == K.VAR_DECL:  # 지역 값은 범위 끝에서 소멸(정적은 이 부르기를 글로 볼 수 없어 형으로 잇는다)
                 for u in dtors_of(ch.type):
                     implicit_edge(owner, u, "implicit_dtor")
+                inits = [x for x in ch.get_children() if x.kind.is_expression()]
+                if inits and ch.type.get_canonical().kind not in (TK.POINTER, TK.LVALUEREFERENCE, TK.RVALUEREFERENCE):
+                    cls = class_of_type(ch.type)
+                    if cls is not None and in_template(cur_fn[0]):  # 틀 안에서만(밖에서는 생성자 부르기가 풀려 있음)
+                        dep_ctor(owner, cls, inits[-1])
             elif ch.kind == K.CXX_DELETE_EXPR:
                 kids = list(ch.get_children())
                 if kids and kids[0].type.kind == TK.POINTER:
@@ -295,6 +399,12 @@ def main():
                 kids = list(ch.get_children())
                 if kids:
                     callee_refs(kids[0], skip)
+                note_lambda_params(ch)
+                rt = ch.type.get_canonical() if ch.type is not None else None
+                if rt is not None and rt.kind in (TK.RECORD, TK.ELABORATED, TK.UNEXPOSED) and \
+                        not (ch.referenced is not None and ch.referenced.kind == K.CONSTRUCTOR):
+                    for u in dtors_of(ch.type):  # 값으로 돌려받은 것(임시·옮겨 받은 값)도 언젠가 소멸한다
+                        implicit_edge(owner, u, "implicit_dtor")
                 shape, ref = callee_shape(ch)
                 if shape == "func":
                     defn = ref.get_definition() or ref
@@ -355,6 +465,19 @@ def main():
                                 for u in member_dtors(par, {par.get_usr()}):
                                     implicit_edge(owner, u, "implicit_dtor")
                             elif ch.kind == K.CONSTRUCTOR:  # 멤버 기본 초기화(int x{f()}; Breaker b{…}) 는 생성자가 돌린다
+                                kids = list(ch.get_children())
+                                for i, k in enumerate(kids):  # 초기화 목록: 멤버·기반 다음 식이 그 초기화(틀 안이면 안 풀림)
+                                    nxt = kids[i + 1] if i + 1 < len(kids) and kids[i + 1].kind.is_expression() else None
+                                    if nxt is None:
+                                        continue
+                                    if k.kind == K.MEMBER_REF and k.referenced is not None:
+                                        dep_ctor(owner, class_of_type(k.referenced.type), nxt)
+                                    elif k.kind in (K.TYPE_REF, K.TEMPLATE_REF) and k.referenced is not None:
+                                        tgt = k.referenced
+                                        if tgt.kind == K.TYPEDEF_DECL or tgt.kind.name == "TYPE_ALIAS_DECL":
+                                            tgt = class_of_type(k.type)
+                                        if tgt is not None and tgt.kind in CLASSISH:
+                                            dep_ctor(owner, specialized(tgt) or tgt, nxt)
                                 listed = {x.spelling for x in ch.get_children() if x.kind in (K.MEMBER_REF, K.TYPE_REF)}
                                 for f in par.get_children():
                                     if f.kind == K.FIELD_DECL:
@@ -372,14 +495,14 @@ def main():
                              K.UNEXPOSED_DECL):
                 if ch.kind in (K.CLASS_DECL, K.STRUCT_DECL, K.CLASS_TEMPLATE):
                     for b in ch.get_children():
-                        if b.kind == K.CXX_BASE_SPECIFIER and b.referenced is not None:
-                            derived[b.referenced.get_usr()].add(ch.get_usr())
+                        if b.kind == K.CXX_BASE_SPECIFIER and base_decl(b) is not None:
+                            derived[base_decl(b).get_usr()].add(ch.get_usr())
                 visit(ch)
 
     def visit_class(c):
         for b in c.get_children():
-            if b.kind == K.CXX_BASE_SPECIFIER and b.referenced is not None:
-                derived[b.referenced.get_usr()].add(c.get_usr())
+            if b.kind == K.CXX_BASE_SPECIFIER and base_decl(b) is not None:
+                derived[base_decl(b).get_usr()].add(c.get_usr())
         visit(c)
 
     for n, (r, (src, d, args)) in enumerate(sorted(tus.items())):

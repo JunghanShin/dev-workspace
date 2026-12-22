@@ -5,7 +5,8 @@ gcc -shared -fPIC -O1 -o /out/chan_hook.so /src/dev/map/trace/chan_hook.c -ldl
 N=/out/names; rm -rf $N; mkdir -p $N
 ln -s $B/workers__template-ON $N/_template-ON; ln -s $B/workers_replay $N/replay-ON
 for m in config fault mission payload record status; do ln -s $B/managers_$m $N/manager-$m; done
-export DWMAP_CHAN=$C LD_PRELOAD=/out/chan_hook.so PYTHONPATH=/src/dev/map/trace/chanpy PYTHONDONTWRITEBYTECODE=1
+export DWMAP_CHAN=$C LD_PRELOAD=/out/chan_hook.so PYTHONPATH=/src/dev/map/trace/chanpy PYTHONDONTWRITEBYTECODE=1 \
+       BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh
 for b in manager gateway monitor managers_config managers_fault managers_mission managers_payload managers_record managers_status workers_replay workers__template-ON workers__template-OFF libworker libframebus tpl_libvideo; do
   (cd $B/$b && timeout 1500 ctest --timeout 120 --output-on-failure >$R/ctest-$b.log 2>&1); echo "ctest $b rc=$? $(grep -E 'tests passed|tests failed' $R/ctest-$b.log | tail -1)"
 done
