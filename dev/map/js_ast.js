@@ -135,6 +135,7 @@ for (const file of FILES) {
       kids(n, (c) => visit(c, owner, ownerQual, scope));
       return;
     }
+    if (n.type === "BlockStatement" && scope) hoist(n, scope, owner, ownerQual);  // if·try·for 안 블록의 선언(근사: 품은 함수 범위로)
     if (n.type === "VariableDeclarator" && n.init && n.id.type === "Identifier") {
       if (isFn(n.init) || n.init.type === "ObjectExpression" || n.init.type === "ClassExpression") n.init._name = n.id.name;
     }
