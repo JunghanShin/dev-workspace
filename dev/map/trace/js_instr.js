@@ -1,6 +1,7 @@
 // 화면 JS 실행 기록용 계측(dev/map) — 리눅스 컨테이너(node + acorn)에서, 저장소의 사본에만 쓴다.
 //   node dev/map/trace/js_instr.js <사본 뿌리> <파일 목록>
-// 함수 몸 맨 앞(같은 줄, 줄 번호를 안 바꿈)에 __dwT("<경로>:<줄>") 를 넣는다. 화살표 식 몸은 (__dwT(…), 식).
+// 함수 몸 맨 앞(같은 줄, 줄 번호를 안 바꿈)에 __dwT("<경로>:<줄>:<열>") 를 넣는다. 화살표 식 몸은 (__dwT(…), 식).
+// 열(함수 시작, 1부터)이 있어야 한 줄에서 시작하는 함수 둘(box.set = (rs) => …flatMap(([k, v]) => …))을 가른다.
 // ui/web/dwmap-trace.js 를 만들고 shell.html 머리에 붙인다: __dwT 는 Error().stack 의 부른 자리(주소:줄)를 모아
 // window.__dwRec(부른 주소:줄|불린 경로:줄) 와 window.__dwRan(불린 경로:줄) 에 담는다. 주소 → 저장소 경로는
 // 불린 함수가 자기 경로를 알려 줄 때 배운다(부른 함수도 계측되어 먼저 불렸으므로 대개 배워 둠).
@@ -32,7 +33,7 @@ for (const file of FILES) {
   const ins = [];  // [위치, 글]
   (function walk(n) {
     if (isFn(n)) {
-      const tag = `__dwT(${JSON.stringify(file + ":" + n.loc.start.line)})`;
+      const tag = `__dwT(${JSON.stringify(file + ":" + n.loc.start.line + ":" + (n.loc.start.column + 1))})`;
       if (n.body.type === "BlockStatement") ins.push([n.body.start + 1, tag + ";"]);
       else { ins.push([n.body.start, "(" + tag + ", "]); ins.push([n.body.end, ")"]); }
       total++;
@@ -60,7 +61,7 @@ const prelude = `// dev/map 화면 실행 기록(js_instr.js 가 만듦)
     ran.add(me);
     const st = (new Error().stack || "").split("\\n").filter((l) => /:\\d+:\\d+/.test(l));
     const self = frame(st[1]);
-    if (self) url2file[self[0]] = me.slice(0, me.lastIndexOf(":"));
+    if (self) url2file[self[0]] = me.split(":")[0];
     const up = frame(st[2]);
     rec.add((up ? (url2file[up[0]] || "url:" + up[0]) + ":" + up[1] + ":" + up[2] : "-") + "|" + me);
   };

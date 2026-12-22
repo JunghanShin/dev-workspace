@@ -15,13 +15,98 @@ SYSTEM_ENV = {"HOME", "HOSTNAME", "LOGNAME", "MAIL", "SHELL", "USER", "PATH", "P
 SH_LOCAL_HINT = re.compile(r"^(WORKSPACE_|WORKER_|MEDIA_|REST_|MANAGER_|GW_|PM_|NOTIFY_|XDG_|LD_|PYTHON|SOURCE_DATE|SUDO_|JETSON|BOARD|PROFILE|DATA|ROOT)")
 
 
+# read·mapfile 의 선택지 중 값을 받는 것(read -p "묻는 글", mapfile -d '' …)
+_READ_ARG = {"read": set("adinNptu"), "mapfile": set("dnOsuCc"), "readarray": set("dnOsuCc")}
+_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s;&|<>()]+')
+
+
+def read_names(t):
+    """셸 read·mapfile·readarray 가 값을 넣는 이름(선택지와 그 값은 건너뜀): read -r -p "…" NAME, mapfile -t ARR"""
+    out = set()
+    for m in re.finditer(r'(?m)(?:^|[;&|(`]|\b(?:then|do|else|while|until|if)\b)[ \t]*(read|mapfile|readarray)\b', t):
+        takes = _READ_ARG[m.group(1)]
+        toks = []
+        for tm in _TOKEN.finditer(t, m.end()):
+            if "\n" in t[m.end():tm.start()] or len(toks) > 12:
+                break
+            toks.append(tm.group(0))
+        i = 0
+        while i < len(toks) and toks[i].startswith("-") and len(toks[i]) > 1:
+            i += 2 if toks[i][-1] in takes else 1  # -rp "글": 묶음의 끝 글자가 값을 받으면 다음 낱말이 그 값
+        while i < len(toks) and re.fullmatch(ENV_NAME, toks[i]):
+            out.add(toks[i])
+            i += 1
+    return out
+
+
+def in_dq(t, pos):
+    """pos 가 그 줄의 큰따옴표 글 안인가. 메시지 글 속 "… (RENDER_MAPS_ALLOW_PRIVATE=1 for …)" 은 대입이 아니다.
+    "$( … )" 속은 새 단계라 따옴표가 다시 시작된다(out="$(cd d && X=v cmd)" 의 X=v 는 대입)."""
+    st, k, i = [False], t.rfind("\n", 0, pos) + 1, 0
+    ln = t[k:pos]
+    while i < len(ln):
+        ch = ln[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == '"':
+            st[-1] = not st[-1]
+        elif ch == "$" and ln[i + 1: i + 2] == "(":
+            st.append(False)
+            i += 1
+        elif ch == ")" and len(st) > 1 and not st[-1]:
+            st.pop()
+        i += 1
+    return st[-1]
+
+
+def sh_assigns(t):
+    """셸 대입 자리(이름, 위치, 명령 앞 대입인가): 문장 머리(줄 처음·; & | ( then do else 뒤)에서 시작하는 X=… 와 그 뒤로 이어진 Y=… 들.
+    따옴표 글 속 'set X=off' 는 문장 머리가 아니라 빠진다(workspace-start.sh 의 log "… WORKSPACE_NGINX=off …")."""
+    out = []
+    val = r'(?:"[^"\n]*"|\'[^\'\n]*\'|\$\([^)\n]*\)|[^\s;&|()"\']*)+'
+    head = re.compile(r'(?m)(?:^|[;&|(]|\b(?:then|do|else|env)\b)[ \t]*(?:(?:export|local|readonly|declare[ \t]+-\w+)[ \t]+)?')
+    one = re.compile(r'(' + ENV_NAME + r')\+?=' + val)
+    for h in head.finditer(t):
+        if in_dq(t, h.end()):
+            continue
+        i, chain = h.end(), []
+        while True:
+            m = one.match(t, i)
+            if not m:
+                break
+            chain.append((m.group(1), m.start()))
+            j = m.end()
+            sp = re.match(r'[ \t]+', t[j:])
+            if not sp:
+                break
+            i = j + sp.end()
+        # 뒤에 명령이 이어지면(X=v 명령) 그 명령에 넘기는 환경 변수
+        prefix = bool(chain) and re.match(r'[ \t]+(?:\\\n\s*)?[^\s;&|)#\\]', t[_end(t, chain, one):]) is not None
+        out += [(n, p, prefix) for n, p in chain]
+    return out
+
+
+def _end(t, chain, one):
+    return one.match(t, chain[-1][1]).end() if chain else 0
+
+
 def ch_env(inv, C):
     c = C.add("env", "환경 변수", "channels.ch_env")
-    for f in files(inv, {"cpp"}):
-        t = strip_cpp(inv.read(f.path))
+    # 이름을 받아 getenv(그 매개변수) 하는 도우미(env·env_or·env_str): 그 도우미를 이름 글로 부르는 자리가 읽는 자리
+    wrap_re = re.compile(r'\b([a-z_]\w*)\s*\(\s*const\s+char\s*\*\s*(\w+)[^)]*\)\s*\{[^{}]*?getenv\(\s*\2\s*\)')
+    cpp_texts = [(f, strip_cpp(inv.read(f.path))) for f in files(inv, {"cpp"})]
+    wrappers = {m.group(1) for _f, t in cpp_texts for m in wrap_re.finditer(t)}
+    for f, t in cpp_texts:
         for m in re.finditer(r'getenv\(\s*"(' + ENV_NAME + r')"\s*\)', t):
             c.take(m.group(1), f.module, f.path, _mln(t, m))
+        if wrappers:
+            for m in re.finditer(r'(?<![\w.>:])(?:' + "|".join(sorted(wrappers)) + r')\(\s*"(' + ENV_NAME + r')"', t):
+                c.take(m.group(1), f.module, f.path, _mln(t, m))
+        in_wrap = {_mln(t, m) for m in wrap_re.finditer(t)}
         for m in re.finditer(r'getenv\(\s*([a-z_][\w.]*)\s*\)', t):
+            if any(abs(_mln(t, m) - w) <= 3 for w in in_wrap):  # 도우미 몸 안: 위 규칙이 부르는 자리로 셈
+                continue
             c.miss("cpp.getenv(변수)", f.path, _mln(t, m), m.group(0))
         for m in re.finditer(r'"(' + ENV_NAME + r')=', t):
             if m.group(1) in ("READY", "WATCHDOG", "STOPPING", "STATUS", "MAINPID", "ERRNO"):  # notify 줄 키(환경 변수 아님)
@@ -45,30 +130,64 @@ def ch_env(inv, C):
             if m.group(2) and not re.search(r'env|ENV|environ', t[max(0, m.start() - 300): m.start()]):
                 continue
             c.give(n, f.module, f.path, _mln(t, m))
-    for f in files(inv, {"sh"}) :
+    # 셸: 이름 머리(SH_LOCAL_HINT)가 맞아도 한 파일 안에서만 대입·읽고 내보내지 않는 이름은 그 셸의 지역 변수다
+    # (install.sh 의 DATA=…·ROOT=… , build-product.sh 의 PROFILE=…). 환경 변수로 세는 것은
+    #   export 함 · 자기 기본값(X=${X:-…}, : ${X:=…}) · 다른 언어(C++·Python)나 다른 셸이 대입 없이 읽음 · 한 줄 앞 대입(X=v 명령)
+    elsewhere = {s.name for s in c.sites if s.role == "take"}
+    shf = []
+    for f in files(inv, {"sh"}):
         t = strip_sh(inv.read(f.path))
+        asg = sh_assigns(t)
+        own = {n for n, _p, _x in asg}
+        own |= {m.group(1) for m in re.finditer(r'\bfor\s+(' + ENV_NAME + r')\b', t)} | read_names(t)
+        shf.append((f, t, own, asg))
+        for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
+            if m.group(1) not in own:
+                elsewhere.add(m.group(1))
+    for f, t, own, asg in shf:
         for m in re.finditer(r'environ(?:\.get)?[\[(]\s*["\'](' + ENV_NAME + r')["\']', t):
             c.take(m.group(1), f.module, f.path, _mln(t, m))  # 셸 속 python3 - <<EOF 조각
-        exported = set()
-        for m in re.finditer(r'(?m)(?:^|[\s;&(])(?:export\s+|local\s+|readonly\s+)?(' + ENV_NAME + r')=', t):
-            n = m.group(1)
-            if "export" in m.group(0) or SH_LOCAL_HINT.match(n):
-                c.give(n, f.module, f.path, _mln(t, m))
-                exported.add(n)
+        exported = {m.group(1) for m in re.finditer(r'(?m)(?:^|[\s;&(])export\s+(' + ENV_NAME + r')\b', t)}
+        exported |= {n for m in re.finditer(r'(?m)\bexport((?:\s+' + ENV_NAME + r')+)\s*$', t) for n in m.group(1).split()}
+        exported |= {n for n, _p, x in asg if x}  # X=v 명령
+        exported |= {m.group(1) for m in re.finditer(r'\benv\s+(?:-\w+\s+)*(' + ENV_NAME + r')=', t)}
+        # X="${X:-기본}" — 바깥 값을 받는 모양. 단 그보다 앞에서 이 파일이 X 를 이미 채웠으면(read 뒤 기본값) 지역 변수
+        first_own = {}
+        for nm, pos, _x in asg:
+            first_own.setdefault(nm, pos)
+        for rm in re.finditer(r'(?m)(?:^|[;&|(]|\bdo\b)[ \t]*(?:read|mapfile|readarray)\b[^\n]*', t):
+            for nm in read_names(rm.group(0)):
+                first_own[nm] = min(first_own.get(nm, rm.start()), rm.start())
+        selfdef = {m.group(1) for m in re.finditer(r'(' + ENV_NAME + r')="?\$\{\1:?[-=]', t)
+                   if first_own.get(m.group(1), m.start()) >= m.start()}
+        selfdef |= {m.group(1) for m in re.finditer(r':\s+"?\$\{(' + ENV_NAME + r'):?=', t)}
+
+        export_assign = {m.group(1) for m in re.finditer(r'(?m)(?:^|[\s;&(])export\s+(' + ENV_NAME + r')=', t)}
+
+        def env_like(n):
+            if not SH_LOCAL_HINT.match(n):  # 머리 규칙 밖: export X= 한 이름만(그 밖은 아래 파일 건너 규칙)
+                return n in export_assign
+            if n in own:  # 이 파일이 대입: 내보내거나 자기 기본값이거나 남이 읽을 때만
+                return n in exported or n in selfdef or n in elsewhere
+            return True
+        for n, pos, _x in asg:
+            if env_like(n):
+                c.give(n, f.module, f.path, t.count("\n", 0, pos) + 1)
         for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
-            n = m.group(1)
-            if SH_LOCAL_HINT.match(n) or n in exported:
-                c.take(n, f.module, f.path, _mln(t, m))
+            if env_like(m.group(1)):
+                c.take(m.group(1), f.module, f.path, _mln(t, m))
     # 이름 머리 규칙 밖의 환경 변수: 한 셸이 읽기만 하고(자기 파일에 대입 없음) 다른 우리 파일이 대입해 넘긴 이름
     # (apply.sh 의 tls_env=(RENDER_TLS_CERT=… ) → env "${tls_env[@]}" render.sh 가 $RENDER_TLS_CERT,
     #  시험의 env=dict(os.environ, CERT_IPS=…) → make-cert.sh 가 ${CERT_IPS-…})
     assigned, reads = collections.defaultdict(list), collections.defaultdict(list)
     for f in files(inv, {"sh"}):
         t = strip_sh(inv.read(f.path))
-        own = {m.group(1) for m in re.finditer(r'(?m)(?:^|[\s;&(])(?:export\s+|local\s+|readonly\s+|declare\s+-\w+\s+)?(' + ENV_NAME + r')\+?=', t)}
-        own |= {m.group(1) for m in re.finditer(r'\b(?:for|read(?:\s+-\w+)*)\s+(' + ENV_NAME + r')\b', t)}
+        own = {m.group(1) for m in re.finditer(r'(?m)(?:^|[\s;&(])(?:export\s+|local\s+|readonly\s+|declare\s+-\w+\s+)?(' + ENV_NAME + r')\+?=', t)
+               if not in_dq(t, m.start(1))}
+        own |= {m.group(1) for m in re.finditer(r'\bfor\s+(' + ENV_NAME + r')\b', t)} | read_names(t)
         for m in re.finditer(r'(?m)(?:^|[\s;&(])(' + ENV_NAME + r')=', t):
-            assigned[m.group(1)].append((f, _mln(t, m)))
+            if not in_dq(t, m.start(1)):
+                assigned[m.group(1)].append((f, _mln(t, m)))
         for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
             if m.group(1) not in own:
                 reads[m.group(1)].append((f, _mln(t, m)))
@@ -93,13 +212,15 @@ def ch_env(inv, C):
         for m in re.finditer(r'Environment="?(' + ENV_NAME + r')=', t):
             c.give(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
+            if t[t.rfind("\n", 0, m.start()) + 1: m.start()].lstrip().startswith("#"):
+                continue  # 주석 처리한 설정 줄(mediamtx.yml #all_others: … $RTSP_PORT)은 쓰이지 않는다
             c.take(m.group(1), f.module, f.path, _mln(t, m))
     for f in inv.ours({"other", "conf"}):
         if f.path.startswith(".github/"):
             t = inv.read(f.path)
             for m in re.finditer(r'(?m)^\s+(' + ENV_NAME + r'):', t):
                 c.give(m.group(1), f.module, f.path, _mln(t, m))
-    c.notes.append("방향 없는 집계: 쓰기·읽기를 글 모양으로만 가른다(셸 지역 변수와 환경 변수를 가르지 못해, 셸은 이름 머리 규칙 SH_LOCAL_HINT 로 거름)")
+    c.notes.append("방향 없는 집계: 쓰기·읽기를 글 모양으로만 가른다(셸 지역 변수와 환경 변수를 가르지 못해, 셸은 이름 머리 규칙 SH_LOCAL_HINT 에 더해 한 파일 안 지역 변수를 뺌)")
     return c
 
 
@@ -180,14 +301,22 @@ def ch_launch(inv, C):
             exe_owner.setdefault(os.path.basename(p), (inv.canon_module(p), p))
     for n, (m, p) in exe_owner.items():
         c.give(n, m, p, 1)
+    # 띄울 수 있는 스크립트: 셸 전부, Python 은 __main__·#! 가 있거나 시험(python3 -m unittest test_x)만
+    # — io_contract.py·reference_profile.py·workspace_worker.py 처럼 import 만 되는 모듈은 띄우는 대상이 아니다
+    runnable = set()
     for p in allp:
         f = inv.files[p]
         if f.kind == "ours" and f.lang in ("sh", "py"):
+            if f.lang == "py":
+                t = inv.read(p)
+                if not (t.startswith("#!") or "__main__" in t or os.path.basename(p).startswith("test_")):
+                    continue
+            runnable.add(os.path.basename(p))
             c.give(os.path.basename(p), f.module, p, 1)
 
     def target(tok, f, ln, snip):
         b = os.path.basename(tok.strip("\"'"))
-        if b in exe_owner or (b in names and any(inv.files[x].kind == "ours" for x in names[b])):
+        if b in exe_owner or (b in runnable and any(inv.files[x].kind == "ours" for x in names[b])):
             c.take(b, f.module, f.path, ln)
             return True
         return False
@@ -233,6 +362,11 @@ def ch_launch(inv, C):
                 continue
             tok = next((x for x in ex if not x.startswith("-") and x not in ("python3", "bash", "sh", "/usr/bin/env")), ex[0])
             b = os.path.basename(tok.replace("{folder}", "").replace("${folder}", ""))
+            if b == "@WORKER_EXEC@":  # 자리표: 같은 폴더 prepare.sh 가 EXE="example-worker" 로 고른 실행 파일로 바꾼다
+                prep = os.path.join(os.path.dirname(f.path), "prepare.sh")
+                m = re.search(r'(?m)^EXE="([\w.-]+)"', inv.read(prep)) if prep in inv.files else None
+                if m:
+                    b = m.group(1)
             c.take(b, "manager", f.path, 1)  # 띄우는 쪽은 Manager(선언은 워커 폴더)
             c.notes.append(f"worker-types exec: {f.path} {tname} → {b} (Manager 가 띄움)")
     return c

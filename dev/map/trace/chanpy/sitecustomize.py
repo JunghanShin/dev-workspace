@@ -41,6 +41,18 @@ if _D:
 
     e = os.environ
     os.environ = _Env(e._data, e.encodekey, e.decodekey, e.encodevalue, e.decodevalue)
+    # 신호: signal.signal(처리기·SIG_IGN·SIG_DFL 모두)·signal.alarm(SIGALRM 을 부름) → sig take 번호
+    import signal as _signal
+    _real_signal, _real_alarm = _signal.signal, _signal.alarm
+
+    def _sig(n, h):
+        _emit("sig", "take", int(n))
+        return _real_signal(n, h)
+
+    def _alarm(sec):
+        _emit("sig", "take", int(_signal.SIGALRM))
+        return _real_alarm(sec)
+    _signal.signal, _signal.alarm = _sig, _alarm
     _real_getenv = os.getenv
 
     def _getenv(k, default=None):

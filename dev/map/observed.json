@@ -596,48 +596,6 @@
 "src": "c:c:test_source.cpp@FT@>2#T#Tthrows#t0.1#b#@workers/_template/lib/source/test/test_source.cpp"
 },
 {
-"at": "dev/test_io_output.py:239",
-"dst": "dev/io_contract.py::Named.find",
-"kind": "run_only.static_miss:py.attr_builtin_like",
-"lang": "py",
-"src": "dev/test_io_output.py::check_status"
-},
-{
-"at": "dev/test_io_output.py:239",
-"dst": "dev/io_contract.py::Named.items",
-"kind": "run_only.static_miss:py.attr_builtin_like",
-"lang": "py",
-"src": "dev/test_io_output.py::check_status"
-},
-{
-"at": "rest/test_rest_accept.py:1344",
-"dst": "rest/reference_profile.py::info",
-"kind": "run_only.static_miss:py.attr_unknown",
-"lang": "py",
-"src": "rest/test_rest_accept.py::Reads.test_workspace_guess_profile"
-},
-{
-"at": "rest/test_rest_accept.py:1323",
-"dst": "rest/reference_profile.py::info",
-"kind": "run_only.static_miss:py.attr_unknown",
-"lang": "py",
-"src": "rest/test_rest_accept.py::Reads.test_workspace_info"
-},
-{
-"at": "rest/test_rest_accept.py:1575",
-"dst": "rest/test_rest_accept.py::FakeStreamWorker.close",
-"kind": "run_only.static_miss:py.attr_builtin_like",
-"lang": "py",
-"src": "rest/test_rest_accept.py::StreamsMux.tearDown"
-},
-{
-"at": "rest/test_rest_accept.py:639",
-"dst": "rest/test_rest_accept.py::UnixServer.close",
-"kind": "run_only.static_miss:py.attr_builtin_like",
-"lang": "py",
-"src": "rest/test_rest_accept.py::tearDownModule"
-},
-{
 "at": "workers/_template/python/workspace_worker.py:703",
 "dst": "workers/_template/python/workspace_worker.py::FramebusConsumer.Frame.__init__",
 "kind": "run_only.dunder",

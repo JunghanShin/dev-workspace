@@ -75,6 +75,54 @@ class AnswerPieces(unittest.TestCase):
         # 반대쪽: 자기 파일에서 대입하는 셸 지역 변수·셸 내장 이름은 환경 변수가 아니다
         names = {x.name for x in env.sites}
         self.assertFalse(names & {"BASH_REMATCH", "PIPESTATUS", "CERT_DAYS"})
+        # 이름 머리가 맞아도 한 파일 안 지역 변수(install.sh ROOT=…·DATA=…, workspace-start.sh GW_SOCK=…)는 아니다
+        self.assertFalse(names & {"ROOT", "DATA", "GW_SOCK", "PROFILES_DIR", "WORKER_WORKSPACE"})
+        # 글 속 'set WORKSPACE_NGINX=off'(log 문구)는 대입이 아니다 → workspace-start.sh:327 ${WORKSPACE_NGINX:-on} 은 읽기
+        self.assertIn(("start", "workspace-start.sh"), sites(env, "WORKSPACE_NGINX", "take"))
+        # 명령 앞 대입(X=v 명령)은 그 명령에 넘김: check.sh … PYTHONDONTWRITEBYTECODE=1 python3
+        self.assertTrue(any(p == "dev/check.sh" for _m, p in sites(env, "PYTHONDONTWRITEBYTECODE", "give")))
+
+    def test_launch_worker_exec_placeholder(self):
+        la = self.ch.ch["launch"]
+        # worker-types.json "exec": ["@WORKER_EXEC@"] — prepare.sh:13 EXE="example-worker" 가 고른 실행 파일을 Manager 가 띄운다
+        self.assertIn(("manager", "workers/_template/workspace/worker-types.json"), sites(la, "example-worker", "take"))
+        self.assertNotIn("@WORKER_EXEC@", {x.name for x in la.sites})
+        # import 만 되는 모듈(__main__·#! 없음)은 띄우는 대상이 아니다 — 시험이 경로 글로 읽어도
+        self.assertFalse({"io_contract.py", "reference_profile.py", "workspace_worker.py"} & {x.name for x in la.sites})
+        self.assertIn("workspace_history.py", {x.name for x in la.sites})  # __main__ 있음(logger/workspace_history.py:99)
+
+    def test_env_read_names_comments_wrappers(self):
+        env = self.ch.ch["env"]
+        names = {x.name for x in env.sites}
+        # install_workspace.sh:97 mapfile -t PROFILE_NAMES, :103 read -r -p "…" PROFILE_ARG 뒤 :104 PROFILE_ARG="${PROFILE_ARG:-default}"
+        # — 지역 변수. mediamtx.yml:43 은 주석 처리한 줄의 $RTSP_PORT·$MTX_PATH
+        self.assertFalse(names & {"PROFILE_NAMES", "PROFILE_ARG", "RTSP_PORT", "MTX_PATH"})
+        # 바깥 값을 받는 X="${X:-…}" 는 그대로: install_mediamtx.sh:33 MEDIA_HOME="${MEDIA_HOME:-$HERE/mediamtx}"
+        self.assertIn("MEDIA_HOME", names)
+        # C++ 도우미 env("XDG_RUNTIME_DIR")(workspace.cpp:15 이 getenv(name)) — 도우미를 부르는 자리가 읽는 자리
+        self.assertIn(("libworker", "workers/_template/lib/libworker/src/workspace/workspace.cpp"), sites(env, "XDG_RUNTIME_DIR", "take"))
+
+    def test_env_assign_inside_message_quotes(self):
+        env = self.ch.ch["env"]
+        # render.sh:169 echo "… (RENDER_MAPS_ALLOW_PRIVATE=1 for …)" 은 메시지 글: 대입이 아니라 :168 의 읽기가 산다
+        self.assertIn(("gateway", "gateway/nginx/render.sh"), sites(env, "RENDER_MAPS_ALLOW_PRIVATE", "take"))
+        # check.sh:54 out="$(cd … && MANAGER_BIN=… python3 …)" — 명령 치환 속은 따옴표가 새로 시작: 대입 그대로
+        self.assertIn(("dev", "dev/check.sh"), sites(env, "MANAGER_BIN", "give"))
+        from channels_misc import in_dq
+        t = 'echo "a (XXX=1 b)"\nout="$(cd d && YYY=v cmd)"\n'
+        self.assertEqual((in_dq(t, t.index("XXX=")), in_dq(t, t.index("YYY="))), (True, False))
+        from channels_misc import sh_assigns
+        self.assertEqual([n for n, _p, _x in sh_assigns(t)], ["YYY"])  # 문장 머리 ( 가 따옴표 글 속이면 대입 아님
+
+    def test_read_names(self):
+        from channels_misc import read_names
+        t = 'read -rp "q" AAA BBB\nmapfile -d "" -t CCC < x\nread -t 5 DDD\necho read EEE\n'
+        self.assertEqual(read_names(t), {"AAA", "BBB", "CCC", "DDD"})
+
+    def test_sh_assigns(self):
+        from channels_misc import sh_assigns
+        t = 'cd x && AAA=1 BBB="$y" python3 -m z\nCCC=2\nlog "set DDD=off"\nEEE=1 \\\n  cmd\n'
+        self.assertEqual(sh_assigns(t), [("AAA", 8, True), ("BBB", 14, True), ("CCC", 36, False), ("EEE", 60, True)])
 
     def test_errcode_channel(self):
         ec = self.ch.ch["errcode"]

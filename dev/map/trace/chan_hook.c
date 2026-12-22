@@ -8,7 +8,7 @@
 //   key  send|recv KEY           소켓으로 오간 JSON 의 모든 키 이름(지표 이름 등)
 //   http send|recv METHOD PATH   소켓으로 오간 HTTP 요청 줄
 //   exec run  NAME               execve 한 프로그램 이름(끝 이름)
-//   kill give SIGNO / sig take SIGNO   kill·signal·sigaction
+//   kill give SIGNO / sig take SIGNO   kill·signal·sigaction(처리기·무시·기본 모두)·signalfd
 //   open file DIR/NAME           연 파일(끝 폴더/이름, 시스템 폴더는 뺌)
 //   shm  open NAME               shm_open·memfd_create
 #define _GNU_SOURCE
@@ -308,9 +308,10 @@ int kill(pid_t pid, int sig) {
   }
   return real_kill(pid, sig);
 }
+// 처리기·무시(SIG_IGN)·기본으로 되돌림(SIG_DFL) 모두 그 신호를 코드가 정한 것 — signal(SIGPIPE, SIG_IGN) 도 통로
 int sigaction(int sig, const struct sigaction* a, struct sigaction* o) {
   REAL(sigaction, int, int, const struct sigaction*, struct sigaction*)
-  if (!busy && a && a->sa_handler != SIG_DFL && a->sa_handler != SIG_IGN) {
+  if (!busy && a) {
     busy = 1;
     char s[16];
     int m = snprintf(s, sizeof s, "%d", sig);
@@ -318,6 +319,17 @@ int sigaction(int sig, const struct sigaction* a, struct sigaction* o) {
     busy = 0;
   }
   return real_sigaction(sig, a, o);
+}
+sighandler_t signal(int sig, sighandler_t h) {  // glibc signal() 은 안에서 sigaction 을 PLT 로 안 부른다
+  REAL(signal, sighandler_t, int, sighandler_t)
+  if (!busy) {
+    busy = 1;
+    char s[16];
+    int m = snprintf(s, sizeof s, "%d", sig);
+    emit("sig", "take", s, m);
+    busy = 0;
+  }
+  return real_signal(sig, h);
 }
 int signalfd(int fd, const sigset_t* mask, int flags) {
   REAL(signalfd, int, int, const sigset_t*, int)

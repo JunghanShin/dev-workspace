@@ -62,7 +62,28 @@ def _contains(v, line, col):
 def compare(U, record, inv=None):
     inv = inv or inventory.Inventory()
     js_nodes = {n: v for n, v in U.nodes.items() if v.get("lang") == "js"}
-    by_start = {(v["file"], v["line"]): n for n, v in js_nodes.items() if v.get("kind") != "file"}
+    by_start = collections.defaultdict(list)  # (파일, 시작 줄) → 그 줄에서 시작하는 함수들(한 줄에 둘 이상일 수 있다)
+    by_col = {}
+    for n, v in js_nodes.items():
+        if v.get("kind") != "file":
+            by_start[(v["file"], v["line"])].append(n)
+            by_col[(v["file"], v["line"], v.get("col"))] = n
+
+    def outer(ns):
+        return min(ns, key=lambda x: js_nodes[x].get("col") or 0)
+
+    def callee_of(text, s=None):
+        """불린 쪽 '<경로>:<줄>[:<열>]' → 노드. 열이 없는 옛 기록에서 한 줄에 둘 이상이면: 부른 쪽 자신·그 조상은 빼고,
+        정적 선이 있는 쪽, 없으면 가장 바깥(먼저 시작하는) 함수"""
+        parts = text.split(":")
+        if len(parts) >= 3 and parts[-1].isdigit() and parts[-2].isdigit():
+            return by_col.get((":".join(parts[:-2]), int(parts[-2]), int(parts[-1])))
+        ns = by_start.get((":".join(parts[:-1]), int(parts[-1])), [])
+        if len(ns) <= 1 or s is None:
+            return (ns[0] if len(ns) == 1 else outer(ns)) if ns else None
+        ok = [x for x in ns if x != s and not s.startswith(x + ".")] or ns  # 노드 id = <파일>::<이름>(안쪽은 .<locals>. 로 이어짐)
+        st = [x for x in ok if (s, x) in static]
+        return st[0] if st else outer(ok)
     static = {(a, b) for (a, b, k) in U.edges if k not in ("defines",) and a in js_nodes and b in js_nodes}
     defines = {(a, b) for (a, b, k) in U.edges if k == "defines" and a in js_nodes and b in js_nodes}
     miss_at = collections.defaultdict(list)
@@ -72,8 +93,7 @@ def compare(U, record, inv=None):
                 miss_at[p].append((ln, shape))
     ran_nodes = set()
     for r in record.get("ran", []):
-        f, _, ln = r.rpartition(":")
-        n = by_start.get((f, int(ln)))
+        n = callee_of(r)
         if n:
             ran_nodes.add(n)
     def line_cands(path, line):
@@ -85,8 +105,7 @@ def compare(U, record, inv=None):
     samples = collections.defaultdict(list)
     for r in record.get("rec", []):
         site, _, callee = r.partition("|")
-        cf, _, cl = callee.rpartition(":")
-        c = by_start.get((cf, int(cl)))
+        c = callee_of(callee)
         if c is None:
             shapes["callee.no_node"] += 1
             continue
@@ -111,6 +130,7 @@ def compare(U, record, inv=None):
             if inner:
                 s = min(inner, key=lambda x: ((js_nodes[x]["end"] - js_nodes[x]["line"]) * 10000 +
                                               (js_nodes[x].get("end_col") or 0) - (js_nodes[x].get("col") or 0)))
+        c = callee_of(callee, s)  # 부른 쪽을 안 뒤 다시(열 없는 옛 기록의 한 줄 둘)
         # 한 줄에 함수가 여럿이면(객체 글자 {onClick: () => …}) 줄만으로는 부른 함수를 못 가른다:
         # 그 줄을 품은 함수들 가운데 정적 선이 있는 쪽을 부른 쪽으로 본다
         cands = line_cands(sf, int(sl))
@@ -151,11 +171,39 @@ def compare(U, record, inv=None):
             "unran": sorted(set(fn_nodes) - ran_nodes)}
 
 
-def report(record_path, verbose=False):
+def merge(records, inv=None):
+    """기록 여럿 → 하나. 판마다 계측 사본이 달라 열 보정표(shift)도 다르다(계측 글 길이가 바뀌면 같은 줄의 밀림이 다름):
+    부른 자리 열을 그 판의 표로 원본 열로 되돌려 적고, 합친 기록의 표는 비운다."""
+    inv = inv or inventory.Inventory()
+    rec, seen, ran = [], set(), set()
+    for r in records:
+        shift = r.get("shift", {})
+        for x in r.get("rec", []):
+            site, _, callee = x.partition("|")
+            parts = site.split(":")
+            if len(parts) >= 3 and parts[-1].isdigit() and parts[-2].isdigit():
+                sf = ":".join(parts[:-2])
+                if sf.startswith("url:"):
+                    sf = _url_file(inv, sf[4:])
+                site = f"{sf}:{parts[-2]}:{_orig_col(shift, f'{sf}:{parts[-2]}', int(parts[-1]))}"
+            x = site + "|" + callee
+            if x not in seen:
+                seen.add(x)
+                rec.append(x)
+        ran |= set(r.get("ran", []))
+    return {"rec": rec, "ran": sorted(ran), "shift": {}}
+
+
+def report(record_paths, verbose=False):
     import mapview
     U = mapview.load(with_observed=False)
-    with open(record_path) as fh:
-        rec = json.load(fh)
+    if isinstance(record_paths, str):
+        record_paths = [record_paths]
+    recs = []
+    for p in record_paths:
+        with open(p) as fh:
+            recs.append(json.load(fh))
+    rec = recs[0] if len(recs) == 1 else merge(recs)
     s = compare(U, rec)
     out = ["| 언어 | 정적 노드(함수) | 실행된 노드(분모 대비) | 정적 선(짝) | 실행이 지난 정적 선 | 실행 선 | 실행에만 |",
            "|---|---|---|---|---|---|---|",

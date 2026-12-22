@@ -110,9 +110,11 @@ def runtime_names(rows):
         if m:
             http.add(m.group(1))
     sig = {SIGNUM.get(int(v), "SIG" + v) for v in _vals(rows, "kill") | _vals(rows, "sig") if v.isdigit()}
+    sig |= {"SIG" + v for v in _vals(rows, "sig") if v.isalpha() and v.isupper()}  # 셸 trap 이름(EXIT·INT …)
     codes = _vals(rows, "json", "code")
     return {
-        "env": {v for (k, d), vs in rows.items() if k == "env" and d == "get" for v in vs},
+        # cfg get: 셸이 글 밖(. 로 읽은 설정 파일·printf -v)에서 받은 이름 — workspace.env·board.env 키도 env 통로 이름이다
+        "env": {v for (k, d), vs in rows.items() if k in ("env", "cfg") and d == "get" for v in vs},
         "op": _vals(rows, "json", "op"),
         "cmd": _vals(rows, "json", "cmd"),
         # "topics": {…} 의 첫 깊이 키 — JSON 스키마 낱말(스키마 파일의 "topics": {"type": …})은 주제가 아니다

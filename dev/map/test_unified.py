@@ -149,6 +149,32 @@ class Pieces(unittest.TestCase):
         self.assertEqual((r["ran"], r["run"]), (1, 1))
         self.assertIn(r["static_seen"] + r["run_only"], (1,))
 
+    def test_js_trace_column_picks_inner_function(self):
+        import js_trace
+        # shell.js:544 한 줄에 ctx.history(바깥)·ctx.state(열 83) 두 함수 — 열을 단 기록은 안쪽 것을 고른다,
+        # 열 없는 옛 기록은 부른 쪽에서 정적 선이 있는 쪽(panel.js refresh → ctx.state)
+        a = "workers/_template/workspace/panel/panel.js::refresh"
+        b = "ui/web/shell.js::route.<locals>.ctx.state"
+        na, nb = self.U.nodes[a], self.U.nodes[b]
+        site = next(ln for ln in range(na["line"], na["end"] + 1) if self.U.node_at(na["file"], ln) == a)
+        for callee in (f"{nb['file']}:{nb['line']}:{nb['col']}", f"{nb['file']}:{nb['line']}"):
+            r = js_trace.compare(self.U, {"rec": [f"{na['file']}:{site}|{callee}"], "ran": [callee]}, INV)
+            self.assertEqual((r["static_seen"], r["run_only"]), (1, 0), callee)
+        # 열이 바깥 함수를 가리키면 바깥 것(정적 선 없음 → 실행에만)
+        callee = f"{nb['file']}:{nb['line']}:{self.U.nodes['ui/web/shell.js::route.<locals>.ctx.history']['col']}"
+        r = js_trace.compare(self.U, {"rec": [f"{na['file']}:{site}|{callee}"], "ran": [callee]}, INV)
+        self.assertEqual((r["static_seen"], r["run_only"]), (0, 1))
+
+
+    def test_js_trace_merge_uses_each_runs_shift(self):
+        import js_trace
+        # 판마다 계측 글 길이가 달라 열 밀림이 다르다: 합칠 때 각자 표로 되돌린다(앞 판 30→23, 뒤 판은 그대로 30)
+        a = {"rec": ["ui/web/kit.js:10:30|ui/web/kit.js:5"], "ran": ["ui/web/kit.js:5"], "shift": {"ui/web/kit.js:10": [[3, 7]]}}
+        b = {"rec": ["ui/web/kit.js:10:30|ui/web/kit.js:5", "url:/kit.js:10:30|ui/web/kit.js:6"], "ran": ["ui/web/kit.js:6"], "shift": {}}
+        m = js_trace.merge([a, b], INV)
+        self.assertEqual(m["rec"], ["ui/web/kit.js:10:23|ui/web/kit.js:5", "ui/web/kit.js:10:30|ui/web/kit.js:5",
+                                    "ui/web/kit.js:10:30|ui/web/kit.js:6"])
+        self.assertEqual((m["shift"], m["ran"]), ({}, ["ui/web/kit.js:5", "ui/web/kit.js:6"]))
 
     def test_cpp_alias_base_and_generic_lambda(self):
         e = names(self.U)
@@ -191,11 +217,36 @@ class Pieces(unittest.TestCase):
         self.assertIn(("StreamsMux.test_two_workers_tagged", "FakeStreamWorker.send"), e)
         # test_manager_accept.py:297 안쪽 함수 check() 의 self.status — 품은 메서드(Env.wait_state)의 self
         self.assertIn(("Env.wait_state.<locals>.check", "Env.status"), e)
+        # test_io_output.py:230 check_status(c, …) — c 형은 두 단계 건너(check_reply 의 c ← 171 의 contract) → c.status.find
+        self.assertIn(("check_status", "Named.find"), e)
+        # test_rest_accept.py:641 for k in ("mgr", "w1", "w2"): T[k].close() — 칸 형들(FakeManager·FakeCommandWorker)의 공통 조상
+        self.assertIn(("tearDownModule", "UnixServer.close"), e)
+        # test_rest_accept.py:1577 for w in self.workers.values(): w.close() — 1586 self.workers[wid] = w(FakeStreamWorker)
+        self.assertIn(("StreamsMux.tearDown", "FakeStreamWorker.close"), e)
+        # test_rest_accept.py:1323 profile = oracle("profile") — 함수 안 import 한 모듈을 돌려줌 → profile.info
+        self.assertIn(("Reads.test_workspace_info", "info"), e)
         # shell.js:306 act(label, fn) 의 fn() — 부르는 자리(connections.js save 등)가 넘긴 람다
         self.assertIn(("act", "save.<locals>.λ@163"), e)
         # libworker CMakeLists.txt:72 가 만들어 넣는 코드가 worker::register_io_files 를 부름
         gen = {(a, b) for (a, b, k) in self.U.edges if k == "generated"}
         self.assertTrue(any(self.U.nodes[b].get("name") == "worker::register_io_files" for (_a, b) in gen))
+
+    def test_js_value_flow(self):
+        e = names(self.U)
+        # kit.js:228 box.set = (rs) => … 뒤 229 box.set(rows) — 지역 이름에 꽂은 메서드
+        self.assertIn(("kvList", "kvList.<locals>.box.set"), names(self.U, "ownprop"))  # defines 선과 가르려고 칸을 정함
+        # kit.js:392 p.set = ((orig) => (st) => …)(p.set) 뒤 p.set(state) — 곧바로 부른 함수가 돌려준 함수, orig 는 pill 의 p.set
+        self.assertIn(("workerPill", "workerPill.<locals>.λ@392.<locals>.λ@392"), names(self.U, "returned"))
+        self.assertIn(("workerPill.<locals>.λ@392.<locals>.λ@392", "pill.<locals>.p.set"), e)
+        # kit.js:436 settingsButton(dlg) 의 dlg.show() — 패널이 넘긴 els.settings = ui.workerSettings(…) 의 d.show
+        self.assertIn(("settingsButton.<locals>.{}.onClick", "workerSettings.<locals>.d.show"), e)
+        # kit.js:887 const showDialog = d.show(덮기 전 dialog 의 것) → 888 showDialog()
+        self.assertIn(("workerSettings.<locals>.d.show", "dialog.<locals>.d.show"), e)
+        # streams.js:85 subscribe(id, hz, onLine) 가 { hz, onLine } 로 담아 둔 콜백 → 24 s.onLine(msg)
+        self.assertIn(("deliver", "openFeed.<locals>.λ@36"), e)
+        # 반대쪽: 같은 글 p.set 이라도 다른 이름(panelTabs 의 URLSearchParams p)은 아님, 덮어쓴 자기 자신으로 잇지 않음
+        self.assertNotIn(("panelTabs.<locals>.root.set", "workerPill.<locals>.λ@392.<locals>.λ@392"), e)
+        self.assertNotIn(("workerSettings.<locals>.d.show", "workerSettings.<locals>.d.show"), e)
 
     def test_cpp_dependent_member_chain(self):
         # stage.hpp:165 in_.q_.push(…) — 템플릿 안 의존 멤버 사슬: in_ 의 클래스에서 q_ 필드 형(BoundedQueue)을 찾는다
@@ -294,6 +345,61 @@ cat $d/k-*; rm -rf $d
                   "DWMAP_CHAN=$d BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash $d/t.sh >/dev/null; cat $d/k-* 2>/dev/null; rm -rf $d") % export
             out = subprocess.run(["docker", "exec", box, "bash", "-c", sh], capture_output=True, text=True).stdout
             self.assertEqual("env\tget\tWORKSPACE_X" in out, want, out)
+
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·LD_PRELOAD·bash 가 있는 리눅스 컨테이너 필요")
+    def test_signal_recorders_three_ways(self):
+        # C(signal·sigaction, SIG_IGN 포함)·Python(signal.signal·alarm)·셸(trap) 세 기록기가 각각 신호를 남긴다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+gcc -shared -fPIC -O1 -o /tmp/chk.so /src/dev/map/trace/chan_hook.c -ldl || exit 1
+d=$(mktemp -d); e=$(mktemp -d); f=$(mktemp -d)
+DWMAP_CHAN=$d LD_PRELOAD=/tmp/chk.so python3 -S -c 'import signal; signal.signal(signal.SIGPIPE, signal.SIG_IGN)'
+DWMAP_CHAN=$e PYTHONPATH=/src/dev/map/trace/chanpy python3 -c 'import signal; signal.alarm(0)'
+printf 'trap "true" EXIT
+trap "" INT
+echo x
+' > $f/t.sh
+DWMAP_CHAN=$f BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash $f/t.sh >/dev/null
+echo C; cat $d/k-* 2>/dev/null; echo P; cat $e/k-* 2>/dev/null; echo S; cat $f/k-* 2>/dev/null; rm -rf $d $e $f
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        c = out.partition("\nP\n")[0]
+        p = out.partition("\nP\n")[2].partition("S\n")[0]
+        s = out.partition("\nP\n")[2].partition("S\n")[2]
+        self.assertIn("sig\ttake\t13", c, out)   # SIG_IGN 도 신호를 다루는 자리
+        self.assertIn("sig\ttake\t14", p, out)   # alarm = SIGALRM
+        self.assertIn("sig\ttake\tEXIT", s, out)
+        self.assertIn("sig\ttake\tINT", s, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "bash 4.4+ 가 있는 리눅스 컨테이너 필요")
+    def test_bash_cfg_from_sourced_file(self):
+        # . 로 읽은 설정 파일의 키(스크립트 글에 NAME= 없음)는 cfg get, 스크립트가 스스로 채운 이름(대입·read)은 안 적음
+        box = os.environ["DWMAP_DOCKER"]
+        sh = ("d=$(mktemp -d); printf 'WORKSPACE_Q=7\\n' > $d/b.env; "
+              "printf '# WORKSPACE_Q=예시(사용법 주석)\\n. %s/b.env\\necho $WORKSPACE_Q\\nLOCALV=1\\necho $LOCALV\\nread -r RDV <<< x\\necho $RDV\\n' $d > $d/t.sh; "
+              "DWMAP_CHAN=$d BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash $d/t.sh >/dev/null; cat $d/k-* 2>/dev/null; rm -rf $d")
+        out = subprocess.run(["docker", "exec", box, "bash", "-c", sh], capture_output=True, text=True).stdout
+        self.assertIn("cfg\tget\tWORKSPACE_Q", out, out)
+        self.assertNotIn("LOCALV", out)
+        self.assertNotIn("RDV", out)
+
+    def test_cfg_rows_count_as_env(self):
+        import collections
+        import chan_cmp
+        rows = collections.defaultdict(set)
+        rows[("cfg", "get")].add("WORKSPACE_HTTPS")
+        self.assertIn("WORKSPACE_HTTPS", chan_cmp.runtime_names(rows)["env"])
+
+    def test_signal_names_from_trap(self):
+        # 셸 trap 의 이름(EXIT·INT)은 SIG 를 붙여 정적 이름(SIGEXIT·SIGINT)과 맞춘다, 소문자·숫자 섞인 글은 아니다
+        import collections
+        import chan_cmp
+        rows = collections.defaultdict(set)
+        rows[("sig", "take")] |= {"EXIT", "INT", "15", "foo"}
+        g = chan_cmp.runtime_names(rows)["signal"]
+        self.assertTrue({"SIGEXIT", "SIGINT", "SIGTERM"} <= g, g)
+        self.assertNotIn("SIGfoo", g)
 
 
 class SabotageMeters(unittest.TestCase):

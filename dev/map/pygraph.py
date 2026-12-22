@@ -295,6 +295,16 @@ class PyGraph:
                 self.returns[fid] = t
                 return
         rets = [r.value for r in _iter_own(d) if isinstance(r, ast.Return) and r.value is not None]
+        local_mods = {}  # 함수 안 import x → 돌려주는 값이 모듈(시험의 oracle("profile") → reference_profile)
+        for st in _iter_own(d):
+            if isinstance(st, ast.Import):
+                for a in st.names:
+                    path = self._module_file(pf, a.name)
+                    if path:
+                        local_mods[a.asname or a.name] = path
+        if rets and all(isinstance(r, ast.Name) and r.id in local_mods for r in rets):
+            self.returns[fid] = "mod:" + "|".join(sorted({local_mods[r.id] for r in rets}))
+            return
         types = {ck if (ck and isinstance(r, ast.Name) and r.id == "self") else self._ctor(pf, r, scope) for r in rets}
         types.discard("ext")
         if len(types) == 1 and None not in types:
@@ -357,10 +367,22 @@ class PyGraph:
                     self.g.miss["py.code_in_string"].append((pf.path, st.lineno, "문자열 안 Python 코드(실행 때만 보임)"))
 
     def infer_params(self):
+        """여러 번: 한 번 돌면 한 단계만 건넌다(check_reply(c,…) 의 c 형을 알아야 check_status(c,…) 의 c 형을 안다)."""
+        prev = None
+        for _ in range(5):
+            self._infer_params_once(prev)
+            now = (repr(sorted((k, sorted(v.items())) for k, v in self.param_types.items())),
+                   repr(sorted((k, sorted(c.elems.items())) for k, c in self.classes.items())))
+            if now == prev:
+                break
+            prev = now
+
+    def _infer_params_once(self, prev):
         """매개변수 형을 부르는 자리에서: 모든 부르는 자리가 같은 클래스의 값을 그 칸에 넘기면 그 형으로 본다
         (compile_apps(stage, version, runner) 의 runner = Runner(…) → runner.sh() 가 Runner.sh)."""
         self._vt_cache = {}
-        self.param_types = {}
+        if prev is None:
+            self.param_types = {}
         self.param_fns = {}  # 함수 id → {매개변수: 부르는 자리들이 넘긴 함수 id}
         self.cur_fid = None
         self.fid_of_def = {id(d): fid for fid, (_pf, d, _ck, _sc) in self.funcs.items()}
@@ -374,6 +396,11 @@ class PyGraph:
                 ck = self._enclosing_ck(self.fid_of_def.get(id(d)))
             vtypes, nodes = self._local_types(pf, d, scope, ck)
             for n in nodes:
+                if ck and isinstance(n, ast.Assign):  # self.workers[wid] = w — 사전 속성의 값 형
+                    for tg in n.targets:
+                        if (isinstance(tg, ast.Subscript) and isinstance(tg.value, ast.Attribute)
+                                and isinstance(tg.value.value, ast.Name) and tg.value.value.id == "self"):
+                            elems[(ck, tg.value.attr)].add(self._expr_type(pf, n.value, scope, ck, vtypes))
                 if not isinstance(n, ast.Call):
                     continue
                 f = n.func
@@ -396,12 +423,14 @@ class PyGraph:
                         ra = self._resolve(pf, a, scope, ck, set(), vtypes)
                         if ra and ra[0] == "edge":
                             self.param_fns.setdefault(tid, {}).setdefault(name, set()).update(ra[1])
+        types = {}
         for tid, per in seen.items():
             for name, ts in per.items():
-                if len(ts) == 1 and None not in ts and "ext" not in ts:
-                    self.param_types.setdefault(tid, {})[name] = next(iter(ts))
+                if len(ts) == 1 and None not in ts and "ext" not in ts and not str(next(iter(ts))).startswith("lits:"):
+                    types.setdefault(tid, {})[name] = next(iter(ts))
+        self.param_types = types
         for (ck, attr), ts in elems.items():
-            if len(ts) == 1 and None not in ts and "ext" not in ts:
+            if len(ts) == 1 and None not in ts and "ext" not in ts and not str(next(iter(ts))).startswith("lits:"):
                 self.classes[ck].elems[attr] = next(iter(ts))
 
     def _enclosing_ck(self, fid):
@@ -453,11 +482,18 @@ class PyGraph:
                 t = self._class_ref(pf, n.annotation, scope) or (self._expr_type(pf, n.value, scope, ck, vtypes) if n.value else None)
                 if t:
                     vtypes[n.target.id] = t
-            elif (isinstance(n, ast.For) and isinstance(n.target, ast.Name) and ck and isinstance(n.iter, ast.Attribute)
-                  and isinstance(n.iter.value, ast.Name) and n.iter.value.id == "self"):  # for e in self.envs
-                t = next((self.classes[k].elems[n.iter.attr] for k in self.mro(ck) if n.iter.attr in self.classes[k].elems), None)
-                if t:
-                    vtypes[n.target.id] = t
+            elif (isinstance(n, ast.For) and isinstance(n.target, ast.Name) and isinstance(n.iter, (ast.Tuple, ast.List))
+                  and n.iter.elts and all(isinstance(x, ast.Constant) and isinstance(x.value, str) for x in n.iter.elts)):
+                vtypes[n.target.id] = "lits:" + "\x1f".join(x.value for x in n.iter.elts)  # for k in ("mgr", "w1", "w2")
+            elif isinstance(n, ast.For) and isinstance(n.target, ast.Name) and ck:  # for e in self.envs · self.workers.values()
+                it = n.iter
+                if (isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) and it.func.attr == "values"
+                        and not it.args):
+                    it = it.func.value
+                if isinstance(it, ast.Attribute) and isinstance(it.value, ast.Name) and it.value.id == "self":
+                    t = next((self.classes[k].elems[it.attr] for k in self.mro(ck) if it.attr in self.classes[k].elems), None)
+                    if t:
+                        vtypes[n.target.id] = t
             elif isinstance(n, (ast.With, ast.AsyncWith)):
                 for it in n.items:
                     t = self._expr_type(pf, it.context_expr, scope, ck, vtypes)
@@ -487,14 +523,25 @@ class PyGraph:
                 for v in list(n.args) + [k.value for k in n.keywords]:
                     self._ref(pf, owner, v, scope, ck)
 
-    def _dict_type(self, pf, e):
+    def _dict_type(self, pf, e, vtypes=None):
         if isinstance(e, ast.Subscript) and isinstance(e.value, ast.Name) and isinstance(e.slice, ast.Constant):
             return self.dict_types.get((pf.path, e.value.id, e.slice.value))
+        if (isinstance(e, ast.Subscript) and isinstance(e.value, ast.Name) and isinstance(e.slice, ast.Name) and vtypes
+                and str(vtypes.get(e.slice.id, "")).startswith("lits:")):  # for k in ("mgr", "w1"): T[k]
+            ts = [self.dict_types.get((pf.path, e.value.id, k)) for k in vtypes[e.slice.id][5:].split("\x1f")]
+            return self.common_base(ts)
         return None
+
+    def common_base(self, ts):
+        """형 몇 개의 공통 조상(첫 형의 mro 순서로 처음 겹치는 것). 하나라도 모르면 None"""
+        if not ts or any(t is None or t not in self.classes for t in ts):
+            return None
+        common = [k for k in self.mro(ts[0]) if all(k in self.mro(t) for t in ts[1:])]
+        return common[0] if common else None
 
     def _expr_type(self, pf, e, scope, ck, vtypes):
         if isinstance(e, ast.Subscript):
-            return self._dict_type(pf, e)
+            return self._dict_type(pf, e, vtypes)
         if isinstance(e, ast.IfExp):  # Runner(…) if x else None — None 이 아닌 쪽 형
             ts = {self._expr_type(pf, b, scope, ck, vtypes) for b in (e.body, e.orelse)
                   if not (isinstance(b, ast.Constant) and b.value is None)}
@@ -617,10 +664,11 @@ class PyGraph:
             t = self._expr_type(pf, v, scope, ck, vtypes)
             if t == "ext":
                 return ("ext",)
-            if t and t.startswith("mod:"):  # 모듈을 담은 속성(self.bp = build_product)
-                ent = self.files[t[4:]].top.get(fn.attr) if t[4:] in self.files else None
-                if ent and ent[0] == "def":
-                    return ("edge", [ent[1]], "module")
+            if t and t.startswith("mod:"):  # 모듈을 담은 속성(self.bp = build_product) · 모듈 몇 개 중 하나를 돌려주는 함수(a|b)
+                ents = [self.files[x].top.get(fn.attr) for x in t[4:].split("|") if x in self.files]
+                ids = [e[1] for e in ents if e and e[0] == "def"]
+                if ids:
+                    return ("edge", ids, "module")
                 return ("ext",)
             if t:
                 m, outside = self.method(t, fn.attr)
