@@ -1,0 +1,429 @@
+// JS 함수 연결도(dev/map) — acorn AST. 리눅스 컨테이너(node 12 + node-acorn)에서:
+//   node dev/map/js_ast.js <저장소 뿌리> <파일 목록 파일> > js_graph.json
+// 노드: "경로::qual" — 함수 선언·함수 값 변수(name)·객체 속성(X.key)·클래스 메서드(C.m)·안쪽 함수(f.<locals>.g)·
+//       이름 없는 함수(λ@줄), 파일 맨 위 코드는 <module>.
+// 선(how): name(같은 파일·감싼 함수의 이름) · import(다른 파일 export) · ns(import * as m 의 m.f) · obj(맨 위 객체 속성) ·
+//          this(클래스 메서드) · ctx(shell.js 가 패널에 넘기는 ctx 객체의 속성) · dynamic(동적 import 후보 파일의 export) ·
+//          iife · ref(함수를 값으로 넘김 — 콜백 등록) · defines(품은 함수 → 안쪽 함수)
+// 못 이은 자리(shape): param_call(매개변수로 받은 함수) · member_unknown · builtin_like(흔한 DOM·배열·문자열 메서드 이름) ·
+//          name_unknown · dynamic_import(후보 파일 못 정함) · value_call
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const acorn = require("acorn");
+
+const ROOT = process.argv[2];
+const FILES = fs.readFileSync(process.argv[3], "utf8").split("\n").filter(Boolean);
+const WEB_ROOT = "ui/web";  // "/kit.js" 처럼 / 로 시작하는 import 는 게이트웨이가 내주는 ui/web 기준
+
+const GLOBALS = new Set(["window", "document", "console", "Math", "JSON", "Object", "Array", "Number", "String", "Promise",
+  "location", "localStorage", "sessionStorage", "navigator", "history", "Date", "URL", "URLSearchParams", "EventSource",
+  "WebSocket", "fetch", "setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame",
+  "cancelAnimationFrame", "encodeURIComponent", "decodeURIComponent", "parseInt", "parseFloat", "isNaN", "isFinite",
+  "Boolean", "Symbol", "Map", "Set", "WeakMap", "Error", "TypeError", "RegExp", "Intl", "performance", "alert", "confirm",
+  "prompt", "atob", "btoa", "TextDecoder", "TextEncoder", "AbortController", "Blob", "FormData", "Image", "Event",
+  "CustomEvent", "MutationObserver", "ResizeObserver", "IntersectionObserver", "getComputedStyle", "structuredClone",
+  "queueMicrotask", "crypto", "HTMLElement", "Node", "Uint8Array", "DataView", "ArrayBuffer", "RTCPeerConnection",
+  "MediaStream", "screen", "matchMedia", "globalThis", "import", "Function", "Reflect", "Proxy", "BigInt",
+  "undefined", "NaN", "Infinity", "addEventListener", "removeEventListener", "dispatchEvent", "open", "close", "print"]);
+const BUILTIN_METHODS = new Set(("appendChild append prepend replaceChildren removeChild remove insertBefore setAttribute " +
+  "getAttribute removeAttribute addEventListener removeEventListener dispatchEvent querySelector querySelectorAll " +
+  "getElementById closest contains focus blur click scrollIntoView scrollTo getBoundingClientRect toggle add " +
+  "replace has get set delete clear forEach map filter reduce some every find findIndex includes indexOf push pop " +
+  "shift unshift splice slice concat join sort reverse keys values entries flat flatMap fill split trim trimStart " +
+  "trimEnd startsWith endsWith padStart padEnd toLowerCase toUpperCase toFixed toString toISOString toLocaleString " +
+  "toLocaleTimeString toLocaleDateString localeCompare charAt charCodeAt match matchAll test exec repeat then catch " +
+  "finally json text arrayBuffer blob abort send postMessage observe disconnect unobserve getContext fillRect " +
+  "clearRect beginPath moveTo lineTo stroke fill arc closePath setTransform scale translate rotate measureText " +
+  "fillText strokeText drawImage requestFullscreen play pause load getTime getHours getMinutes setHours now cloneNode " +
+  "stopPropagation preventDefault setPointerCapture releasePointerCapture write read cancel getReader close " +
+  "createElement createTextNode createElementNS item at assign freeze isArray from of parse stringify round floor " +
+  "ceil max min abs sqrt pow log random trunc sign hypot atan2 cos sin isInteger addTrack getTracks createOffer " +
+  "setLocalDescription setRemoteDescription addTransceiver splitText animate bind call apply").split(" "));
+const CTX_PARAM = "ctx";
+
+function parse(src) {
+  const opt = { ecmaVersion: 2022, locations: true, allowHashBang: true };
+  try { return acorn.parse(src, Object.assign({ sourceType: "module" }, opt)); }
+  catch (e) { return acorn.parse(src, Object.assign({ sourceType: "script" }, opt)); }
+}
+
+function kids(n, f) {
+  for (const k of Object.keys(n)) {
+    if (k === "loc" || k === "start" || k === "end") continue;
+    const v = n[k];
+    if (Array.isArray(v)) { for (const x of v) if (x && typeof x.type === "string") f(x, k); }
+    else if (v && typeof v.type === "string") f(v, k);
+  }
+}
+
+const isFn = (n) => n && (n.type === "FunctionDeclaration" || n.type === "FunctionExpression" ||
+  n.type === "ArrowFunctionExpression");
+
+function resolveImport(from, spec) {
+  if (!spec || !(spec.startsWith("/") || spec.startsWith("."))) return null;
+  const p = spec.startsWith("/") ? path.posix.join(WEB_ROOT, spec) : path.posix.join(path.posix.dirname(from), spec);
+  return path.posix.normalize(p);
+}
+
+const nodes = [], edges = [], misses = [];
+let ext = 0;
+const files = {};  // path → {top: name→binding, exports: name→id, dyn: [patterns], fnOf: Map(ast→id)}
+const seenIds = new Set();
+
+function addNode(file, qual, n, kind) {
+  let id = file + "::" + qual;
+  if (seenIds.has(id)) id = id + "@" + n.loc.start.line;
+  seenIds.add(id);
+  nodes.push({ id, file, qual, line: n.loc.start.line, end: n.loc.end.line, kind });
+  return id;
+}
+
+// ---- 1차: 정의와 이름표
+for (const file of FILES) {
+  let tree;
+  try { tree = parse(fs.readFileSync(path.join(ROOT, file), "utf8")); }
+  catch (e) { misses.push({ file, line: 0, shape: "parse_error", what: String(e.message).slice(0, 80), owner: "" }); continue; }
+  const F = { tree, top: {}, exports: {}, dyn: [], fnOf: new Map(), scopes: new Map(), mod: null };
+  files[file] = F;
+  F.mod = addNode(file, "<module>", tree, "module");
+
+  function nameFor(fn, parentKey, parentNode) {
+    if (fn.id && fn.id.name) return fn.id.name;
+    return null;
+  }
+
+  function visit(n, owner, ownerQual, scope, ctxName) {
+    // scope: 이 함수(또는 모듈) 안의 이름 → binding
+    if (isFn(n) && !F.fnOf.has(n)) {
+      const nm = n._name || (n.id && n.id.name) || ("λ@" + n.loc.start.line);
+      const qual = ownerQual === "" ? nm : (n._member ? ownerQual + "." + nm : ownerQual + ".<locals>." + nm);
+      const id = addNode(file, n._qual || qual, n, "function");
+      F.fnOf.set(n, id);
+      edges.push({ src: owner, dst: id, how: "defines" });
+      const inner = { parent: scope, names: {}, params: new Set() };
+      F.scopes.set(n, inner);
+      for (const p of n.params) collectParams(p, inner.params);
+      if (n.id && n.type === "FunctionExpression") inner.names[n.id.name] = { kind: "fn", id };
+      hoist(n.body, inner, id, n._qual || qual);
+      visit(n.body, id, n._qual || qual, inner);
+      return;
+    }
+    if (n.type === "ClassDeclaration" || n.type === "ClassExpression") {
+      const cname = (n.id && n.id.name) || n._name || ("class@" + n.loc.start.line);
+      const cq = ownerQual === "" ? cname : ownerQual + ".<locals>." + cname;
+      for (const m of n.body.body) {
+        if ((m.type === "MethodDefinition" || m.type === "PropertyDefinition") && isFn(m.value)) {
+          const key = m.key.name || (m.key.value !== undefined ? String(m.key.value) : "?");
+          m.value._name = key; m.value._qual = cq + "." + key; m.value._class = cq;
+        }
+      }
+      kids(n, (c) => visit(c, owner, ownerQual, scope));
+      return;
+    }
+    if (n.type === "ObjectExpression") {
+      const base = n._name ? (ownerQual === "" ? n._name : ownerQual + ".<locals>." + n._name) : null;
+      for (const p of n.properties) {
+        if (p.type !== "Property") continue;
+        const key = p.key.name || (p.key.value !== undefined ? String(p.key.value) : null);
+        if (key && isFn(p.value) && !p.value._name) {
+          p.value._name = key;
+          if (base) p.value._qual = base + "." + key;
+        }
+        if (key && p.value.type === "ObjectExpression" && base) p.value._name = (n._name + "." + key);
+      }
+      kids(n, (c) => visit(c, owner, ownerQual, scope));
+      return;
+    }
+    if (n.type === "VariableDeclarator" && n.init && n.id.type === "Identifier") {
+      if (isFn(n.init) || n.init.type === "ObjectExpression" || n.init.type === "ClassExpression") n.init._name = n.id.name;
+    }
+    if (n.type === "AssignmentExpression" && n.right && isFn(n.right) && !n.right._name) {
+      const l = n.left;
+      if (l.type === "MemberExpression" && !l.computed && l.property.name) n.right._name = memberText(l);
+      else if (l.type === "Identifier") n.right._name = l.name;
+    }
+    if (n.type === "ImportExpression") {
+      const s = n.source;
+      if (s.type === "Literal") F.dyn.push(resolveImport(file, s.value));
+      else if (s.type === "TemplateLiteral") F.dyn.push({ pat: s.quasis.map((q) => q.value.cooked) });
+      else misses.push({ file, line: n.loc.start.line, shape: "dynamic_import", what: "import(값)", owner });
+    }
+    kids(n, (c) => visit(c, owner, ownerQual, scope));
+  }
+
+  function hoist(body, scope, owner, ownerQual) {
+    // 함수·모듈 몸의 맨 위 선언을 먼저 이름표에(호이스팅)
+    const stmts = body.type === "Program" || body.type === "BlockStatement" ? body.body : [];
+    for (const st of stmts) {
+      let s = st;
+      if ((s.type === "ExportNamedDeclaration" || s.type === "ExportDefaultDeclaration") && s.declaration) s = s.declaration;
+      if (s.type === "FunctionDeclaration" && s.id) scope.names[s.id.name] = { kind: "fnast", ast: s };
+      if (s.type === "ClassDeclaration" && s.id) scope.names[s.id.name] = { kind: "class", name: s.id.name, ast: s };
+      if (s.type === "VariableDeclaration") {
+        for (const d of s.declarations) {
+          if (d.id.type === "ObjectPattern" && d.init && d.init.type === "Identifier" && d.init.name === CTX_PARAM) {
+            for (const q of d.id.properties) {  // const { h, ui } = ctx — ctx 속성의 별칭
+              if (q.type === "Property" && q.key.name && q.value.type === "Identifier") scope.names[q.value.name] = { kind: "ctxprop", key: q.key.name };
+            }
+            continue;
+          }
+          if (d.id.type !== "Identifier") { collectParams(d.id, scope.params); continue; }
+          if (d.init && d.init.type === "MemberExpression" && memberText(d.init).split(".")[0] === CTX_PARAM &&
+              memberText(d.init).split(".").length === 2) { scope.names[d.id.name] = { kind: "ctxprop", key: d.init.property.name }; continue; }
+          if (d.init && isFn(d.init)) scope.names[d.id.name] = { kind: "fnast", ast: d.init };
+          else if (d.init && d.init.type === "ObjectExpression") scope.names[d.id.name] = { kind: "obj", ast: d.init };
+          else if (d.init && d.init.type === "ClassExpression") scope.names[d.id.name] = { kind: "class", ast: d.init };
+          else scope.names[d.id.name] = { kind: "var", init: d.init };
+        }
+      }
+    }
+  }
+
+  const topScope = { parent: null, names: {}, params: new Set() };
+  F.scopes.set(tree, topScope);
+  for (const st of tree.body) {
+    if (st.type === "ImportDeclaration") {
+      const target = resolveImport(file, st.source.value);
+      for (const sp of st.specifiers) {
+        if (sp.type === "ImportNamespaceSpecifier") topScope.names[sp.local.name] = { kind: "ns", file: target };
+        else if (sp.type === "ImportDefaultSpecifier") topScope.names[sp.local.name] = { kind: "import", file: target, name: "default" };
+        else topScope.names[sp.local.name] = { kind: "import", file: target, name: sp.imported.name };
+      }
+    }
+  }
+  hoist(tree, topScope, F.mod, "");
+  kids(tree, (c) => visit(c, F.mod, "", topScope));
+  // export 표
+  for (const st of tree.body) {
+    if (st.type === "ExportNamedDeclaration") {
+      if (st.declaration) {
+        const d = st.declaration;
+        if (d.type === "FunctionDeclaration") F.exports[d.id.name] = { ast: d };
+        if (d.type === "VariableDeclaration") for (const x of d.declarations) if (x.id.type === "Identifier") F.exports[x.id.name] = { name: x.id.name };
+        if (d.type === "ClassDeclaration") F.exports[d.id.name] = { name: d.id.name };
+      }
+      for (const sp of st.specifiers || []) F.exports[sp.exported.name] = { name: sp.local.name };
+    }
+    if (st.type === "ExportDefaultDeclaration") {
+      const d = st.declaration;
+      F.exports["default"] = isFn(d) ? { ast: d } : d.type === "ObjectExpression" ? { obj: d } : { name: d.name };
+    }
+  }
+}
+
+function memberText(m) {
+  if (m.type === "Identifier") return m.name;
+  if (m.type === "ThisExpression") return "this";
+  if (m.type === "MemberExpression" && !m.computed) return memberText(m.object) + "." + m.property.name;
+  return "?";
+}
+
+function collectParams(p, set) {
+  if (!p) return;
+  if (p.type === "Identifier") set.add(p.name);
+  else if (p.type === "AssignmentPattern") collectParams(p.left, set);
+  else if (p.type === "RestElement") collectParams(p.argument, set);
+  else if (p.type === "ObjectPattern") for (const q of p.properties) collectParams(q.type === "RestElement" ? q.argument : q.value, set);
+  else if (p.type === "ArrayPattern") for (const q of p.elements) collectParams(q, set);
+}
+
+// ---- 이름 풀기
+function lookup(F, scope, name) {
+  for (let s = scope; s; s = s.parent) {
+    if (Object.prototype.hasOwnProperty.call(s.names, name)) return s.names[name];
+    if (s.params.has(name)) return { kind: "param" };
+  }
+  return null;
+}
+
+function bindingTarget(F, b) {
+  // binding → 노드 id 목록(함수) 또는 null
+  if (!b) return null;
+  if (b.kind === "fnast") return F.fnOf.get(b.ast) || null;
+  if (b.kind === "fn") return b.id;
+  if (b.kind === "import") return exportTarget(b.file, b.name);
+  if (b.kind === "ctxprop" && ctxProps[b.key] && ctxProps[b.key].id) return ctxProps[b.key].id;
+  return null;
+}
+
+function exportTarget(file, name, depth) {
+  const T = files[file];
+  if (!T || (depth || 0) > 5) return null;
+  let e = T.exports[name];
+  if (!e && T.exports["default"]) {  // export default { mount, update } — 패널·탭이 내는 모양
+    const d = T.exports["default"];
+    const ob = d.obj ? { kind: "obj", ast: d.obj } : d.name ? T.scopes.get(T.tree).names[d.name] : null;
+    return objProp(T, ob, name);
+  }
+  if (!e) return null;
+  if (e.ast) return T.fnOf.get(e.ast) || null;
+  const b = T.scopes.get(T.tree).names[e.name];
+  return b ? bindingTarget(T, b) : null;
+}
+
+function objProp(F, b, prop) {
+  if (!b || b.kind !== "obj") return null;
+  for (const p of b.ast.properties) {
+    if (p.type !== "Property") continue;
+    const key = p.key.name || (p.key.value !== undefined ? String(p.key.value) : null);
+    if (key !== prop) continue;
+    if (isFn(p.value)) return F.fnOf.get(p.value) || null;
+    if (p.value.type === "Identifier") return bindingTarget(F, lookup(F, F.scopes.get(F.tree), p.value.name));
+  }
+  return null;
+}
+
+// shell.js 가 패널에 넘기는 ctx 의 속성 → 함수(또는 ui 같은 이름공간)
+const ctxProps = {};
+(function findCtx() {
+  const F = files["ui/web/shell.js"];
+  if (!F) return;
+  (function walk(n, scope) {
+    if (F.scopes.has(n)) scope = F.scopes.get(n);
+    if (n.type === "VariableDeclarator" && n.id.type === "Identifier" && n.id.name === CTX_PARAM && n.init && n.init.type === "ObjectExpression") {
+      for (const p of n.init.properties) {
+        if (p.type !== "Property") continue;
+        const key = p.key.name;
+        if (isFn(p.value)) ctxProps[key] = { id: F.fnOf.get(p.value) };
+        else if (p.value.type === "Identifier") {
+          const b = lookup(F, scope, p.value.name);
+          ctxProps[key] = b && b.kind === "ns" ? { ns: b.file } : { id: bindingTarget(F, b) };
+        }
+      }
+    }
+    if (n.type === "AssignmentExpression" && n.left.type === "MemberExpression" && n.left.object.name === CTX_PARAM && isFn(n.right)) {
+      ctxProps[n.left.property.name] = { id: F.fnOf.get(n.right) };
+    }
+    kids(n, (c) => walk(c, scope));
+  })(F.tree, F.scopes.get(F.tree));
+})();
+
+function dynFiles(F) {
+  const out = new Set();
+  for (const d of F.dyn) {
+    if (typeof d === "string") { if (files[d]) out.add(d); continue; }
+    if (!d) continue;
+    const parts = d.pat;
+    const base = parts[0].startsWith("/") ? WEB_ROOT + "/" : "";
+    const re = new RegExp("^" + parts.map((s) => s.replace(/^\.\//, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^/]+") + "$");
+    for (const f of Object.keys(files)) {
+      const rel = base ? f.slice(base.length) : f;
+      if ((base ? f.startsWith(base) : true) && re.test(base ? "/" + rel : path.posix.basename(path.posix.dirname(f)) + "/" + path.posix.basename(f))) out.add(f);
+      // 워커 패널(workers/*/workspace/panel/panel.js)도 게이트웨이가 /panels/<id>/panel.js 로 내준다
+      if (parts.join("*").indexOf("/panels/") === 0 && /\/workspace\/panel\/panel\.js$/.test(f)) out.add(f);
+    }
+    if (!out.size) misses.push({ file: "?", line: 0, shape: "dynamic_import", what: parts.join("${…}"), owner: "" });
+  }
+  return [...out];
+}
+
+// 객체에 꽂은 메서드(X.m = function·{ m() {} })의 이름 → 노드 — 이름만으로 잇지는 않고 칸을 가른다
+const methodIndex = {};
+for (const nd of nodes) {
+  const last = nd.qual.split(".").pop();
+  if (nd.kind === "function" && nd.qual.indexOf(".") > 0 && !/^λ@/.test(last)) (methodIndex[last] = methodIndex[last] || []).push(nd.id);
+}
+
+// ---- 2차: 부르기
+for (const file of Object.keys(files)) {
+  const F = files[file];
+  const dyn = dynFiles(F);
+  function miss(shape, n, what, owner) { misses.push({ file, line: n.loc.start.line, shape, what: what.slice(0, 70), owner }); }
+  function edge(src, dst, how) { if (src && dst) edges.push({ src, dst, how }); }
+
+  function call(n, owner, scope, cls) {
+    const c = n.callee;
+    if (isFn(c)) return edge(owner, F.fnOf.get(c), "iife");
+    if (c.type === "Identifier") {
+      const b = lookup(F, scope, c.name);
+      if (!b) {
+        if (GLOBALS.has(c.name)) { ext++; return; }
+        return miss("name_unknown", n, c.name, owner);
+      }
+      if (b.kind === "param") return miss("param_call", n, c.name + "()", owner);
+      if (b.kind === "ctxprop" && !(ctxProps[b.key] && ctxProps[b.key].id)) return miss("member_unknown", n, "ctx." + b.key + "()", owner);
+      const t = bindingTarget(F, b);
+      if (t) return edge(owner, t, b.kind === "import" ? "import" : "name");
+      if (b.kind === "class") { ext++; return; }
+      if (b.kind === "import") return miss("name_unknown", n, c.name + " (import)", owner);
+      return miss("value_call", n, c.name + "()", owner);
+    }
+    if (c.type === "MemberExpression" && !c.computed) {
+      const prop = c.property.name;
+      const text = memberText(c);
+      const root = text.split(".")[0];
+      if (c.object.type === "ThisExpression" && cls) {
+        const t = nodes.find((x) => x.file === file && x.qual === cls + "." + prop);
+        if (t) return edge(owner, t.id, "this");
+      }
+      let b = c.object.type === "Identifier" ? lookup(F, scope, c.object.name) : null;
+      if (b && b.kind === "ctxprop" && ctxProps[b.key] && ctxProps[b.key].ns) b = { kind: "ns", file: ctxProps[b.key].ns };
+      const rootB = /^[A-Za-z_$][\w$]*$/.test(root) ? lookup(F, scope, root) : null;
+      if (b && b.kind === "ns") {
+        const t = exportTarget(b.file, prop);
+        if (t) return edge(owner, t, "ns");
+        return miss("name_unknown", n, text, owner);
+      }
+      if (b && (b.kind === "import" || b.kind === "fnast")) {  // 함수에 꽂은 속성: t.has = function … 을 tr.has() 로
+        const tf = b.kind === "import" ? b.file : file;
+        const base = b.kind === "import" ? b.name : c.object.name;
+        const t = nodes.find((x) => x.file === tf && x.qual === base + "." + prop);
+        if (t) return edge(owner, t.id, b.kind === "import" ? "import" : "obj");
+      }
+      if (b && b.kind === "obj") {
+        const t = objProp(F, b, prop);
+        if (t) return edge(owner, t, "obj");
+      }
+      if (root === CTX_PARAM && rootB && rootB.kind === "param") {
+        const chain = text.split(".");
+        const cp = ctxProps[chain[1]];
+        if (cp && chain.length === 2 && cp.id) return edge(owner, cp.id, "ctx");
+        if (cp && chain.length === 3 && cp.ns) {
+          const t = exportTarget(cp.ns, chain[2]);
+          if (t) return edge(owner, t, "ctx");
+        }
+      }
+      if (dyn.length) {
+        const ts = dyn.map((f) => exportTarget(f, prop)).filter(Boolean);
+        if (ts.length) { for (const t of ts) edge(owner, t, "dynamic"); return; }
+      }
+      if (!b && GLOBALS.has(root)) { ext++; return; }
+      if (BUILTIN_METHODS.has(prop)) return miss("builtin_like", n, text, owner);
+      const cands = methodIndex[prop] || [];
+      return miss(cands.length === 1 ? "member_one_candidate" : "member_unknown", n, text, owner);
+    }
+    miss("value_call", n, n.callee.type, owner);
+  }
+
+  function refs(n, owner, scope) {
+    // 함수를 값으로 넘김(콜백 등록·속성에 꽂기): 인자·대입 오른쪽·배열·객체 값에 놓인 이름
+    const vals = [];
+    if (n.type === "CallExpression" || n.type === "NewExpression") vals.push(...n.arguments);
+    if (n.type === "AssignmentExpression") vals.push(n.right);
+    if (n.type === "Property" && n.value) vals.push(n.value);
+    if (n.type === "ArrayExpression") vals.push(...n.elements.filter(Boolean));
+    for (const v of vals) {
+      if (v.type === "Identifier") {
+        const b = lookup(F, scope, v.name);
+        const t = b && b.kind !== "param" ? bindingTarget(F, b) : null;
+        if (t) edge(owner, t, "ref");
+      } else if (v.type === "MemberExpression" && !v.computed && v.object.type === "Identifier") {
+        const b = lookup(F, scope, v.object.name);
+        if (b && b.kind === "ns") { const t = exportTarget(b.file, v.property.name); if (t) edge(owner, t, "ref"); }
+      }
+    }
+  }
+
+  (function walk(n, owner, scope, cls) {
+    if (F.fnOf.has(n)) { owner = F.fnOf.get(n); scope = F.scopes.get(n) || scope; if (n._class) cls = n._class; }
+    if (n.type === "CallExpression" || n.type === "NewExpression") {
+      if (n.type === "CallExpression") call(n, owner, scope, cls);
+      else if (n.callee.type === "Identifier") { const t = bindingTarget(F, lookup(F, scope, n.callee.name)); if (t) edge(owner, t, "name"); else ext++; }
+    }
+    refs(n, owner, scope);
+    kids(n, (c) => walk(c, owner, scope, cls));
+  })(F.tree, F.mod, F.scopes.get(F.tree), null);
+}
+
+process.stdout.write(JSON.stringify({ nodes, edges, misses, ext, ctx: Object.keys(ctxProps) }));

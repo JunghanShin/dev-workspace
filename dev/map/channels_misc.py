@@ -77,7 +77,7 @@ def ch_env(inv, C):
 
 # ---------------------------------------------------------------- path
 
-PATH_RE = re.compile(r'''["'`/]((?:config|run|state|records|logs|cache|tmp)/[A-Za-z0-9_.<>{}$*/-]*[A-Za-z0-9_>}*]|[a-z][a-z0-9_.-]*\.(?:sock|jsonl?|env|yml|lock|pid|csv))(?=["'`\s),;])''')
+PATH_RE = re.compile(r'''["'`/]((?:config|run|state|records|logs|cache|tmp)/[A-Za-z0-9_.<>{}$*/-]*[A-Za-z0-9_>}*]|[a-z][a-z0-9_.-]*\.(?:sock|jsonl?|env|yml|lock|pid|csv)|\.[a-z][a-z0-9_-]*\.sock)(?=["'`\s),;])''')  # 끝 .x.sock = 이름+접미
 
 
 def norm_path(p):
@@ -95,6 +95,8 @@ def ch_path(inv, C):
         t = {"cpp": strip_cpp, "py": strip_py, "js": strip_js, "sh": strip_sh}.get(f.lang, lambda x: x)(raw)
         for m in PATH_RE.finditer(t):
             p = norm_path(m.group(1))
+            if p.startswith("."):
+                p = "*" + p  # worker_id + ".stream.sock"
             if p in ("*", "config/*", "run/*") or p.endswith(".json") and "/" not in p and p in ("package.json",):
                 continue
             c.take(p, f.module, f.path, _ln(t, m.start()))
@@ -237,6 +239,10 @@ def ch_signal(inv, C):
             c.miss("kill(신호=변수)", f.path, _ln(t, m.start()), m.group(0))
         for m in re.finditer(r'(?:sigaddset\([^,]+,\s*|signal\(\s*|sigaction\(\s*|signal\.signal\(\s*signal\.)(SIG[A-Z]+)', t):
             c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+        # for (int s : {SIGCHLD, SIGTERM, …}) sigaddset(&mask, s) — 목록을 돌며 받는 신호(교차 확인이 찾은 모양)
+        for m in re.finditer(r'for\s*\(\s*int\s+\w+\s*:\s*\{([^}]*)\}\s*\)\s*sigaddset', t):
+            for n in re.findall(r'\b(SIG[A-Z]+)\b', m.group(1)):
+                c.take(n, f.module, f.path, _ln(t, m.start()))
     for f in files(inv, {"sh"}):
         t = strip_sh(inv.read(f.path))
         for m in re.finditer(r'\bkill\s+-(?:s\s+)?(SIG)?([A-Z]{3,})', t):
@@ -259,11 +265,11 @@ ERR = r"[a-z][a-z_]{2,}"
 def ch_errcode(inv, C):
     """오류 응답 코드: 매니저 api_error·워커 error_reply·게이트웨이 json_error 가 만들고, 게이트웨이 HTTP 상태 표·화면·시험이 읽는다."""
     c = C.add("errcode", "오류 응답 코드(error.code)", "channels.ch_errcode")
-    give = [r'(?:json_error\(\s*\d+\s*,|error_reply\(|api_error\()\s*["\'](' + ERR + r')["\']',
+    give = [r'(?:json_error\(\s*\d+\s*,|error_reply\(|api_error\(|\breturn\s+error\()\s*["\'](' + ERR + r')["\']',
             r'\{\s*"code"\s*,\s*"(' + ERR + r')"\s*\}\s*,\s*\{\s*"message"',
             r'\b[a-z]\.code\s*=\s*(?:[^;"]*?"(' + ERR + r')"\s*:\s*)?"(' + ERR + r')"',  # 판정 결과 v.code·r.code(삼항 두 갈래)
             r'["\']code["\']\s*:\s*["\'](' + ERR + r')["\']\s*,\s*["\']message["\']']
-    take = [r'\b(?:c|code)\s*===?\s*["\'](' + ERR + r')["\']',
+    take = [r'\b(?:c|code)\s*[!=]==?\s*["\'](' + ERR + r')["\']',
             r'\(\s*[45]\d\d\s*,\s*["\'](' + ERR + r')["\']',  # 시험: (상태, 코드) 짝
             r'\[["\']code["\']\]\s*,\s*["\'](' + ERR + r')["\']',
             r'\(\s*["\'](' + ERR + r')["\']\s*,\s*[45]\d\d\s*\)']

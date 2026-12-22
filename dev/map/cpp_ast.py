@@ -133,9 +133,30 @@ def main():
             return "callable", ref
         return "unknown", ref
 
+    def callee_refs(c, out):
+        if c.kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
+            out.add(c.hash)
+        for x in c.get_children():
+            callee_refs(x, out)
+
+    skip = set()  # 부르기의 머리(callee) 자리 — 함수 값 참조(ref)로 세지 않는다
+
     def walk_body(c, owner):
         for ch in c.get_children():
+            if ch.kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR) and ch.hash not in skip:
+                ref = ch.referenced
+                if ref is not None and ref.kind in FUNC_KINDS and not ref.spelling.startswith("operator"):
+                    defn = ref.get_definition() or ref
+                    r = rel(defn.location.file.name if defn.location.file else None)
+                    if r is not None:  # 함수를 값으로 넘김(signal(SIGTERM, on_term)·&C::m·std::thread(f))
+                        tgt = defn.get_usr()
+                        decl_of.setdefault(tgt, (r, defn.location.line, ref.spelling))
+                        raw_edges[(owner, tgt, r if defn.is_definition() else None, "ref")] += 1
+                        shapes["ref"] += 1
             if ch.kind == K.CALL_EXPR:
+                kids = list(ch.get_children())
+                if kids:
+                    callee_refs(kids[0], skip)
                 shape, ref = callee_shape(ch)
                 if shape == "func":
                     defn = ref.get_definition() or ref

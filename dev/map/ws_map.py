@@ -6,6 +6,9 @@
     python3 dev/map/ws_map.py channels [-v] [--only C] 통로 종류마다 주는 쪽·받는 쪽·짝 없는 이름·이름 모름(놓친 몫)
     python3 dev/map/ws_map.py calls [-v]              함수 연결도: 노드·선, 못 이은 부르기를 모양별 칸으로
     python3 dev/map/ws_map.py cross [-v]               통로 측정기 ↔ 넓은 git grep 교차 확인
+    python3 dev/map/ws_map.py graph [--callers X|--callees X|--path A B|--orphans|--html F|--observed-check]
+                                                     통합 연결도(모든 파일·함수·통로 마디·관찰 선) — mapview.py
+    python3 dev/map/ws_map.py observed <기록 폴더>      관찰 선 장부(dev/map/observed.json) 다시 쓰기
     python3 dev/map/ws_map.py trace <기록 폴더>        실행 기록(dev/map/trace/)과 정적 지도 대조
     python3 dev/map/ws_map.py detach <모듈>           모듈 하나 떼기: 그 모듈에 닿는 선을 통로별로
 """
@@ -37,6 +40,16 @@ def main(argv=None):
     p.add_argument("-v", action="store_true")
     p = sub.add_parser("detach")
     p.add_argument("module")
+    p = sub.add_parser("graph")
+    p.add_argument("--callers")
+    p.add_argument("--callees")
+    p.add_argument("--path", nargs=2)
+    p.add_argument("--orphans", action="store_true")
+    p.add_argument("--html")
+    p.add_argument("--observed-check", action="store_true")
+    p.add_argument("-v", action="store_true")
+    p = sub.add_parser("observed")
+    p.add_argument("dir")
     a = ap.parse_args(argv)
     inv = inventory.Inventory()
     if a.cmd == "scale":
@@ -60,6 +73,33 @@ def main(argv=None):
         import modmap
         import channels
         print(modmap.detach(inv, a.module, modmap.build(inv), channels.build(inv)))
+    elif a.cmd == "graph":
+        import mapview
+        import observed
+        U = mapview.load()
+        if a.callers:
+            print(mapview.neighbours(U, a.callers, "callers"))
+        elif a.callees:
+            print(mapview.neighbours(U, a.callees, "callees"))
+        elif a.path:
+            print(mapview.path(U, *a.path))
+        elif a.orphans:
+            print(mapview.orphan_report(U, a.v))
+        elif a.html:
+            print("노드 %d · 선 %d → %s" % (*mapview.write_html(U, a.html), a.html))
+        elif a.observed_check:
+            U0 = mapview.load(with_observed=False)
+            r = observed.check(U0)
+            print(f"관찰 장부 {r['rows']}: 끝 노드 사라짐(stale) {len(r['stale'])}, 정적이 이제 그음(now_static) {len(r['now_static'])}")
+            for x in (r["stale"] + r["now_static"])[:20]:
+                print("   ", x)
+        else:
+            print(mapview.summary(U))
+    elif a.cmd == "observed":
+        import observed
+        rows = observed.build(a.dir)
+        observed.write(rows)
+        print(f"관찰 장부 {len(rows)}줄 → {observed.LEDGER}")
     return 0
 
 

@@ -100,7 +100,7 @@ class NodeIndex:
 def _static_pairs(g, lang):
     pairs = collections.defaultdict(set)
     for (a, b, k), _ in g.edges.items():
-        if g.nodes.get(a, {}).get("lang") == lang:
+        if g.nodes.get(a, {}).get("lang") == lang and k != "defines":  # 품기는 부르기가 아니다
             pairs[(a, b)].add(k)
     return pairs
 
@@ -165,6 +165,7 @@ def compare_cpp(g, sym, canon=lambda p: p):
             return None, "no_node"
         return nid, None
 
+    kinds = {}  # 실행에만 있는 짝 → (칸, 부른 파일, 줄)
     for r in sym["rows"]:
         c, why_c = node_of(r["callee"])
         if c is None:
@@ -201,7 +202,8 @@ def compare_cpp(g, sym, canon=lambda p: p):
             k = "run_only.other"
         shapes[k] += 1
         samples[k].append((g.nodes[s]["name"], g.nodes[c]["name"], _rel(r["site"][2]), r["site"][3]))
-    return _summary(g, "cpp", static, run, ran_nodes, shapes, samples, no_node)
+        kinds.setdefault((s, c), (k, _rel(r["site"][2]), r["site"][3]))
+    return _summary(g, "cpp", static, run, ran_nodes, shapes, samples, no_node, kinds)
 
 
 def compare_py(g, rows):
@@ -226,10 +228,11 @@ def compare_py(g, rows):
                                                  re.search(r"\b" + re.escape(short) + r"\b", what)):
                 return shape
         for ln, shape, what in miss_at.get(n["file"], ()) if n["name"] != "<module>" else ():
-            if shape == "py.value_call" and n["line"] <= ln <= n["end"]:
+            if shape in ("py.value_call", "py.param_call") and n["line"] <= ln <= n["end"]:
                 return shape  # 매개변수로 받은 함수(콜백)를 부름 — 이름이 달라도 그 자리
         return None
 
+    kinds = {}
     for a_file, a_line, a_name, b_file, b_line, b_name, via in rows:
         if via == "v":
             shapes["site.via_outside"] += 1  # 표준 라이브러리(unittest·threading·콜백)를 거쳐 불림 — 저장소 코드 사이 선이 아님
@@ -262,7 +265,7 @@ def compare_py(g, rows):
         if b_name == "<module>":
             k = "run_only.import"  # import 가 모듈 몸을 돌림 — 정적은 import 를 모듈 지도(modmap)에서 봄
         elif inner:
-            k = "run_only.inner_callback"  # 안쪽 함수·람다를 넘겨받아 부름(정적은 품은 함수로 봄)
+            k = "run_only.lambda_callback"  # 람다를 넘겨받아 부름(람다 몸은 품은 함수 노드에 있다 — 스튜디오와 같음)
         elif b_name.startswith("__") and b_name.endswith("__"):
             k = "run_only.dunder"  # __init__·__enter__ 등 문법이 부르는 메서드
         elif in_miss(s, b_name):
@@ -271,10 +274,11 @@ def compare_py(g, rows):
             k = "run_only.not_in_any_miss"  # 정적이 줄도 칸도 못 남긴 진짜 놓침
         shapes[k] += 1
         samples[k].append((g.nodes[s]["name"] + "@" + a_file, g.nodes[c]["name"] + "@" + b_file, a_file, a_line))
-    return _summary(g, "py", static, run, ran_nodes, shapes, samples, no_node)
+        kinds.setdefault((s, c), (k, a_file, a_line))
+    return _summary(g, "py", static, run, ran_nodes, shapes, samples, no_node, kinds)
 
 
-def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node):
+def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node, kinds=None):
     nodes = [n for n, v in g.nodes.items() if v.get("lang") == lang]
     real_static = {p for p, ks in static.items() if ks - {"virtual_fan"}}
     fan_only = {p for p, ks in static.items() if ks == {"virtual_fan"}}
@@ -290,7 +294,8 @@ def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node):
             "static_pairs": len(real_static), "static_seen": len(seen_real), "fan_pairs": len(fan_only),
             "fan_seen": len(seen_fan), "run_pairs": len(run), "run_matched": len(run) - len(run_only),
             "run_only": len(run_only), "shapes": dict(shapes), "by_mod": dict(by_mod),
-            "samples": {k: v[:8] for k, v in samples.items()}, "no_node": no_node.most_common(10)}
+            "samples": {k: v[:8] for k, v in samples.items()}, "no_node": no_node.most_common(10),
+            "run_only_pairs": {p: (kinds or {}).get(p, ("run_only.same_node", "", 0)) for p in run_only}}
 
 
 def load_py_rows(trace_dir):
@@ -302,6 +307,23 @@ def load_py_rows(trace_dir):
             if len(p) in (6, 7):
                 rows.add((p[0], int(p[1]), p[2], p[3], int(p[4]), p[5], p[6] if len(p) == 7 else "?"))
     return sorted(rows), len(files)
+
+
+def compare_all(trace_dir, g=None, inv=None):
+    """[(언어, 요약, 프로세스 수)] — 요약의 run_only_pairs 가 관찰 선 장부(observed.py)의 재료."""
+    import callgraph
+    import inventory
+    inv = inv or inventory.Inventory()
+    g = g or callgraph.build(inv)
+    canon = lambda p: inv.files[p].canon if p in inv.files else p
+    symf = os.path.join(trace_dir, "sym.json")
+    out = []
+    if os.path.exists(symf):
+        sym = json.load(open(symf))
+        out.append(("C++", compare_cpp(g, sym, canon), sum(sym["procs"].values())))
+    rows, nfiles = load_py_rows(trace_dir)
+    out.append(("Python", compare_py(g, rows), nfiles))
+    return out
 
 
 def report(trace_dir, verbose=False):

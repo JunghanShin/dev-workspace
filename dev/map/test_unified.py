@@ -1,0 +1,182 @@
+"""통합 연결도(unified·pygraph·js_ast·observed·mapview) 시험: 정답 조각 + 양방향 사보타주.
+
+  python3 -m unittest dev/map/test_unified.py
+JS 사보타주는 acorn 이 있는 node 가 필요하다: 맥에 없으면 리눅스 컨테이너로 돌린다
+  DWMAP_DOCKER=<컨테이너> DWMAP_DOCKER_OUT=<컨테이너 /out 에 붙은 맥 폴더> — 둘 다 없으면 건너뜀.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import inventory  # noqa: E402
+import mapview  # noqa: E402
+import observed  # noqa: E402
+import unified  # noqa: E402
+
+INV = inventory.Inventory()
+
+
+def names(U, how=None):
+    return {(U.nodes[a].get("name"), U.nodes[b].get("name")) for (a, b, k) in U.edges
+            if a in U.nodes and b in U.nodes and (how is None or k == how)}
+
+
+class Pieces(unittest.TestCase):
+    """정답 조각 — 각 줄은 손으로 연 실제 자리."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.U = mapview.load()
+
+    def test_every_our_file_is_a_node(self):
+        ours = [p for p, f in INV.files.items() if f.kind == "ours"]
+        self.assertEqual([p for p in ours if unified.file_id(p) not in self.U.nodes], [])
+
+    def test_shell_function_call(self):
+        # dev/e2e-product.sh:247 replay_running() { [[ "$(replay_field actual_state)" == running ]]; }
+        self.assertIn(("replay_running", "replay_field"), names(self.U, "name"))
+
+    def test_shell_script_call(self):
+        # dev/check.sh 가 dev/test_workers.py 를 돌린다
+        self.assertIn(("dev/check.sh::<module>", "dev/test_workers.py::<module>", "script_ref"), self.U.edges)
+
+    def test_cmake_builds(self):
+        # gateway/CMakeLists.txt:32 add_library(gw_lib STATIC lib/libworker/src/thread.cpp) — 사본은 원본 노드로
+        self.assertIn(("gateway/CMakeLists.txt::<module>", "workers/_template/lib/libworker/src/thread.cpp::<module>", "builds"),
+                      self.U.edges)
+
+    def test_python_inner_function_node(self):
+        # manager/test_manager_accept.py Env.wait_state 안 def check
+        self.assertIn("manager/test_manager_accept.py::Env.wait_state.<locals>.check", self.U.nodes)
+        self.assertIn(("manager/test_manager_accept.py::Env.wait_state",
+                       "manager/test_manager_accept.py::Env.wait_state.<locals>.check", "defines"), self.U.edges)
+
+    def test_python_local_type_via_return(self):
+        # e = self.env({...}).start(); e.ok(...) — env 가 Env 를 돌려주고 start 가 self 를 돌려준다
+        self.assertIn(("Accept.test_presets", "Env.ok"), names(self.U, "local"))
+
+    def test_js_ctx_call(self):
+        # ui/web/panels/board/panel.js:56 ctx.remote("processes") → shell.js 의 remote
+        hit = [a for (a, b, k) in self.U.edges if k == "ctx" and a.startswith("ui/web/panels/board/panel.js")
+               and b == "ui/web/shell.js::remote"]
+        self.assertTrue(hit)
+
+    def test_js_dynamic_import_tabs(self):
+        hit = {b for (a, b, k) in self.U.edges if k == "dynamic" and a.startswith("ui/web/panels/workspace/panel.js")}
+        self.assertIn("ui/web/panels/workspace/tabs/logs.js::mount", hit)
+
+    def test_channel_node_between_functions(self):
+        cid = "통로:op:set_autostart"
+        gives = {a for (a, b, k) in self.U.chan_edges if b == cid and k == "give"}
+        takes = {b for (a, b, k) in self.U.chan_edges if a == cid and k == "take"}
+        self.assertTrue(any(g.startswith("c:") for g in gives))  # manager/src/app.cpp 의 처리 함수
+        self.assertTrue(takes)
+
+    def test_launch_reaches_main(self):
+        hit = [b for (a, b, k) in self.U.chan_edges if k == "entry" and a == "통로:launch:gateway"]
+        self.assertTrue(hit)
+
+    def test_observed_ledger_fresh(self):
+        r = observed.check(mapview.load(with_observed=False))
+        self.assertEqual((len(r["stale"]), len(r["now_static"])), (0, 0))
+
+    def test_path_query(self):
+        self.assertNotEqual(mapview.path(self.U, "ui/web/panels/board/panel.js::<module>", "ui/web/shell.js::remote"), "길 없음")
+
+    def test_unused_export_is_orphan(self):
+        # ui/web/kit.js:328 export function block — git grep 으로 부르는 곳 없음(README 만)
+        self.assertIn("ui/web/kit.js::block", mapview.orphans(self.U)["none"])
+
+
+class Sabotage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="dwmap-usab-")
+        cls.root = os.path.join(cls.tmp, "ws")
+        subprocess.check_call(["git", "clone", "-q", "--shared", inventory.ROOT, cls.root])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def edit(self, path, old, new):
+        full = os.path.join(self.root, path)
+        with open(full, encoding="utf-8") as fh:
+            t = fh.read()
+        self.assertIn(old, t)
+        with open(full, "w", encoding="utf-8") as fh:
+            fh.write(t.replace(old, new, 1))
+
+        def undo():
+            with open(full, "w", encoding="utf-8") as fh:
+                fh.write(t)
+        self.addCleanup(undo)
+
+    def build(self):
+        return unified.build(inventory.Inventory(self.root), cpp_json="/nonexistent", js_json="/nonexistent")
+
+    def test_shell_rename_cuts_and_adds(self):
+        self.assertIn(("replay_running", "replay_field"), names(self.build(), "name"))
+        self.edit("dev/e2e-product.sh", 'replay_running() { [[ "$(replay_field actual_state)"',
+                  'replay_running() { [[ "$(replay_fieldX actual_state)"')
+        U = self.build()
+        self.assertNotIn(("replay_running", "replay_field"), names(U, "name"))
+        self.edit("dev/e2e-product.sh", "replay_restarts() { local n;", "replay_restarts() { replay_running; local n;")
+        self.assertIn(("replay_restarts", "replay_running"), names(self.build(), "name"))
+
+    def test_python_inner_call(self):
+        self.edit("manager/test_manager_accept.py", "    def wait_state(self, wid, actual, timeout=15.0, **extra):",
+                  "    def wait_state(self, wid, actual, timeout=15.0, **extra):\n        def zz_inner():\n            return 1\n"
+                  "        zz_inner()")
+        U = self.build()
+        self.assertIn(("Env.wait_state", "Env.wait_state.<locals>.zz_inner"), names(U, "name"))
+
+    def test_channel_cut(self):
+        self.edit("manager/src/app.cpp", 'op == "set_autostart"', 'op == "set_autostart_x"')
+        U = self.build()
+        self.assertIn("통로:op:set_autostart_x", U.nodes)
+        self.assertFalse([1 for (a, b, k) in U.chan_edges if a == "통로:op:set_autostart_x" and k == "take"])
+
+    def test_js_ast_both_ways(self):
+        js_files = [p for p, f in inventory.Inventory(self.root).files.items() if f.kind == "ours" and f.lang == "js"]
+        ok = subprocess.run(["node", "-e", "require('acorn')"], capture_output=True).returncode == 0
+        dock, out = os.environ.get("DWMAP_DOCKER"), os.environ.get("DWMAP_DOCKER_OUT")
+        if not ok and not (dock and out):
+            self.skipTest("acorn 있는 node 없음(DWMAP_DOCKER·DWMAP_DOCKER_OUT 도 없음)")
+
+        def run():
+            if ok:
+                lst = os.path.join(self.tmp, "js.txt")
+                open(lst, "w").write("\n".join(js_files))
+                r = subprocess.run(["node", os.path.join(HERE, "js_ast.js"), self.root, lst], capture_output=True, text=True)
+                return json.loads(r.stdout)
+            box = tempfile.mkdtemp(prefix="jsab-", dir=out)
+            try:
+                for p in js_files:
+                    os.makedirs(os.path.join(box, os.path.dirname(p)), exist_ok=True)
+                    shutil.copy(os.path.join(self.root, p), os.path.join(box, p))
+                shutil.copy(os.path.join(HERE, "js_ast.js"), os.path.join(box, "js_ast.js"))
+                open(os.path.join(box, "js.txt"), "w").write("\n".join(js_files))
+                cbox = "/out/" + os.path.relpath(box, out)
+                r = subprocess.run(["docker", "exec", dock, "node", cbox + "/js_ast.js", cbox, cbox + "/js.txt"],
+                                   capture_output=True, text=True)
+                return json.loads(r.stdout)
+            finally:
+                shutil.rmtree(box, ignore_errors=True)
+
+        def has(d, how):
+            return any(e["how"] == how and e["src"].startswith("ui/web/panels/board/panel.js") and
+                       e["dst"] == "ui/web/shell.js::remote" for e in d["edges"])
+        self.assertTrue(has(run(), "ctx"))
+        self.edit("ui/web/shell.js", "sub: it.key === key ? \"\" : sub, api, remote,", "sub: it.key === key ? \"\" : sub, api,")
+        self.assertFalse(has(run(), "ctx"))  # ctx 에서 remote 를 빼면 패널의 ctx.remote() 선이 끊긴다
+
+
+if __name__ == "__main__":
+    unittest.main()
