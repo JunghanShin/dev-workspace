@@ -23,8 +23,9 @@ INV = inventory.Inventory()
 
 
 def names(U, how=None):
+    """정적 선(실행 기록에서 온 observed 선은 빼고 — 정답 조각이 정적 규칙을 재도록)"""
     return {(U.nodes[a].get("name"), U.nodes[b].get("name")) for (a, b, k) in U.edges
-            if a in U.nodes and b in U.nodes and (how is None or k == how)}
+            if a in U.nodes and b in U.nodes and (k == how if how else k != "observed")}
 
 
 class Pieces(unittest.TestCase):
@@ -89,9 +90,16 @@ class Pieces(unittest.TestCase):
     def test_path_query(self):
         self.assertNotEqual(mapview.path(self.U, "ui/web/panels/board/panel.js::<module>", "ui/web/shell.js::remote"), "길 없음")
 
-    def test_unused_export_is_orphan(self):
-        # ui/web/kit.js:328 export function block — git grep 으로 부르는 곳 없음(README 만)
-        self.assertIn("ui/web/kit.js::block", mapview.orphans(self.U)["none"])
+    def test_unused_export_is_public_api(self):
+        # ui/web/kit.js:328 export function block — 저장소 안 부르는 곳 없음(README 만): 사용자 패널용 공개 입구
+        o = mapview.orphans(self.U)
+        self.assertIn("ui/web/kit.js::block", o["public_api"])
+        # workspace_worker.py:114 Heartbeat.watchdog — 워커 폴더에 복사해 쓰는 도우미의 공개 메서드
+        self.assertTrue(any(self.U.nodes[n]["name"] == "Heartbeat.watchdog" for n in o["public_api"]))
+        # 반대쪽: export 아닌 kit 안 함수·C++ 의 안 쓰이는 함수는 공개 입구가 아니다
+        self.assertFalse(any(self.U.nodes[n].get("lang") == "cpp" for n in o["public_api"]))
+        self.assertTrue(all(self.U.nodes[n]["file"] in ("ui/web/kit.js", "ui/web/streams.js", "ui/web/i18n.js",
+                                                         "workers/_template/python/workspace_worker.py") for n in o["public_api"]))
 
 
     def test_cpp_implicit_dtor_and_template_member(self):
@@ -171,6 +179,28 @@ class Pieces(unittest.TestCase):
         # overview.js:33 makeCard(ui, h, …) 안 ui.pill — 부르는 자리가 모두 ctx.ui 를 넘김
         self.assertIn(("makeCard", "pill"), e)
 
+    def test_param_flow_python_js_cmake(self):
+        e = names(self.U)
+        # build_product.py:536 runner.sh(…) — compile_apps 의 runner 는 부르는 자리(647)가 Runner(…) if … else None 을 넘김
+        self.assertIn(("compile_apps", "Runner.sh"), e)
+        # test_manager_accept.py:372 self.envs.append(e) 뒤 tearDown 의 for e in self.envs: e.close()
+        self.assertIn(("Accept.tearDown", "Env.close"), e)
+        # test_rest_accept.py:741 self.srv, … = srv, … (생성자 매개변수) — Session(self.srv) 가 넘긴 형(Server)
+        self.assertIn(("Session.json", "Server.json"), e)
+        # test_rest_accept.py:1609 a, b = self.worker("x1"), self.worker("x2") → a.send
+        self.assertIn(("StreamsMux.test_two_workers_tagged", "FakeStreamWorker.send"), e)
+        # test_manager_accept.py:297 안쪽 함수 check() 의 self.status — 품은 메서드(Env.wait_state)의 self
+        self.assertIn(("Env.wait_state.<locals>.check", "Env.status"), e)
+        # shell.js:306 act(label, fn) 의 fn() — 부르는 자리(connections.js save 등)가 넘긴 람다
+        self.assertIn(("act", "save.<locals>.λ@163"), e)
+        # libworker CMakeLists.txt:72 가 만들어 넣는 코드가 worker::register_io_files 를 부름
+        gen = {(a, b) for (a, b, k) in self.U.edges if k == "generated"}
+        self.assertTrue(any(self.U.nodes[b].get("name") == "worker::register_io_files" for (_a, b) in gen))
+
+    def test_cpp_dependent_member_chain(self):
+        # stage.hpp:165 in_.q_.push(…) — 템플릿 안 의존 멤버 사슬: in_ 의 클래스에서 q_ 필드 형(BoundedQueue)을 찾는다
+        self.assertIn(("worker::Input::Context::push", "worker::BoundedQueue::push"), names(self.U, "template_member"))
+
     def test_js_column_helpers(self):
         import js_trace
         v = {"line": 10, "end": 10, "col": 20, "end_col": 40}
@@ -210,6 +240,50 @@ class ChanTrace(unittest.TestCase):
             fh.write("env\tget\tWORKSPACE_DATA\n")
         r = {x["key"]: x for x in chan_cmp.compare(tmp, INV)[0]}
         self.assertNotIn("WORKSPACE_DATA", r["env"]["unseen"])
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·LD_PRELOAD 가 있는 리눅스 컨테이너 필요")
+    def test_chan_hook_topics_and_unittest_module(self):
+        # 스트림 묶음 {"topics": {주제: …}} 의 키, env … python3 -m unittest test_x 의 시험 이름이 기록된다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+gcc -shared -fPIC -O1 -o /tmp/chk.so /src/dev/map/trace/chan_hook.c -ldl || exit 1
+d=$(mktemp -d)
+cat > $d/t.py <<'PY'
+import socket
+a, b = socket.socketpair()
+a.send(b'{"seq": 1, "topics": {"fault": {"k": "}"}}, "events": []}')
+b.recv(200)
+PY
+DWMAP_CHAN=$d LD_PRELOAD=/tmp/chk.so python3 $d/t.py
+(cd $d && DWMAP_CHAN=$d LD_PRELOAD=/tmp/chk.so env X=1 python3 -m unittest nosuch_test_mod 2>/dev/null)
+DWMAP_CHAN=$d LD_PRELOAD=/tmp/chk.so python3 -c 'import os; os.memfd_create("dwbus")'
+
+cat $d/k-*; rm -rf $d
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertIn("json\tsend\ttopic=fault", out, out)
+        self.assertNotIn("topic=k", out)  # 둘째 깊이 키는 주제가 아니다
+        self.assertIn("exec\trun\tnosuch_test_mod", out, out)
+        self.assertIn("shm\topen\tdwbus", out, out)  # 데이터 버스(libframebus)는 memfd_create
+
+    def test_data_bus_runtime_names(self):
+        # 버스 소켓 자리 <종류>/<워커>.sock 의 종류 폴더가 data 실행 이름(default_socket(워커, "frames"))
+        import collections
+        import chan_cmp
+        rows = collections.defaultdict(set)
+        rows[("open", "file")] |= {"/home/t/run/frames/example.sock", "/home/t/run/stream/example.sock", "/etc/hosts"}
+        rows[("shm", "open")].add("framebus")
+        rows[("json", "recv")] |= {"topic=fault", "topic=additionalProperties", "topic=type"}
+        d = chan_cmp.runtime_names(rows)["data"]
+        self.assertIn("frames", d)
+        self.assertIn("framebus", d)
+        self.assertNotIn("run", d)
+        # 밖 프로그램 실행(/usr/sbin/nginx)은 정적 ext:nginx 와 맞는다, 우리 이름과 섞이지 않는다
+        ch = chan_cmp.C.ch["launch"] if hasattr(chan_cmp, "C") else None
+        self.assertTrue(chan_cmp._match("launch", {"ext:nginx"}, ch, "/usr/sbin/nginx"))
+        self.assertFalse(chan_cmp._match("launch", {"ext:nginx"}, ch, "nginx-helper"))
+        t = chan_cmp.runtime_names(rows)["topic"]
+        self.assertEqual(t, {"fault"})  # 스키마 낱말은 주제가 아니다
 
     @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "bash 4.4+ 가 있는 리눅스 컨테이너 필요")
     def test_bash_env_hook_both_ways(self):

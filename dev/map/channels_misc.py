@@ -10,6 +10,8 @@ from channels_base import _ln, _mln, strip_cpp, strip_py, strip_js, strip_sh, fi
 # ---------------------------------------------------------------- env
 
 ENV_NAME = r"[A-Z][A-Z0-9_]{2,}"
+# 운영 체제가 주는 환경 변수 — 우리 셸이 자식에게 다시 넘겨도(env HOME=… gateway) 우리 통로로 세지 않는다(chan_cmp 도 같은 목록)
+SYSTEM_ENV = {"HOME", "HOSTNAME", "LOGNAME", "MAIL", "SHELL", "USER", "PATH", "PWD", "TERM", "LANG", "TMPDIR", "TZ"}
 SH_LOCAL_HINT = re.compile(r"^(WORKSPACE_|WORKER_|MEDIA_|REST_|MANAGER_|GW_|PM_|NOTIFY_|XDG_|LD_|PYTHON|SOURCE_DATE|SUDO_|JETSON|BOARD|PROFILE|DATA|ROOT)")
 
 
@@ -57,6 +59,32 @@ def ch_env(inv, C):
             n = m.group(1)
             if SH_LOCAL_HINT.match(n) or n in exported:
                 c.take(n, f.module, f.path, _mln(t, m))
+    # 이름 머리 규칙 밖의 환경 변수: 한 셸이 읽기만 하고(자기 파일에 대입 없음) 다른 우리 파일이 대입해 넘긴 이름
+    # (apply.sh 의 tls_env=(RENDER_TLS_CERT=… ) → env "${tls_env[@]}" render.sh 가 $RENDER_TLS_CERT,
+    #  시험의 env=dict(os.environ, CERT_IPS=…) → make-cert.sh 가 ${CERT_IPS-…})
+    assigned, reads = collections.defaultdict(list), collections.defaultdict(list)
+    for f in files(inv, {"sh"}):
+        t = strip_sh(inv.read(f.path))
+        own = {m.group(1) for m in re.finditer(r'(?m)(?:^|[\s;&(])(?:export\s+|local\s+|readonly\s+|declare\s+-\w+\s+)?(' + ENV_NAME + r')\+?=', t)}
+        own |= {m.group(1) for m in re.finditer(r'\b(?:for|read(?:\s+-\w+)*)\s+(' + ENV_NAME + r')\b', t)}
+        for m in re.finditer(r'(?m)(?:^|[\s;&(])(' + ENV_NAME + r')=', t):
+            assigned[m.group(1)].append((f, _mln(t, m)))
+        for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
+            if m.group(1) not in own:
+                reads[m.group(1)].append((f, _mln(t, m)))
+    for f in files(inv, {"py"}):
+        t = strip_py(inv.read(f.path))
+        for d in re.finditer(r'dict\(\s*os\.environ\s*,([^)]*)\)', t):
+            for m in re.finditer(r'\b(' + ENV_NAME + r')\s*=', d.group(1)):
+                assigned[m.group(1)].append((f, _mln(t, d)))
+    for n, rs in reads.items():
+        gs = [(g, ln) for (g, ln) in assigned.get(n, []) if all(g.path != r.path for (r, _l) in rs)]
+        if not gs or SH_LOCAL_HINT.match(n) or n in SYSTEM_ENV:
+            continue
+        for (r, ln) in rs:
+            c.take(n, r.module, r.path, ln)
+        for (g, ln) in gs:
+            c.give(n, g.module, g.path, ln)
     for f in inv.ours({"conf"}):
         t = inv.read(f.path)
         if f.path.endswith(".env") or ".env" in os.path.basename(f.path):

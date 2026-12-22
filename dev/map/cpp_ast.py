@@ -154,6 +154,28 @@ def main():
         return [x for x in cls.get_children() if x.kind in (K.CXX_METHOD, K.FUNCTION_TEMPLATE, K.CONSTRUCTOR)
                 and x.spelling == name]
 
+    def recv_class(e, e0, depth=0):
+        """받는 쪽 식의 클래스: 식의 형 → 가리키는 멤버·변수 선언의 형 → 의존 멤버(in_.q_)는 앞 식의 클래스에서
+        토큰 끝 이름의 필드를 찾아 그 형(in_.q_.push: in_ 은 Input<T>, q_ 는 BoundedQueue<…>)."""
+        if e is None or depth > 4:
+            return None
+        for t in [e.type] + ([e0.referenced.type] if e0 is not None and e0.referenced is not None else []):
+            if t is not None and t.kind == ci.TypeKind.POINTER:
+                t = t.get_pointee()
+            cls = class_of_type(t) if t is not None else None
+            if cls is not None:
+                return cls
+        x = strip_x(e)
+        if x is not None and x.kind == K.MEMBER_REF_EXPR and x.referenced is None:
+            toks = [t.spelling for t in x.get_tokens()]
+            field = toks[-1] if toks else ""
+            inner = list(x.get_children())
+            owner = recv_class(inner[0], strip_x(inner[0]), depth + 1) if inner else None
+            for f in (owner.get_children() if owner is not None else []):
+                if f.kind == K.FIELD_DECL and f.spelling == field:
+                    return class_of_type(f.type)
+        return None
+
     def dependent_targets(call, owner_cur):
         """틀 안의 의존 부르기: obj.m(…)·this->m(…)·m(…) 을 그 틀의 같은 이름 메서드들로(인스턴스와 무관하게 이름으로)."""
         kids = list(call.get_children())
@@ -175,10 +197,8 @@ def main():
                     b0.referenced.hash in param_cls:
                 return methods_named(param_cls[b0.referenced.hash], name)
             if base and base[0].kind != K.CXX_THIS_EXPR:
-                t = base[0].type
-                if t.kind == ci.TypeKind.POINTER:
-                    t = t.get_pointee()
-                return methods_named(class_of_type(t), name)
+                cls = recv_class(base[0], b0)
+                return methods_named(cls, name) if cls is not None else []
         cls = owner_cur.semantic_parent if owner_cur is not None else None
         while cls is not None and cls.kind not in CLASSISH and cls.kind != K.TRANSLATION_UNIT:
             cls = cls.semantic_parent

@@ -67,6 +67,14 @@ class AnswerPieces(unittest.TestCase):
         env = self.ch.ch["env"]
         self.assertIn(("gateway", "gateway/src/main.cpp"), sites(env, "WORKSPACE_GATEWAY_SOCKET", "take"))
         self.assertIn(("start", "workspace-start.sh"), sites(env, "WORKSPACE_GATEWAY_SOCKET", "give"))
+        # 이름 머리 규칙 밖: apply.sh:67 tls_env=(RENDER_TLS_CERT=…) → render.sh:81 $RENDER_TLS_CERT
+        self.assertTrue(any(p == "gateway/nginx/render.sh" for _m, p in sites(env, "RENDER_TLS_CERT", "take")))
+        self.assertTrue(any(p == "gateway/nginx/apply.sh" for _m, p in sites(env, "RENDER_TLS_CERT", "give")))
+        # 시험의 env=dict(os.environ, CERT_IPS=…) → make-cert.sh:15 ${CERT_IPS-…}
+        self.assertTrue(any(p == "gateway/nginx/make-cert.sh" for _m, p in sites(env, "CERT_IPS", "take")))
+        # 반대쪽: 자기 파일에서 대입하는 셸 지역 변수·셸 내장 이름은 환경 변수가 아니다
+        names = {x.name for x in env.sites}
+        self.assertFalse(names & {"BASH_REMATCH", "PIPESTATUS", "CERT_DAYS"})
 
     def test_errcode_channel(self):
         ec = self.ch.ch["errcode"]

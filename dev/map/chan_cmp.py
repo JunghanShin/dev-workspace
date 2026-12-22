@@ -59,7 +59,7 @@ def _vals(rows, kind, key=None):
 
 
 TEST_RE = re.compile(r"(^|/)(test|tests)/|(^|/)test_[^/]*$|_test\.[a-z]+$|(^|/)dev/(check|e2e)|/io/common\.json$")
-SYSTEM_ENV = {"HOME", "HOSTNAME", "LOGNAME", "MAIL", "SHELL", "USER", "PATH", "PWD", "TERM", "LANG", "TMPDIR", "TZ"}
+from channels_misc import SYSTEM_ENV  # noqa: E402 — 정적 측정기와 같은 목록
 
 
 def _in_repo(inv, names):
@@ -99,6 +99,10 @@ def _sort_run_only(key, inv, run_only):
     return out
 
 
+SCHEMA_WORDS = {"type", "description", "additionalProperties", "properties", "patternProperties", "items", "required",
+                "enum", "minItems", "maxItems", "$ref", "default", "title"}
+
+
 def runtime_names(rows):
     http = set()
     for v in _vals(rows, "http"):
@@ -111,7 +115,8 @@ def runtime_names(rows):
         "env": {v for (k, d), vs in rows.items() if k == "env" and d == "get" for v in vs},
         "op": _vals(rows, "json", "op"),
         "cmd": _vals(rows, "json", "cmd"),
-        "topic": _vals(rows, "json", "topic"),
+        # "topics": {…} 의 첫 깊이 키 — JSON 스키마 낱말(스키마 파일의 "topics": {"type": …})은 주제가 아니다
+        "topic": _vals(rows, "json", "topic") - SCHEMA_WORDS,
         "event": _vals(rows, "json", "event") | codes,
         "errcode": codes,
         "sub": _vals(rows, "json", "sub") | _vals(rows, "json", "subscribe") | _vals(rows, "json", "event"),
@@ -120,7 +125,8 @@ def runtime_names(rows):
         "launch": _vals(rows, "exec"),
         "path": _vals(rows, "open"),
         "signal": sig,
-        "data": _vals(rows, "shm"),
+        # 데이터 버스: shm_open·memfd 이름, 그리고 버스 소켓 자리(default_socket(워커, 종류) → <종류>/<워커>.sock)의 종류 폴더
+        "data": _vals(rows, "shm") | {v.split("/")[-2] for v in _vals(rows, "open") if v.endswith(".sock") and v.count("/") >= 1},
     }
 
 
@@ -135,8 +141,10 @@ def _match(key, static, ch, name):
             if all(fnmatch.fnmatchcase(a, b) for a, b in zip(rp[-k:], sp[-k:])):
                 return True
         return False
-    if key == "launch":
-        return name in static or name.split("/")[-1] in static
+    if key == "launch":  # python3 -m unittest test_x 는 모듈 이름으로 온다 → test_x.py
+        last = name.split("/")[-1]
+        # 밖 프로그램은 정적 이름이 ext:<이름>(nginx·tegrastats …)
+        return name in static or last in static or (last + ".py") in static or ("ext:" + last) in static
     if key == "metric":  # <단계>_drops·stream_<송출>_fps·power_ 처럼 이름을 만들어 붙인 지표는 모양으로
         for st in static:
             if "<" in st or st.endswith("_"):
@@ -171,6 +179,8 @@ def compare(trace_dir, inv=None, C=None):
         seen_static = {s for s in static if any(_match(key, {s}, ch, r) for r in run)}
         run_only = {r for r in run if not _match(key, static, ch, r)}
         if key == "metric":  # 키 이름은 모든 JSON 키 — 지표 이름만 대조(실행에만 칸은 세지 않음)
+            run_only = set()
+        if key == "data":  # 소켓 종류 폴더(stream·cmd 등)는 데이터 버스가 아닐 수 있다 — 정적 이름과 맞은 것만 센다
             run_only = set()
         if key in ("event", "sub"):  # code·event 값은 event·errcode·sub 가 나눠 가짐 — 다른 통로 이름이면 실행에만이 아님
             others = {s.name for k in ("event", "errcode", "sub") for s in C.ch[k].sites}

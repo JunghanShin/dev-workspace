@@ -4,13 +4,13 @@
 // 줄(프로세스마다 파일 하나, 같은 줄은 한 번만): <갈래>\t<방향>\t<값>
 //   env  get  NAME               getenv
 //   json send|recv KEY=VALUE     소켓으로 오간 JSON 의 "op"·"cmd"·"code"·"event"·"topic"·"type"·"sub" 값,
-//                                주제 목록("topics" 등)의 글 원소는 topic=이름
+//                                주제 목록("topics" 등)의 글 원소와 스트림 묶음 "topics": {주제: …} 의 키는 topic=이름
 //   key  send|recv KEY           소켓으로 오간 JSON 의 모든 키 이름(지표 이름 등)
 //   http send|recv METHOD PATH   소켓으로 오간 HTTP 요청 줄
 //   exec run  NAME               execve 한 프로그램 이름(끝 이름)
 //   kill give SIGNO / sig take SIGNO   kill·signal·sigaction
 //   open file DIR/NAME           연 파일(끝 폴더/이름, 시스템 폴더는 뺌)
-//   shm  open NAME               shm_open
+//   shm  open NAME               shm_open·memfd_create
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
@@ -120,6 +120,26 @@ static void scan_json(const char* dir, const char* b, size_t n) {
           emit("json", dir, kv, m);
         }
         v = w;
+      }
+    }
+    // 스트림 묶음 {"topics": {"<주제>": {...}, …}} — 첫 깊이의 키가 주제
+    if (j < n && b[j] == '{' && ke - i - 1 == 6 && memcmp(b + i + 1, "topics", 6) == 0) {
+      int depth = 0;
+      for (size_t v = j; v < n && v - j < 4096; v++) {
+        if (b[v] == '{') depth++;
+        else if (b[v] == '}') { if (--depth == 0) break; }
+        else if (b[v] == '"' && depth == 1) {
+          size_t w = v + 1;
+          while (w < n && w - v < 80 && b[w] != '"') w++;
+          size_t x = w + 1;
+          while (x < n && b[x] == ' ') x++;
+          if (w < n && x < n && b[x] == ':' && w > v + 1) {
+            char kv[160];
+            int m = snprintf(kv, sizeof kv, "topic=%.*s", (int)(w - v - 1), b + v + 1);
+            emit("json", dir, kv, m);
+          }
+          v = w;  // 키·값 글자 안의 따옴표를 건너뜀(값 글자는 다음 바퀴에 같은 식으로 지남)
+        }
       }
     }
     if (j < n && b[j] == '"') {
@@ -243,26 +263,37 @@ static void note_exec(const char* path) {
   emit("exec", "run", b, strlen(b));
   busy = 0;
 }
+// env·셸·python 으로 띄운 것은 다음 인자(스크립트·프로그램)도: env X=1 prog · bash x.sh · python3 x.py ·
+// python3 -m unittest test_x(모듈과 그 뒤 시험 이름) — env 가 python3 을 execvp 로 띄워도 같은 규칙
+static void note_args(const char* p, char* const a[]) {
+  const char* b = strrchr(p, '/');
+  b = b ? b + 1 : p;
+  if (!(!strcmp(b, "env") || !strcmp(b, "bash") || !strcmp(b, "sh") || !strncmp(b, "python3", 7) || !strcmp(b, "timeout")))
+    return;
+  for (int i = 1; a[i]; i++) {
+    if (!strcmp(a[i], "-c")) break;  // 글로 준 코드
+    if (!strcmp(a[i], "-m") && a[i + 1]) {
+      note_exec(a[i + 1]);
+      if (!strcmp(a[i + 1], "unittest"))
+        for (int j = i + 2; a[j]; j++)
+          if (a[j][0] != '-') note_exec(a[j]);
+      break;
+    }
+    if (a[i][0] == '-' || strchr(a[i], '=') || (i == 1 && !strcmp(b, "timeout"))) continue;
+    note_exec(a[i]);
+    break;
+  }
+}
 int execve(const char* p, char* const a[], char* const e[]) {
   REAL(execve, int, const char*, char* const*, char* const*)
   note_exec(p);
-  // env·셸·python 으로 띄운 것은 다음 인자(스크립트·프로그램)도: env X=1 prog · bash x.sh · python3 x.py
-  const char* b = strrchr(p, '/');
-  b = b ? b + 1 : p;
-  if (!strcmp(b, "env") || !strcmp(b, "bash") || !strcmp(b, "sh") || !strncmp(b, "python3", 7) || !strcmp(b, "timeout")) {
-    for (int i = 1; a[i]; i++) {
-      if (!strcmp(a[i], "-c")) break;  // 글로 준 코드
-      if (!strcmp(a[i], "-m") && a[i + 1]) { note_exec(a[i + 1]); break; }
-      if (a[i][0] == '-' || strchr(a[i], '=') || (i == 1 && !strcmp(b, "timeout"))) continue;
-      note_exec(a[i]);
-      break;
-    }
-  }
+  note_args(p, a);
   return real_execve(p, a, e);
 }
 int execvp(const char* p, char* const a[]) {
   REAL(execvp, int, const char*, char* const*)
   note_exec(p);
+  note_args(p, a);
   return real_execvp(p, a);
 }
 
@@ -342,6 +373,11 @@ FILE* fopen(const char* p, const char* m) {
   REAL(fopen, FILE*, const char*, const char*)
   note_open(p);
   return real_fopen(p, m);
+}
+int memfd_create(const char* n, unsigned int f) {  // 데이터 버스(libframebus)는 memfd 로 공유 메모리를 만든다
+  REAL(memfd_create, int, const char*, unsigned int)
+  if (!busy && n) { busy = 1; emit("shm", "open", n, strlen(n)); busy = 0; }
+  return real_memfd_create(n, f);
 }
 int shm_open(const char* n, int f, mode_t m) {
   REAL(shm_open, int, const char*, int, mode_t)

@@ -5,6 +5,7 @@
 // 선(how): name(같은 파일·감싼 함수의 이름) · import(다른 파일 export) · ns(import * as m 의 m.f) · obj(맨 위 객체 속성) ·
 //          this(클래스 메서드) · ctx(shell.js 가 패널에 넘기는 ctx 객체의 속성) · dynamic(동적 import 후보 파일의 export) ·
 //          iife · ref(함수를 값으로 넘김 — 콜백 등록) · defines(품은 함수 → 안쪽 함수)
+// 매개변수로 받은 콜백(callback): act(label, fn) 안 fn() → 부르는 자리들이 그 칸에 넘긴 함수
 // 매개변수로 받은 화면 도구(ctx.ui·h 를 도우미에 넘김) — 부르는 자리가 모두 같은 도구를 넘길 때만
 // 만들기 함수가 돌려준 값의 메서드(factory): const r = readout(); r.set() · els.x = makeCard(); els.x.show() → readout.<locals>.r.set
 // 못 이은 자리(shape): param_call(매개변수로 받은 함수) · member_unknown · builtin_like(흔한 DOM·배열·문자열 메서드 이름) ·
@@ -239,13 +240,32 @@ function collectParams(p, set) {
 function lookup(F, scope, name) {
   for (let s = scope; s; s = s.parent) {
     if (Object.prototype.hasOwnProperty.call(s.names, name)) return s.names[name];
-    if (s.params.has(name)) return paramAsCtx(s, name) || { kind: "param" };
+    if (s.params.has(name)) return paramAsCtx(s, name) || { kind: "param", scope: s, name };
   }
   return null;
 }
 
 // 매개변수로 받은 화면 도구: 부르는 자리가 모두 같은 ctx 도구(ctx.ui · const { h } = ctx)를 그 칸에 넘기면 그 도구로 본다
 const paramCtx = new Map();  // 함수 id → [칸마다 ctx 키 | false(엇갈림)]
+const paramFns = new Map();  // 함수 id → [칸마다 넘겨받은 함수 id 집합] — 매개변수로 받은 콜백 fn() 의 대상
+// 칸마다 넘긴 값 {F, scope, a} 를 모아 두고 물을 때 푼다: 함수 글자·이름·ctx 도구, 받은 매개변수를 또 넘기면 그쪽으로(전달)
+function paramCallees(b, depth) {
+  if (!b || !b.scope || !b.scope.fnId || !paramFns.has(b.scope.fnId) || (depth || 0) > 6) return [];
+  const i = b.scope.fnAst.params.findIndex((p) => (p.type === "Identifier" ? p : p.type === "AssignmentPattern" ? p.left : {}).name === b.name);
+  const out = new Set();
+  for (const { F, scope, a } of (i >= 0 && paramFns.get(b.scope.fnId)[i]) || []) {
+    if (isFn(a)) { const t = F.fnOf.get(a); if (t) out.add(t); continue; }
+    if (a.type === "Identifier") {
+      const b2 = lookup(F, scope, a.name);
+      if (b2 && b2.kind === "param") for (const t of paramCallees(b2, (depth || 0) + 1)) out.add(t);
+      else { const t = bindingTarget(F, b2); if (t) out.add(t); }
+    } else if (a.type === "MemberExpression" && !a.computed && a.object.type === "Identifier" && a.object.name === CTX_PARAM) {
+      const cp = ctxProps[a.property.name];
+      if (cp && cp.id) out.add(cp.id);
+    }
+  }
+  return [...out];
+}
 function paramAsCtx(s, name) {
   if (!s.fnId || !paramCtx.has(s.fnId)) return null;
   const i = s.fnAst.params.findIndex((p) => p.type === "Identifier" && p.name === name);
@@ -346,10 +366,13 @@ for (const F of Object.values(files)) {
   (function pc(n, scope) {
     if (!n || typeof n.type !== "string") return;
     if (F.fnOf.has(n)) scope = F.scopes.get(n) || scope;
-    if (n.type === "CallExpression" && n.callee.type === "Identifier") {
-      const t = bindingTarget(F, lookup(F, scope, n.callee.name));
+    if (n.type === "CallExpression") {
+      const t = simpleCallee(F, scope, n);  // act(…) · ctx.act(…) · ui.x(…)
       if (t) {
         const row = paramCtx.get(t) || [];
+        const fr = paramFns.get(t) || [];
+        n.arguments.forEach((a, i) => { (fr[i] = fr[i] || []).push({ F, scope, a }); });
+        paramFns.set(t, fr);
         n.arguments.forEach((a, i) => {
           let key = null;
           if (a.type === "Identifier") { const b = lookup(F, scope, a.name); if (b && b.kind === "ctxprop") key = b.key; }
@@ -382,6 +405,7 @@ function simpleCallee(F, scope, call) {  // 이름·ns·ctx 도구만(값 흐름
   const c = call.callee;
   if (c.type === "Identifier") return bindingTarget(F, lookup(F, scope, c.name));
   if (c.type === "MemberExpression" && !c.computed && c.object.type === "Identifier") {
+    if (c.object.name === CTX_PARAM && ctxProps[c.property.name] && ctxProps[c.property.name].id) return ctxProps[c.property.name].id;
     let b = lookup(F, scope, c.object.name);
     if (b && b.kind === "ctxprop" && ctxProps[b.key] && ctxProps[b.key].ns) b = { kind: "ns", file: ctxProps[b.key].ns };
     if (b && b.kind === "ns") return exportTarget(b.file, c.property.name);
@@ -459,7 +483,11 @@ for (const file of Object.keys(files)) {
         if (GLOBALS.has(c.name)) { ext++; return; }
         return miss("name_unknown", n, c.name, owner);
       }
-      if (b.kind === "param") return miss("param_call", n, c.name + "()", owner);
+      if (b.kind === "param") {
+        const ts = paramCallees(b);
+        if (ts.length) { for (const t of ts) edge(owner, t, "callback"); return; }
+        return miss("param_call", n, c.name + "()", owner);
+      }
       if (b.kind === "ctxprop" && !(ctxProps[b.key] && ctxProps[b.key].id)) return miss("member_unknown", n, "ctx." + b.key + "()", owner);
       const t = bindingTarget(F, b);
       if (t) return edge(owner, t, b.kind === "import" ? "import" : "name");

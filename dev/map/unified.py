@@ -5,7 +5,8 @@
   파일      모든 우리 파일 `path::<module>` — Python·JS 는 맨 위 코드, C++·셸·CMake·JSON·설정은 파일 자체
   통로 마디 `통로:<종류>:<이름>` — 주는 함수 → 마디 → 받는 함수. 부르기 선과 섞지 않는다(chan_edges)
 선(how) — 부르기: callgraph 의 것 + 셸 name(함수 부르기)
-          파일: include·import·cmake(add_subdirectory)·builds(CMake 가 소스를 빌드)·defines(파일 → 그 안 함수)
+          파일: include·import·cmake(add_subdirectory)·builds(CMake 가 소스를 빌드)·defines(파일 → 그 안 함수)·
+                generated(CMake 가 만들어 넣는 코드가 부르는 함수)
           script_ref: 셸 글에 다른 스크립트 이름이 나옴(대개 실행, 일부는 안내 글·주석 — 실행인지는 가르지 않는다)
           통로: give·take·decl, launch 마디 → 그 실행 파일의 main(entry)
 """
@@ -210,6 +211,12 @@ def _cmake(U, inv):
                         U.exe_sources[m.group(2)].add(src)
                 else:
                     U.miss["cmake.source_missing"].append((f.path, line, tok))
+        # CMake 가 만들어 넣는 C++ 코드(string(APPEND src "… worker::register_io_files(kFiles) …")): 만든 코드가 부르는 함수
+        for m in re.finditer(r'string\(APPEND\s+\w+\s+"((?:[^"\\]|\\.)*)"', text):
+            for q in re.finditer(r"((?:\w+::)+\w+)\s*\(", m.group(1)):
+                for nid, n in U.nodes.items():
+                    if n.get("lang") == "cpp" and n.get("name") == q.group(1) and n.get("kind") not in ("file", "channel"):
+                        U.edges[(file_id(f.path), nid, "generated")] += 1
 
 
 def _channels(U, inv):

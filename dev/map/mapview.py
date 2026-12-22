@@ -10,8 +10,10 @@ X 는 노드 id 또는 id 의 일부(여럿이면 목록).
 """
 import collections
 import json
+import os
 import re
 
+import inventory
 import observed
 import unified
 
@@ -79,6 +81,30 @@ def path(U, a, b):
     return "길 없음"
 
 
+PY_PROTOCOL = {"fileno", "__enter__", "__exit__", "__iter__", "__next__", "__len__", "__call__", "__del__"}
+
+
+# 워커 폴더에 복사해 쓰는 라이브러리(머리말이 그렇게 말함) — 밑줄 없는 이름은 사용자 워커가 부르는 공개 입구
+PUBLIC_PY_LIBS = {"workers/_template/python/workspace_worker.py"}
+_LINES = {}
+
+
+def _public_api(n):
+    f, ln, name = n.get("file", ""), n.get("line", 0), n.get("name", "")
+    if n.get("lang") == "py":
+        return f in PUBLIC_PY_LIBS and not any(p.startswith("_") for p in name.split("."))
+    if n.get("lang") == "js" and ln:
+        if f not in _LINES:
+            try:
+                with open(os.path.join(inventory.ROOT, f), encoding="utf-8", errors="replace") as fh:
+                    _LINES[f] = fh.read().split("\n")
+            except OSError:
+                _LINES[f] = []
+        src = _LINES[f][ln - 1] if 0 < ln <= len(_LINES[f]) else ""
+        return src.lstrip().startswith("export ")
+    return False
+
+
 def orphans(U):
     """함수 노드 가운데 들어오는 선(부르기·통로·ref·observed)이 없는 것 → 칸."""
     _, inc = adjacency(U)
@@ -110,8 +136,14 @@ def orphans(U):
             k = "js_anon"  # 이름 없는 함수(콜백) — 넘겨받는 쪽(DOM·Promise)이 부름
         elif n.get("lang") == "py" and ".<locals>." in name:
             k = "py_inner"
+        elif n.get("lang") == "py" and name.split(".")[-1] in PY_PROTOCOL:
+            k = "entry"  # 파이썬 약속 이름(fileno 는 select·selectors 가 부름)
+        elif _public_api(n):
+            k = "public_api"  # 밖(사용자 워커·패널)이 쓰라고 내놓은 함수 — JS export, 워커 폴더에 복사해 쓰는 Python 도우미
         else:
-            k = "none"  # 저장소 안 어디서도 안 부르는 함수 — 죽은 코드 후보 또는 정적이 못 본 부르기
+            # 저장소 안 어디서도 안 부르는 함수 — 바깥 워커용 공개 입구이거나 죽은 코드 후보.
+            # C++ 는 linux/refscan.py(모든 TU 의 clang 참조)로, JS·Python 은 이름 grep 으로 "못 본 부르기" 가 없음을 확인했다
+            k = "no_caller"
         kinds[k].append(nid)
     return kinds
 
@@ -122,8 +154,8 @@ def orphan_report(U, verbose=False):
     out = [f"들어오는 선 없는 함수: {sum(len(v) for v in kinds.values())} / 함수 {fn}"]
     for k, v in sorted(kinds.items(), key=lambda x: -len(x[1])):
         out.append(f"  {k:12} {len(v)}")
-        if verbose or k == "none":
-            for nid in sorted(v)[: (60 if k == "none" else 10)]:
+        if verbose or k == "no_caller":
+            for nid in sorted(v)[: (80 if k == "no_caller" else 10)]:
                 n = U.nodes[nid]
                 out.append(f"      {n.get('file')}:{n.get('line')}  {n.get('name')}")
     return "\n".join(out)
