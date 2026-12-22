@@ -162,3 +162,78 @@ document.getElementById('res').innerHTML=hits.map(i=>`<div>${{link(i)}} <span cl
         f.write(page)
     return len(nodes), len(edges)
 
+
+
+NOT_A_CALL = {"defines", "include", "cmake", "builds"}  # 파일 선 — 모듈 사이 부르기로 세지 않는다(모듈 지도가 따로 셈)
+
+
+def module_trial(U):
+    """스튜디오 module_trial 과 같은 뜻: 모듈마다 함수 수·안 선·나감·들어옴·남과 같이 쓰는 통로 마디,
+    떼면 끊기는 것(경계를 넘는 부르기 + 같이 쓰는 통로), 옮길 후보(자기 모듈보다 다른 한 모듈과 두 배 넘게,
+    바깥 이웃의 60% 이상을 잇는 함수)."""
+    mod = lambda n: U.nodes.get(n, {}).get("module") or "?"
+    out = {}
+
+    def m_(name):
+        return out.setdefault(name, {"fn": 0, "inner": 0, "out": collections.Counter(), "in": collections.Counter(),
+                                     "shared": set(), "move": []})
+    for n, v in U.nodes.items():
+        if v.get("kind") not in ("file", "channel"):
+            m_(mod(n))["fn"] += 1
+    per_fn = collections.defaultdict(collections.Counter)
+    for (a, b, k) in U.edges:
+        if k in NOT_A_CALL or a == b or a not in U.nodes or b not in U.nodes:
+            continue
+        ma, mb = mod(a), mod(b)
+        if ma == mb:
+            m_(ma)["inner"] += 1
+        else:
+            m_(ma)["out"][mb] += 1
+            m_(mb)["in"][ma] += 1
+        per_fn[a][mb] += 1
+        per_fn[b][ma] += 1
+    hub_mods = collections.defaultdict(set)
+    hub_fns = collections.defaultdict(set)
+    for (a, b, k) in U.chan_edges:
+        hub, fn = (b, a) if b.startswith("통로:") else (a, b)
+        hub_mods[hub].add(mod(fn))
+        hub_fns[hub].add(fn)
+    for h, ms in hub_mods.items():
+        if len(ms) > 1:
+            for m in ms:
+                m_(m)["shared"].add(h)
+            for fn in hub_fns[h]:
+                for m in ms - {mod(fn)}:
+                    per_fn[fn][m] += 1
+    for fn, nb in per_fn.items():
+        nm = U.nodes[fn].get("name") or ""
+        last = re.split(r"::|\.", nm)[-1]
+        parts = nm.split("::")
+        if U.nodes[fn].get("kind") in ("file", "channel") or U.nodes[fn].get("virtual") or nm == "main" or \
+                last.startswith("~") or (len(parts) >= 2 and parts[-1].split("<")[0] == parts[-2].split("<")[0]) or \
+                ENTRY_NAMES.search(nm) or re.search(r"(^|\.)(default\.)?(mount|unmount)$", nm):
+            continue  # 가상 메서드(틀이 부르는 인터페이스 구현)·main·생성자·소멸자·패널 mount 같은 진입점은 옮길 것이 아니다
+        own = mod(fn)
+        outside = {m: c for m, c in nb.items() if m != own}
+        if not outside:
+            continue
+        top, c = max(outside.items(), key=lambda x: x[1])
+        if c > 2 * nb.get(own, 0) and c >= 0.6 * sum(outside.values()) and c >= 2:
+            m_(own)["move"].append((fn, top, c, nb.get(own, 0)))
+    return out
+
+
+def trial_report(U, verbose=False):
+    t = module_trial(U)
+    rows = ["| 모듈 | 함수 | 안 선 | 나감 | 들어옴 | 같이 쓰는 통로 | 떼면 끊기는 것 | 옮길 후보 |", "|---|---|---|---|---|---|---|---|"]
+    for m, v in sorted(t.items(), key=lambda x: -x[1]["fn"]):
+        cut = sum(v["out"].values()) + sum(v["in"].values()) + len(v["shared"])
+        rows.append(f"| {m} | {v['fn']} | {v['inner']} | {sum(v['out'].values())} | {sum(v['in'].values())} | "
+                    f"{len(v['shared'])} | {cut} | {len(v['move'])} |")
+    if verbose:
+        for m, v in sorted(t.items()):
+            if v["move"]:
+                rows.append(f"\n{m} 옮길 후보:")
+                for fn, top, c, own in sorted(v["move"], key=lambda x: -x[2])[:15]:
+                    rows.append(f"  {U.nodes[fn].get('name')} ({U.nodes[fn].get('file')}) → {top}: 그쪽 {c} · 자기 {own}")
+    return "\n".join(rows)

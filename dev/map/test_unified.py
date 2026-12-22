@@ -94,6 +94,114 @@ class Pieces(unittest.TestCase):
         self.assertIn("ui/web/kit.js::block", mapview.orphans(self.U)["none"])
 
 
+    def test_cpp_implicit_dtor_and_template_member(self):
+        # manager/src/store.cpp StoreThread 는 BoundedQueue 멤버를 가진다: 소멸자 몸 뒤 멤버 소멸(암묵)
+        e = names(self.U)
+        self.assertIn(("pm::StoreThread::~StoreThread", "worker::BoundedQueue::~BoundedQueue<T>"), e)
+        # stage.hpp:198 Input<T>::wake_fd 의 q_.wake_fd() — 틀 안 의존 부르기를 틀의 같은 이름 메서드로
+        self.assertIn(("worker::Input::wake_fd", "worker::BoundedQueue::wake_fd"), e)
+
+    def test_channel_site_line_after_blank_and_comment(self):
+        # dev/workspace-dev.sh 의 MGR_BIN="${WORKSPACE_MANAGER_BIN:-}" — 빈 줄·주석 뒤라도 그 줄에, 함수 밖(<module>)에 붙는다
+        with open(os.path.join(inventory.ROOT, "dev/workspace-dev.sh"), encoding="utf-8") as fh:
+            want = 1 + next(i for i, ln in enumerate(fh) if ln.startswith('MGR_BIN="${WORKSPACE_MANAGER_BIN'))
+        import channels
+        sites = [s for s in channels.build(INV).ch["env"].sites
+                 if s.path == "dev/workspace-dev.sh" and s.name == "WORKSPACE_MANAGER_BIN" and s.role == "take"]
+        self.assertEqual([s.line for s in sites], [want])
+        takers = {b for (a, b, k) in self.U.chan_edges if a == "통로:env:WORKSPACE_MANAGER_BIN" and k == "take"}
+        self.assertIn("dev/workspace-dev.sh::<module>", takers)
+        self.assertNotIn("dev/workspace-dev.sh::start", takers)
+
+    def test_strip_keeps_lines(self):
+        import channels_base as cb
+        t = "a=1\n\n# 주석\nb=2  # 끝 주석\n\n\n    # 들여쓴 주석\nc=3\n"
+        for strip in (cb.strip_sh, cb.strip_py):
+            u = strip(t)
+            self.assertEqual(u.count("\n"), t.count("\n"))
+            self.assertEqual(cb._ln(u, u.index("c=3")), 8)
+
+    def test_module_trial_skips_ctor_dtor_entry(self):
+        r = mapview.module_trial(self.U)
+        moved = {self.U.nodes[fn]["name"] for m in r.values() for (fn, _to, _a, _b) in m.get("move", [])}
+        self.assertTrue(moved)
+        self.assertFalse([f for f in moved if "::~" in f or f.endswith("default.mount") or f == "main"])
+
+    def test_js_trace_counts_static_pair(self):
+        import js_trace
+        # shell.js 안에서 kit.js 를 부르는 정적 선 하나를 골라, 기록 한 줄로 '실행이 지난 정적 선' 1 이 되는지
+        js = {n for n, v in self.U.nodes.items() if v.get("lang") == "js" and v.get("kind") != "file"}
+        a, b = next((a, b) for (a, b, k) in sorted(self.U.edges) if k != "defines" and a in js and b in js
+                    and a.startswith("ui/web/shell.js::") and b.startswith("ui/web/kit.js::"))
+        na, nb = self.U.nodes[a], self.U.nodes[b]
+        site = next(ln for ln in range(na["line"], na["end"] + 1) if self.U.node_at(na["file"], ln) == a and
+                    not any(self.U.nodes[x]["line"] == ln for x in js if self.U.nodes[x]["file"] == na["file"] and x != a))
+        r = js_trace.compare(self.U, {"rec": [f"{na['file']}:{site}|{nb['file']}:{nb['line']}"],
+                                      "ran": [f"{nb['file']}:{nb['line']}"]}, INV)
+        self.assertEqual((r["ran"], r["run"]), (1, 1))
+        self.assertIn(r["static_seen"] + r["run_only"], (1,))
+
+
+class ChanTrace(unittest.TestCase):
+    """통로 실행 대조(chan_cmp) — 기록 몇 줄로 대조 규칙을 본다."""
+
+    def test_rows(self):
+        import chan_cmp
+        tmp = tempfile.mkdtemp(prefix="dwmap-chan-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, "k-1-gateway.txt"), "w") as fh:
+            fh.write("json\tsend\top=set_autostart\nopen\tfile\tcmd/config-manager.sock\nsig\ttake\t17\n"
+                     "env\tget\tWORKSPACE_DATA\nenv\tget\tHOME\nmkey\tsend\tconfig_snapshots\n")
+        with open(os.path.join(tmp, "k-2-bash.txt"), "w") as fh:
+            fh.write("sig\ttake\t3\n")  # 셸이 받은 신호 — 우리 것 아님
+        rows, procs = chan_cmp.compare(tmp, INV)
+        r = {x["key"]: x for x in rows}
+        self.assertEqual(procs, (2, 1))
+        self.assertNotIn("set_autostart", r["op"]["unseen"])
+        self.assertNotIn("run/cmd/*.sock", r["path"]["unseen"])  # 끝 두 마디로 비교
+        self.assertNotIn("SIGCHLD", r["signal"]["unseen"])
+        self.assertEqual(r["signal"]["run"], 1)  # bash 의 신호 3 은 세지 않음
+        self.assertIn("HOME", r["env"]["run_only"]["system"])
+        self.assertNotIn("config_snapshots", r["metric"]["unseen"])
+
+
+class SabotageMeters(unittest.TestCase):
+    """새 측정 규칙의 사보타주: 고치기 전 모양으로 되돌리거나 기록을 틀면 시험이 잡는다."""
+
+    def test_old_strip_regex_shifts_lines(self):
+        import re
+        old = lambda t: re.sub(r"(?m)^\s*#[^\n]*|\s#\s[^\n]*", "", t)  # 고치기 전 strip_sh
+        t = "a=1\n\n# 주석\nc=3\n"
+        self.assertNotEqual(old(t).count("\n"), t.count("\n"))
+
+    def test_chan_renamed_op_is_unseen(self):
+        import chan_cmp
+        tmp = tempfile.mkdtemp(prefix="dwmap-chan-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, "k-1-gateway.txt"), "w") as fh:
+            fh.write("json\tsend\top=set_autostartX\n")
+        r = {x["key"]: x for x in chan_cmp.compare(tmp, INV)[0]}
+        self.assertIn("set_autostart", r["op"]["unseen"])
+        self.assertEqual(sum(len(v) for v in r["op"]["run_only"].values()), 1)
+
+    def test_js_trace_reversed_pair_is_run_only(self):
+        import js_trace
+        U = mapview.load(with_observed=False)
+        js = {n for n, v in U.nodes.items() if v.get("lang") == "js" and v.get("kind") != "file"}
+        pairs = {(x, y) for (x, y, _k) in U.edges}
+
+        def site_in(n):
+            v = U.nodes[n]
+            return next((ln for ln in range(v["line"] + 1, v["end"] + 1) if U.node_at(v["file"], ln) == n and
+                         not any(U.nodes[x]["line"] == ln for x in js if U.nodes[x]["file"] == v["file"])), None)
+        a, b, site = next((a, b, site_in(b)) for (a, b, k) in sorted(U.edges) if k != "defines" and a in js and b in js
+                          and a.startswith("ui/web/shell.js::") and b.startswith("ui/web/kit.js::") and (b, a) not in pairs
+                          and site_in(b))
+        nb, na = U.nodes[b], U.nodes[a]
+        r = js_trace.compare(U, {"rec": [f"{nb['file']}:{site}|{na['file']}:{na['line']}"], "ran": []}, INV)
+        self.assertEqual((r["static_seen"], r["run_only"]), (0, 1))
+
+
 class Sabotage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

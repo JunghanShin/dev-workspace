@@ -13,13 +13,22 @@ def _ln(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
+def _mln(text, m):
+    """맞은 자리의 줄: 첫 잡힌 묶음(이름)의 줄. 앞 경계 [\\s;&(] 가 줄바꿈을 먹으면 m.start() 는 윗줄이다."""
+    for i in range(1, (m.lastindex or 0) + 1):
+        if m.start(i) >= 0:
+            return _ln(text, m.start(i))
+    return _ln(text, m.start())
+
+
 def strip_cpp(text):
     text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
     return re.sub(r"(?<![:\"'])//[^\n]*", "", text)
 
 
 def strip_py(text):
-    return re.sub(r"(?m)^\s*#[^\n]*", "", text)
+    # [ \t]* 이지 \s* 가 아니다: \s 는 줄바꿈까지 먹어 빈 줄 뒤 주석이면 줄 번호가 당겨진다
+    return re.sub(r"(?m)^[ \t]*#[^\n]*", "", text)
 
 
 def strip_js(text):
@@ -28,7 +37,7 @@ def strip_js(text):
 
 
 def strip_sh(text):
-    return re.sub(r"(?m)^\s*#[^\n]*|\s#\s[^\n]*", "", text)
+    return re.sub(r"(?m)^[ \t]*#[^\n]*|[ \t]#[ \t][^\n]*", "", text)
 
 
 class Channel:

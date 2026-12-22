@@ -15,6 +15,11 @@
   dependent    템플릿 안의 의존 이름(인스턴스마다 다름)
   unknown      그 밖(참조를 못 얻음)
   nodef        우리 코드에 선언만 있고 몸을 못 찾음(헤더만 본 TU 등)
+암묵 부르기(문법이 부름):
+  implicit_dtor  지역 값·delete·소멸자 몸 뒤 멤버·기반 소멸 → 우리 소멸자(표준 틀은 틀 인자 형으로, 인스턴스는 원래 틀로)
+  implicit_ctor  생성자가 초기화 목록에 없는 멤버를 기본 생성 → 그 멤버 형의 기본 생성자
+  template_member 틀 안 의존 부르기(obj.m()·this->m()) → 그 틀의 같은 이름 메서드(이름으로, 겹치면 모두)
+  생성자의 멤버 기본 초기화 식은 각 생성자가 부르는 것으로 센다. operator new/delete 교체는 링크 때 정해져 잇지 않음.
 """
 import argparse
 import collections
@@ -29,6 +34,14 @@ import inventory  # noqa: E402
 import clang.cindex as ci  # noqa: E402
 
 ci.Config.set_library_file(os.environ.get("LIBCLANG", "/usr/lib/llvm-14/lib/libclang.so.1"))
+
+
+def specialized(c):
+    """틀 인스턴스(BoundedQueue<std::string>) → 원래 틀(BoundedQueue<T>) 커서, 없으면 None."""
+    f = ci.conf.lib.clang_getSpecializedCursorTemplate
+    f.argtypes, f.restype = [ci.Cursor], ci.Cursor
+    t = f(c)
+    return None if t is None or t.kind.is_invalid() else t
 K = ci.CursorKind
 FUNC_KINDS = {K.FUNCTION_DECL, K.CXX_METHOD, K.CONSTRUCTOR, K.DESTRUCTOR, K.FUNCTION_TEMPLATE, K.CONVERSION_FUNCTION}
 
@@ -115,6 +128,49 @@ def main():
                           "kind": c.kind.name, "virtual": bool(c.kind == K.CXX_METHOD and c.is_virtual_method())}
         return usr
 
+    def class_of_type(t):
+        decl = t.get_canonical().get_declaration() if t is not None else None
+        if decl is None or decl.kind.is_invalid():
+            decl = t.get_declaration() if t is not None else None
+        if decl is None or decl.kind.is_invalid():
+            return None
+        if decl.kind not in CLASSISH:
+            return None
+        tm = specialized(decl) if decl.kind != K.CLASS_TEMPLATE else None
+        return tm or decl
+
+    def methods_named(cls, name):
+        if cls is None or cls.location.file is None or rel(cls.location.file.name) is None:
+            return []
+        return [x for x in cls.get_children() if x.kind in (K.CXX_METHOD, K.FUNCTION_TEMPLATE, K.CONSTRUCTOR)
+                and x.spelling == name]
+
+    def dependent_targets(call, owner_cur):
+        """틀 안의 의존 부르기: obj.m(…)·this->m(…)·m(…) 을 그 틀의 같은 이름 메서드들로(인스턴스와 무관하게 이름으로)."""
+        kids = list(call.get_children())
+        if not kids:
+            return []
+        head = kids[0]
+        while head.kind == K.UNEXPOSED_EXPR and list(head.get_children()):
+            head = list(head.get_children())[0]
+        name = head.spelling or call.spelling
+        if not name and head.kind == K.MEMBER_REF_EXPR:  # 의존 멤버 이름은 커서에 안 실림 — 토큰 끝 이름
+            toks = [t.spelling for t in head.get_tokens()]
+            name = toks[-1] if toks and (toks[-1][:1].isalpha() or toks[-1][:1] == "_") else ""
+        if not name:
+            return []
+        if head.kind == K.MEMBER_REF_EXPR:
+            base = list(head.get_children())
+            if base and base[0].kind != K.CXX_THIS_EXPR:
+                t = base[0].type
+                if t.kind == ci.TypeKind.POINTER:
+                    t = t.get_pointee()
+                return methods_named(class_of_type(t), name)
+        cls = owner_cur.semantic_parent if owner_cur is not None else None
+        while cls is not None and cls.kind not in CLASSISH and cls.kind != K.TRANSLATION_UNIT:
+            cls = cls.semantic_parent
+        return methods_named(cls if cls is not None and cls.kind in CLASSISH else None, name)
+
     def callee_shape(call):
         ref = call.referenced
         if ref is None:
@@ -133,6 +189,75 @@ def main():
             return "callable", ref
         return "unknown", ref
 
+    TK = ci.TypeKind
+    CLASSISH = (K.CLASS_DECL, K.STRUCT_DECL, K.CLASS_TEMPLATE, K.UNION_DECL)
+
+    def user_dtor(decl):
+        for x in decl.get_children():
+            if x.kind == K.DESTRUCTOR:
+                return x
+        return None
+
+    def dtors_of(t, seen=None, members=True):
+        """이 형의 값이 사라질 때 불리는 우리 소멸자 usr 들(암묵 소멸자는 펼쳐 멤버·기반으로, 표준 틀은 틀 인자로)."""
+        seen = set() if seen is None else seen
+        t = t.get_canonical()
+        if t.kind in (TK.POINTER, TK.LVALUEREFERENCE, TK.RVALUEREFERENCE, TK.MEMBERPOINTER):
+            return []
+        if t.kind in (TK.CONSTANTARRAY, TK.INCOMPLETEARRAY):
+            return dtors_of(t.element_type, seen, members)
+        decl = t.get_declaration()
+        if decl is None or decl.kind not in CLASSISH and decl.kind != K.TYPEDEF_DECL:
+            return []
+        key = decl.get_usr() or t.spelling
+        if key in seen:
+            return []
+        seen.add(key)
+        out = []
+        ours = decl.location.file is not None and rel(decl.location.file.name) is not None
+        tmpl = specialized(decl) if ours and decl.kind != K.CLASS_TEMPLATE else None
+        if tmpl is not None and user_dtor(decl) is None:
+            decl = tmpl  # 인스턴스에는 소멸자 커서가 안 보임 — 틀의 것으로
+        if ours:
+            d = user_dtor(decl)
+            if d is not None:
+                return [d.get_usr()]  # 사용자 소멸자 — 멤버·기반 소멸은 그 소멸자에서 잇는다(member_dtors)
+            if members:
+                out += member_dtors(decl, seen)
+        for i in range(max(t.get_num_template_arguments(), 0)):  # unique_ptr<T>·vector<T>·optional<T> 가 T 를 없앤다
+            a = t.get_template_argument_type(i)
+            if a.kind != TK.INVALID:
+                pointee = a.get_pointee() if a.kind == TK.POINTER else None
+                out += dtors_of(a, seen) if pointee is None else []
+        return out
+
+    def default_ctors(t):
+        t = t.get_canonical()
+        if t.kind in (TK.CONSTANTARRAY,):
+            t = t.element_type
+        cls = class_of_type(t)
+        if cls is None or cls.location.file is None or rel(cls.location.file.name) is None:
+            return []
+        return [x.get_usr() for x in cls.get_children()
+                if x.kind == K.CONSTRUCTOR and all(any(c.kind not in (K.TYPE_REF, K.NAMESPACE_REF, K.TEMPLATE_REF)
+                                                       for c in a.get_children()) for a in x.get_arguments())]
+
+    def member_dtors(decl, seen=None):
+        seen = set() if seen is None else seen
+        out = []
+        for x in decl.get_children():
+            if x.kind == K.FIELD_DECL:
+                out += dtors_of(x.type, seen)
+            elif x.kind == K.CXX_BASE_SPECIFIER:
+                out += dtors_of(x.type, seen)
+        return out
+
+    cur_fn = [None]  # 지금 걷는 함수 커서(의존 이름을 품은 틀 찾기)
+
+    def implicit_edge(owner, usr, kind):
+        raw_edges[(owner, usr, None, kind)] += 1
+        shapes[kind] += 1
+
     def callee_refs(c, out):
         if c.kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
             out.add(c.hash)
@@ -143,6 +268,19 @@ def main():
 
     def walk_body(c, owner):
         for ch in c.get_children():
+            if ch.kind == K.VAR_DECL:  # 지역 값은 범위 끝에서 소멸(정적은 이 부르기를 글로 볼 수 없어 형으로 잇는다)
+                for u in dtors_of(ch.type):
+                    implicit_edge(owner, u, "implicit_dtor")
+            elif ch.kind == K.CXX_DELETE_EXPR:
+                kids = list(ch.get_children())
+                if kids and kids[0].type.kind == TK.POINTER:
+                    for u in dtors_of(kids[0].type.get_pointee()):
+                        implicit_edge(owner, u, "implicit_dtor")
+            elif ch.kind in (K.CLASS_DECL, K.STRUCT_DECL) and ch.is_definition():
+                visit_local_class(ch)  # 함수 안 구조체(범위 가드 등)의 메서드·소멸자도 노드로
+                continue
+            elif ch.kind in (K.CXX_NEW_EXPR, ):
+                shapes["alloc_expr"] += 1  # 전역 operator new/delete 교체(시험의 할당 세기)는 링크 때 정해짐 — 실행 장부로만
             if ch.kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR) and ch.hash not in skip:
                 ref = ch.referenced
                 if ref is not None and ref.kind in FUNC_KINDS and not ref.spelling.startswith("operator"):
@@ -171,6 +309,12 @@ def main():
                         kind = "virtual" if virt else "direct"
                         raw_edges[(owner, tgt, r if defn.is_definition() else None, kind)] += 1
                         shapes[kind] += 1
+                elif shape in ("dependent", "unknown") and dependent_targets(ch, cur_fn[0]):
+                    for m in dependent_targets(ch, cur_fn[0]):
+                        r2 = rel(m.location.file.name)
+                        decl_of.setdefault(m.get_usr(), (r2, m.location.line, m.spelling))
+                        raw_edges[(owner, m.get_usr(), r2 if m.is_definition() else None, "template_member")] += 1
+                        shapes["template_member"] += 1
                 elif shape in ("callable", "dependent", "unknown"):
                     if shape == "callable" and ref is not None and ref.kind in FUNC_KINDS:
                         shapes["lambda"] += 1  # 람다 몸은 품은 함수에 넣어 셌으므로 선을 만들지 않음
@@ -181,6 +325,9 @@ def main():
                                        "line": loc.line, "owner": owner, "what": (ch.spelling or "")[:60],
                                        "ref": (ref.spelling if ref is not None else "")})
             walk_body(ch, owner)
+
+    def visit_local_class(c):
+        visit_class(c)
 
     def visit(c):
         for ch in c.get_children():
@@ -199,7 +346,25 @@ def main():
                     owner = node_of(ch)
                     if owner and owner not in walked:  # 헤더 몸은 여러 TU 에서 보이므로 한 번만 걷는다
                         walked.add(owner)
+                        prev, cur_fn[0] = cur_fn[0], ch
                         walk_body(ch, owner)
+                        cur_fn[0] = prev
+                        par = ch.semantic_parent
+                        if par is not None and par.kind in CLASSISH:
+                            if ch.kind == K.DESTRUCTOR:  # 소멸자 몸 뒤에 멤버·기반 소멸자가 불린다
+                                for u in member_dtors(par, {par.get_usr()}):
+                                    implicit_edge(owner, u, "implicit_dtor")
+                            elif ch.kind == K.CONSTRUCTOR:  # 멤버 기본 초기화(int x{f()}; Breaker b{…}) 는 생성자가 돌린다
+                                listed = {x.spelling for x in ch.get_children() if x.kind in (K.MEMBER_REF, K.TYPE_REF)}
+                                for f in par.get_children():
+                                    if f.kind == K.FIELD_DECL:
+                                        has_init = any(x.kind not in (K.TYPE_REF, K.TEMPLATE_REF, K.NAMESPACE_REF)
+                                                       for x in f.get_children())
+                                        if has_init:
+                                            walk_body(f, owner)
+                                        elif f.spelling not in listed:  # 기본 생성(Sha256 inner; Mutex m_;)
+                                            for c0 in default_ctors(f.type):
+                                                implicit_edge(owner, c0, "implicit_ctor")
                 else:
                     r = rel(loc.file.name)
                     decl_of.setdefault(ch.get_usr(), (r, loc.line, ch.spelling))
@@ -210,6 +375,12 @@ def main():
                         if b.kind == K.CXX_BASE_SPECIFIER and b.referenced is not None:
                             derived[b.referenced.get_usr()].add(ch.get_usr())
                 visit(ch)
+
+    def visit_class(c):
+        for b in c.get_children():
+            if b.kind == K.CXX_BASE_SPECIFIER and b.referenced is not None:
+                derived[b.referenced.get_usr()].add(c.get_usr())
+        visit(c)
 
     for n, (r, (src, d, args)) in enumerate(sorted(tus.items())):
         os.chdir(d)

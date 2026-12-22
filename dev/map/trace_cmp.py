@@ -136,6 +136,12 @@ def _static_init(sym):
 
 
 def compare_cpp(g, sym, canon=lambda p: p):
+    cpp_miss_at = {}  # (파일, 줄) → 정적 '못 이은 자리' 칸(의존 이름·모름 등)
+    for shape, items in g.miss.items():
+        if shape.startswith("cpp.") and shape != "cpp.nodef":
+            for f, ln, _ in items:
+                cpp_miss_at.setdefault((canon(f), ln), shape)
+                cpp_miss_at.setdefault((f, ln), shape)
     idx = NodeIndex(g, "cpp")
     static = _static_pairs(g, "cpp")
     run = collections.Counter()
@@ -198,6 +204,9 @@ def compare_cpp(g, sym, canon=lambda p: p):
             k = "run_only.operator"  # 우리 연산자(operator<·==·<< 등) — 정적은 연산자 식을 부르기로 안 셈
         elif "/usr/include" in (r["site"][2] or ""):
             k = "run_only.via_std_header"
+        elif any((p, r["site"][3]) in cpp_miss_at for p in (_rel(r["site"][2]), canon(_rel(r["site"][2]) or ""))):
+            k = "run_only.static_miss:" + next(cpp_miss_at[(p, r["site"][3])] for p in (_rel(r["site"][2]), canon(_rel(r["site"][2]) or ""))
+                                                if (p, r["site"][3]) in cpp_miss_at)
         else:
             k = "run_only.other"
         shapes[k] += 1

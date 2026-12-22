@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-from channels_base import _ln, strip_cpp, strip_py, strip_js, strip_sh, files, is_test, _walk, _func_end  # noqa: F401
+from channels_base import _ln, _mln, strip_cpp, strip_py, strip_js, strip_sh, files, is_test, _walk, _func_end  # noqa: F401
 
 
 # ---------------------------------------------------------------- env
@@ -18,59 +18,59 @@ def ch_env(inv, C):
     for f in files(inv, {"cpp"}):
         t = strip_cpp(inv.read(f.path))
         for m in re.finditer(r'getenv\(\s*"(' + ENV_NAME + r')"\s*\)', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'getenv\(\s*([a-z_][\w.]*)\s*\)', t):
-            c.miss("cpp.getenv(변수)", f.path, _ln(t, m.start()), m.group(0))
+            c.miss("cpp.getenv(변수)", f.path, _mln(t, m), m.group(0))
         for m in re.finditer(r'"(' + ENV_NAME + r')=', t):
             if m.group(1) in ("READY", "WATCHDOG", "STOPPING", "STATUS", "MAINPID", "ERRNO"):  # notify 줄 키(환경 변수 아님)
                 continue
-            c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.give(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'setenv\(\s*"(' + ENV_NAME + r')"', t):
-            c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.give(m.group(1), f.module, f.path, _mln(t, m))
         # 게이트웨이 설정 표: 이름 글로 workspace.env 키를 읽고 씀
         for m in re.finditer(r'"(WORKSPACE_[A-Z0-9_]+)"', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
     for f in files(inv, {"py"}):
         t = strip_py(inv.read(f.path))
         for m in re.finditer(r'environ(?:\.get)?[\[(]\s*["\'](' + ENV_NAME + r')["\']', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'getenv\(\s*["\'](' + ENV_NAME + r')["\']', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'environ(?:\.get)?[\[(]\s*([a-z_]\w*)\s*[\],)]', t):
-            c.miss("py.environ(변수)", f.path, _ln(t, m.start()), m.group(0))
+            c.miss("py.environ(변수)", f.path, _mln(t, m), m.group(0))
         for m in re.finditer(r'''(?:env|environ)\[\s*["'](''' + ENV_NAME + r''')["']\s*\]\s*=|["'](''' + ENV_NAME + r''')["']\s*:\s*(?=[^,}]*[,}])''', t):
             n = m.group(1) or m.group(2)
             if m.group(2) and not re.search(r'env|ENV|environ', t[max(0, m.start() - 300): m.start()]):
                 continue
-            c.give(n, f.module, f.path, _ln(t, m.start()))
+            c.give(n, f.module, f.path, _mln(t, m))
     for f in files(inv, {"sh"}) :
         t = strip_sh(inv.read(f.path))
         for m in re.finditer(r'environ(?:\.get)?[\[(]\s*["\'](' + ENV_NAME + r')["\']', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))  # 셸 속 python3 - <<EOF 조각
+            c.take(m.group(1), f.module, f.path, _mln(t, m))  # 셸 속 python3 - <<EOF 조각
         exported = set()
         for m in re.finditer(r'(?m)(?:^|[\s;&(])(?:export\s+|local\s+|readonly\s+)?(' + ENV_NAME + r')=', t):
             n = m.group(1)
             if "export" in m.group(0) or SH_LOCAL_HINT.match(n):
-                c.give(n, f.module, f.path, _ln(t, m.start()))
+                c.give(n, f.module, f.path, _mln(t, m))
                 exported.add(n)
         for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
             n = m.group(1)
             if SH_LOCAL_HINT.match(n) or n in exported:
-                c.take(n, f.module, f.path, _ln(t, m.start()))
+                c.take(n, f.module, f.path, _mln(t, m))
     for f in inv.ours({"conf"}):
         t = inv.read(f.path)
         if f.path.endswith(".env") or ".env" in os.path.basename(f.path):
             for m in re.finditer(r'(?m)^\s*#?\s*(' + ENV_NAME + r')=', t):
-                c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+                c.give(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'Environment="?(' + ENV_NAME + r')=', t):
-            c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.give(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
     for f in inv.ours({"other", "conf"}):
         if f.path.startswith(".github/"):
             t = inv.read(f.path)
             for m in re.finditer(r'(?m)^\s+(' + ENV_NAME + r'):', t):
-                c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+                c.give(m.group(1), f.module, f.path, _mln(t, m))
     c.notes.append("방향 없는 집계: 쓰기·읽기를 글 모양으로만 가른다(셸 지역 변수와 환경 변수를 가르지 못해, 셸은 이름 머리 규칙 SH_LOCAL_HINT 로 거름)")
     return c
 
@@ -99,7 +99,7 @@ def ch_path(inv, C):
                 p = "*" + p  # worker_id + ".stream.sock"
             if p in ("*", "config/*", "run/*") or p.endswith(".json") and "/" not in p and p in ("package.json",):
                 continue
-            c.take(p, f.module, f.path, _ln(t, m.start()))
+            c.take(p, f.module, f.path, _mln(t, m))
     # 이름 하나로 '주는 쪽'을 가를 수 없어, 둘 이상 모듈이 같은 경로 글을 쓰면 통로로 본다(아래 summary 대체)
     return c
 
@@ -139,31 +139,31 @@ def ch_launch(inv, C):
     for f in files(inv, {"sh", "conf", "other"}):
         t = strip_sh(inv.read(f.path))
         for m in re.finditer(r'''(?:^|[\s;&|(`"'=])((?:\$\{?\w+\}?|@\w+@|~|\.)?/?[\w@${}./-]*/([\w.-]+\.(?:sh|py)|[a-z][\w-]*-(?:manager|worker|cli)|gateway|sysmon|process-manager))\b''', t, re.M):
-            target(m.group(2), f, _ln(t, m.start()), m.group(1))
+            target(m.group(2), f, _mln(t, m), m.group(1))
         for m in re.finditer(r'ExecStart=(\S+)\s*(\S*)', t):
             for tok in m.groups():
                 if tok:
-                    target(tok, f, _ln(t, m.start()), m.group(0))
+                    target(tok, f, _mln(t, m), m.group(0))
         for m in re.finditer(r'''\b(?:bash|sh|python3|exec|sudo)\s+("?\$[\w{}]+"?)(?=\s|$)''', t):
-            c.miss("sh.실행=변수", f.path, _ln(t, m.start()), m.group(0))
+            c.miss("sh.실행=변수", f.path, _mln(t, m), m.group(0))
     for f in files(inv, {"cpp"}, lambda p: not is_test(p)):
         t = strip_cpp(inv.read(f.path))
         for m in re.finditer(r'"([^"\s]*?/)?([\w.-]+\.(?:sh|py)|workspace-[\w-]+|tegrastats|nginx|systemctl|mediamtx|ffmpeg|gst-launch-1\.0)"', t):
-            if not target(m.group(2), f, _ln(t, m.start()), m.group(0)):
-                c.take("ext:" + m.group(2), f.module, f.path, _ln(t, m.start()))
+            if not target(m.group(2), f, _mln(t, m), m.group(0)):
+                c.take("ext:" + m.group(2), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'\b(?:posix_spawnp?|execvp?|execve|run_capture|spawn|run_cmd|run_child)\s*\(', t):
             seg = t[m.start(): m.start() + 160]
             if not re.search(r'"[\w./-]+"', seg.split(";")[0]):
-                c.gen("cpp.실행=변수(인자 목록)", f.path, _ln(t, m.start()), seg.split("\n")[0])
+                c.gen("cpp.실행=변수(인자 목록)", f.path, _mln(t, m), seg.split("\n")[0])
     for f in files(inv, {"py"}):
         t = strip_py(inv.read(f.path))
         for m in re.finditer(r'''["']([^"'\s]*/)?([\w.-]+\.(?:sh|py)|[a-z][\w-]*-(?:manager|worker|cli)|process-manager|gateway)["']''', t):
-            target(m.group(2), f, _ln(t, m.start()), m.group(0))
+            target(m.group(2), f, _mln(t, m), m.group(0))
     # CMake add_test: ctest 가 띄우는 시험 실행 파일
     for f in inv.ours({"cmake"}):
         t = re.sub(r"#[^\n]*", "", inv.read(f.path))
         for m in re.finditer(r'add_test\(\s*(?:NAME\s+)?[\w-]+\s+(?:COMMAND\s+)?([\w-]+)', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
     # worker-types.json exec: 워커 type 이 띄울 실행 파일(Manager 가 띄움)
     for f in inv.ours({"json"}):
         if not f.path.endswith("worker-types.json"):
@@ -207,14 +207,14 @@ def ch_i18n(inv, C):
     for f in files(inv, {"js", "cpp", "py"}, lambda p: not is_test(p)):
         t = {"js": strip_js, "cpp": strip_cpp, "py": strip_py}[f.lang](inv.read(f.path))
         for m in re.finditer(r'''\btr\(\s*["'`]([A-Za-z0-9_.-]+)["'`]''', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'''["'`]([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+\.?)["'`]''', t):
             k = m.group(1)
             if k in keys or (k.endswith(".") and any(x.startswith(k) for x in keys)):
                 if not re.search(r'\btr\(\s*$', t[max(0, m.start() - 8): m.start()]):
-                    c.take(k, f.module, f.path, _ln(t, m.start()))
+                    c.take(k, f.module, f.path, _mln(t, m))
         for m in re.finditer(r'''\btr\(\s*(`[^`]*\$\{|[a-zA-Z_][\w.]*\s*[,)])''', t):
-            c.miss("js.tr(변수·틀)", f.path, _ln(t, m.start()), m.group(0))
+            c.miss("js.tr(변수·틀)", f.path, _mln(t, m), m.group(0))
     return c
 
 
@@ -234,26 +234,26 @@ def ch_signal(inv, C):
     for f in files(inv, {"cpp", "py"}, lambda p: not is_test(p)):
         t = strip_cpp(inv.read(f.path)) if f.lang == "cpp" else strip_py(inv.read(f.path))
         for m in re.finditer(r'\bkill(?:pg)?\([^;)]*?\b(?:signal\.)?(SIG[A-Z]+)', t):
-            c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.give(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'\bkill(?:pg)?\(\s*[^,;]+,\s*([a-z_]\w*)\s*\)', t):
-            c.miss("kill(신호=변수)", f.path, _ln(t, m.start()), m.group(0))
+            c.miss("kill(신호=변수)", f.path, _mln(t, m), m.group(0))
         for m in re.finditer(r'(?:sigaddset\([^,]+,\s*|signal\(\s*|sigaction\(\s*|signal\.signal\(\s*signal\.)(SIG[A-Z]+)', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
         # for (int s : {SIGCHLD, SIGTERM, …}) sigaddset(&mask, s) — 목록을 돌며 받는 신호(교차 확인이 찾은 모양)
         for m in re.finditer(r'for\s*\(\s*int\s+\w+\s*:\s*\{([^}]*)\}\s*\)\s*sigaddset', t):
             for n in re.findall(r'\b(SIG[A-Z]+)\b', m.group(1)):
-                c.take(n, f.module, f.path, _ln(t, m.start()))
+                c.take(n, f.module, f.path, _mln(t, m))
     for f in files(inv, {"sh"}):
         t = strip_sh(inv.read(f.path))
         for m in re.finditer(r'\bkill\s+-(?:s\s+)?(SIG)?([A-Z]{3,})', t):
-            c.give("SIG" + m.group(2), f.module, f.path, _ln(t, m.start()))
+            c.give("SIG" + m.group(2), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'\btrap\b[^\n]*', t):
             for s in re.findall(r'\b(?:SIG)?(TERM|INT|HUP|EXIT|USR1|USR2|CHLD|ALRM)\b', m.group(0)):
-                c.take("SIG" + s, f.module, f.path, _ln(t, m.start()))
+                c.take("SIG" + s, f.module, f.path, _mln(t, m))
     for f in inv.ours({"conf"}):
         t = inv.read(f.path)
         for m in re.finditer(r'KillSignal=(SIG[A-Z]+)', t):
-            c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.give(m.group(1), f.module, f.path, _mln(t, m))
     return c
 
 
@@ -279,12 +279,12 @@ def ch_errcode(inv, C):
         for pat in give:
             for m in re.finditer(pat, t):
                 for n in [x for x in m.groups() if x]:
-                    (c.take if is_test(f.path) else c.give)(n, f.module, f.path, _ln(t, m.start()))
+                    (c.take if is_test(f.path) else c.give)(n, f.module, f.path, _mln(t, m))
         for pat in take:
             for m in re.finditer(pat, t):
-                c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+                c.take(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'(?:json_error\(\s*\d+\s*,|error_reply\(|api_error\()\s*([a-z_][\w.]*)\s*,', t):
-            c.miss(f.lang + ".code=변수", f.path, _ln(t, m.start()), m.group(0))
+            c.miss(f.lang + ".code=변수", f.path, _mln(t, m), m.group(0))
     for f in inv.ours({"json"}):
         if "/io/" in f.path or f.path.endswith("io.json"):  # 계약이 명령마다 적은 "errors": [...]
             t = inv.read(f.path)

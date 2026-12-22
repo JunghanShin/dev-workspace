@@ -26,7 +26,7 @@ import re
 
 import inventory
 from channels_base import *  # noqa: F401,F403
-from channels_base import _ln, _walk, _func_end  # noqa: F401
+from channels_base import _ln, _mln, _walk, _func_end  # noqa: F401
 from channels_contract import ch_contract  # noqa: F401
 from channels_misc import ch_env, ch_path, ch_launch, ch_i18n, ch_signal, ch_errcode  # noqa: F401
 
@@ -38,38 +38,38 @@ def ch_op(inv, C):
         t = strip_cpp(inv.read(f.path))
         if f.path.startswith("manager/src/app.cpp"):
             for m in re.finditer(r'\bop\s*[!=]=\s*"([a-z_]+)"', t):
-                c.give(m.group(1), f.module, f.path, _ln(t, m.start()))
+                c.give(m.group(1), f.module, f.path, _mln(t, m))
             for m in re.finditer(r'kConfigOps[^;]*?\{([^}]*)\}', t):
                 pass
         for m in re.finditer(r'\{\s*"op"\s*,\s*"([a-z_]+)"\s*\}|\["op"\]\s*=\s*"([a-z_]+)"', t):
-            c.take(m.group(1) or m.group(2), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1) or m.group(2), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'\["op"\]\s*=\s*([a-z_][\w.]*)\s*;|\{\s*"op"\s*,\s*([a-z_][\w.>-]*)\s*\}\s*,\s*\{\s*"id"', t):
-            c.miss("cpp.op=변수", f.path, _ln(t, m.start()), m.group(0))  # 둘째 모양: payload 가 받은 op 를 그대로 넘김
+            c.miss("cpp.op=변수", f.path, _mln(t, m), m.group(0))  # 둘째 모양: payload 가 받은 op 를 그대로 넘김
         if f.path == "gateway/core/routes.cpp":
             for m in re.finditer(r'\{"(GET|PUT|POST|DELETE)",\s*\{[^}]*\},\s*"([a-z_]+)"', t):
-                c.take(m.group(2), f.module, f.path, _ln(t, m.start()))
+                c.take(m.group(2), f.module, f.path, _mln(t, m))
     for f in files(inv, {"py"}):
         t = strip_py(inv.read(f.path))
         for m in re.finditer(r'["\']op["\']\s*:\s*["\']([a-z_]+)["\']', t):
-            c.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+            c.take(m.group(1), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'["\']op["\']\s*:\s*([a-z_]\w*)\s*[,}]', t):
-            c.miss("py.op=변수", f.path, _ln(t, m.start()), m.group(0))
+            c.miss("py.op=변수", f.path, _mln(t, m), m.group(0))
     # 구독(subscribe)으로 Manager 가 미는 사건 이름: {"event": "worker_status"|"system"|"command"|…}
     s = C.add("sub", "Manager 구독 사건(subscribe 줄 event)", "channels.ch_op")
     for f in files(inv, {"cpp"}):
         t = strip_cpp(inv.read(f.path))
         if f.module == "manager":
             for m in re.finditer(r'\["event"\]\s*=\s*"([a-z_]+)"|listener\(\s*"([a-z_]+)"', t):
-                s.give(m.group(1) or m.group(2), f.module, f.path, _ln(t, m.start()))
+                s.give(m.group(1) or m.group(2), f.module, f.path, _mln(t, m))
             for m in re.finditer(r'listener\(\s*([a-z_]\w*)\s*,', t):
-                s.miss("cpp.listener(사건=변수)", f.path, _ln(t, m.start()), m.group(0))
+                s.miss("cpp.listener(사건=변수)", f.path, _mln(t, m), m.group(0))
         elif not is_test(f.path):
             for m in re.finditer(r'\b(?:e|ev|event)\s*[!=]=\s*"([a-z_]+)"', t):
-                s.take(m.group(1), f.module, f.path, _ln(t, m.start()))
+                s.take(m.group(1), f.module, f.path, _mln(t, m))
     for f in files(inv, {"py", "js"}):
         t = strip_py(inv.read(f.path)) if f.lang == "py" else strip_js(inv.read(f.path))
         for m in re.finditer(r'''(?:\["event"\]|\.get\(\s*["']event["']\s*\)|\.event)\s*[!=]==?\s*["']([a-z_]+)["']|["']event["']\s*:\s*["']([a-z_]+)["']''', t):
-            s.take(m.group(1) or m.group(2), f.module, f.path, _ln(t, m.start()))
+            s.take(m.group(1) or m.group(2), f.module, f.path, _mln(t, m))
     return c
 
 
@@ -120,14 +120,14 @@ def ch_rest(inv, C):
         for m in re.finditer(r'\{"(?:GET|PUT|POST|DELETE)",\s*\{([^}]*)\}|\{\{("[^}]*)\},\s*"[a-z_]+"\}|match\(segs,\s*\{([^}]*)\}', t):
             body = m.group(1) or m.group(2) or m.group(3)
             segs = re.findall(r'"([^"]*)"', body)
-            c.give(norm_route("/" + "/".join(segs)), f.module, f.path, _ln(t, m.start()))
+            c.give(norm_route("/" + "/".join(segs)), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'(?:trimmed|path|p|t)\s*==\s*"(/[^"]*)"|svr\.(?:Get|Post|Put|Delete)\(\s*"(/[^"]*)"', t):
-            c.give(norm_route(m.group(1) or m.group(2)), f.module, f.path, _ln(t, m.start()))
+            c.give(norm_route(m.group(1) or m.group(2)), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'starts_with\(\s*(?:trimmed|path|p|rq\.path)\s*,\s*"(/[^"]*)"\)', t):
             r = m.group(1)
             if r in ("/api/board/", "/api/", "/api/remote/"):
                 continue
-            c.give(norm_route(r).rstrip("/") + "/*", f.module, f.path, _ln(t, m.start()))
+            c.give(norm_route(r).rstrip("/") + "/*", f.module, f.path, _mln(t, m))
         fn = re.search(r'bool\s+remote_read_path\(', t)
         if fn:
             body = t[fn.end(): _func_end(t, fn.end())]
@@ -150,7 +150,7 @@ def ch_rest(inv, C):
                 name = norm_route(loc) if mod == "=" else norm_route(loc).rstrip("/") + "/*"
                 if mod == "~" or mod == "~*":
                     continue
-                c.give(name, "gateway", f.path, _ln(t, m.start()))
+                c.give(name, "gateway", f.path, _mln(t, m))
     roots = {"/" + s.name.strip("/").split("/")[0] for s in c.sites if s.name not in ("/",)}
     roots |= {"/api"}
     root_re = "|".join(sorted(re.escape(r) for r in roots if len(r) > 1))
@@ -165,22 +165,22 @@ def ch_rest(inv, C):
                 if body.startswith("${"):
                     continue
                 for v in js_template_variants(body):
-                    c.take(norm_route(v), f.module, f.path, _ln(t, m.start()))
+                    c.take(norm_route(v), f.module, f.path, _mln(t, m))
         for m in re.finditer(r'''(["'])(/(?:[a-z_][\w.-]*)(?:/[^"'\s]*)?)\1''', t):
             r = m.group(2)
             if not r.startswith(tuple(roots)) or r.startswith(("/dev/", "/tmp", "/proc", "/sys/", "/usr", "/etc", "/opt", "/bin", "/run/", "/var", "/home")):
                 continue
-            c.take(norm_route(r), f.module, f.path, _ln(t, m.start()))
+            c.take(norm_route(r), f.module, f.path, _mln(t, m))
         if f.lang == "sh":
             for m in re.finditer(r'''https?://[^/\s"']+(/[a-zA-Z][^\s"'?)]*)''', t):
-                c.take(norm_route(m.group(1)), f.module, f.path, _ln(t, m.start()))
+                c.take(norm_route(m.group(1)), f.module, f.path, _mln(t, m))
         if f.lang == "js":
             for m in re.finditer(r'''\b(?:ctx\.)?remote\(\s*["']([a-z_]+)["']''', t):
-                c.take("/api/remote/" + m.group(1), f.module, f.path, _ln(t, m.start()))
+                c.take("/api/remote/" + m.group(1), f.module, f.path, _mln(t, m))
             for m in re.finditer(r'''\b(?:fetch|api|ctx\.api)\(\s*(?:"(?:GET|PUT|POST|DELETE)"\s*,\s*)?([a-zA-Z_][\w.]*)\s*[,)]''', t):
-                c.miss("js.경로=변수", f.path, _ln(t, m.start()), m.group(0))
+                c.miss("js.경로=변수", f.path, _mln(t, m), m.group(0))
             for m in re.finditer(r'`\$\{([a-zA-Z_]\w*)\}(/[^`]*)`', t):
-                c.miss("js.경로=변수+글", f.path, _ln(t, m.start()), m.group(0))
+                c.miss("js.경로=변수+글", f.path, _mln(t, m), m.group(0))
     return c
 
 

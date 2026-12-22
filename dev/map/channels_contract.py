@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-from channels_base import _ln, strip_cpp, strip_py, strip_js, strip_sh, files, is_test, _walk, _func_end  # noqa: F401
+from channels_base import _ln, _mln, strip_cpp, strip_py, strip_js, strip_sh, files, is_test, _walk, _func_end  # noqa: F401
 
 
 # ---------------------------------------------------------------- io 정의(cmd·topic·metric·data 의 선언)
@@ -104,38 +104,38 @@ def ch_contract(inv, C):
                 cmd.give(full, f.module, f.path, _ln(t, m.end() + n.start()))
             if name is None:
                 if (libdir, cls) in derived_module:
-                    cmd.miss("cpp.handle 모듈 이름 못 찾음", f.path, _ln(t, m.start()), cls)
+                    cmd.miss("cpp.handle 모듈 이름 못 찾음", f.path, _mln(t, m), cls)
                 else:
                     for n in re.finditer(r'\b' + var + r'\s*[!=]=\s*"([a-z_.]+)"', body):
                         pass
-                    cmd.gen("cpp.모듈 아닌 클래스의 handle(안쪽 위임)", f.path, _ln(t, m.start()), cls + "::handle")
-                    for s in [s for s in cmd.sites if s.path == f.path and s.role == "give" and s.line >= _ln(t, m.start()) and s.line <= _ln(t, end)]:
+                    cmd.gen("cpp.모듈 아닌 클래스의 handle(안쪽 위임)", f.path, _mln(t, m), cls + "::handle")
+                    for s in [s for s in cmd.sites if s.path == f.path and s.role == "give" and s.line >= _mln(t, m) and s.line <= _ln(t, end)]:
                         cmd.sites.remove(s)
                 continue
             if not found:
-                cmd.miss("cpp.handle 안 이름 비교 없음", f.path, _ln(t, m.start()), cls + "::handle")
+                cmd.miss("cpp.handle 안 이름 비교 없음", f.path, _mln(t, m), cls + "::handle")
         if f.path.endswith("libworker/src/host.cpp"):
             for n in re.finditer(r'\bcmd\s*==\s*"([a-z_.]+)"', t):
-                cmd.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+                cmd.give(n.group(1), f.module, f.path, _mln(t, n))
         # 보내기
         for n in re.finditer(r'(?:->|\.)send\(\s*"([a-z_][a-z0-9_.]*)"', t):
-            cmd.take(n.group(1), f.module, f.path, _ln(t, n.start()))
+            cmd.take(n.group(1), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'\{\s*"cmd"\s*,\s*"([a-z_][a-z0-9_.]*)"\s*\}', t):
-            cmd.take(n.group(1), f.module, f.path, _ln(t, n.start()))
+            cmd.take(n.group(1), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'(?:->|\.)send\(\s*([a-z_][\w.\->]*(?:\(\))?)\s*,', t):
-            cmd.gen("cpp.send(변수) — 받은 명령을 나름", f.path, _ln(t, n.start()), n.group(0))
+            cmd.gen("cpp.send(변수) — 받은 명령을 나름", f.path, _mln(t, n), n.group(0))
         # 주제 발행
         for n in re.finditer(r'\{\s*"topics"\s*,\s*\{\s*\{\s*"([a-z_]+)"', t):
-            topic.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+            topic.give(n.group(1), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'stream_line\(\s*host\(\)[^;]*?\{\s*\{\s*"([a-z_]+)"', t, re.S):
-            topic.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+            topic.give(n.group(1), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'(?:->|\.)publish\((?=[^,;]*\);)', t):
             seg = t[max(0, n.start() - 600): n.start() + 200]
             if not re.search(r'"topics"\s*,\s*\{\s*\{\s*"|stream_line\([^;]*\{\s*\{\s*"', seg, re.S) and f.module != "libworker":
-                topic.miss("cpp.publish 주제 이름 못 읽음", f.path, _ln(t, n.start()), t[n.start(): n.start() + 60])
+                topic.miss("cpp.publish 주제 이름 못 읽음", f.path, _mln(t, n), t[n.start(): n.start() + 60])
         # 주제 구독
         for n in re.finditer(r'topics(?:\.|->)(?:contains|value|find|at)\(\s*"([a-z_]+)"|topics\[\s*"([a-z_]+)"\s*\]', t):
-            topic.take(n.group(1) or n.group(2), f.module, f.path, _ln(t, n.start()))
+            topic.take(n.group(1) or n.group(2), f.module, f.path, _mln(t, n))
         # 지표: Module::metrics(Metrics& m) 안 m.set("x") → <모듈이름>_x
         for m in re.finditer(r'void\s+(\w+)::metrics\(\s*(?:worker::)?Metrics&\s*(\w+)\s*\)\s*const', t):
             cls, var = m.group(1), m.group(2)
@@ -152,44 +152,44 @@ def ch_contract(inv, C):
                 metric.miss("cpp.metric raw(이름이 글 덩어리)", f.path, _ln(t, m.end() + n.start()), n.group(0))
         for n in re.finditer(r'\.(?:set_float|set_int)\(\s*"([a-z0-9_]+)"', t):
             if "::metrics(" not in t[max(0, n.start() - 3000): n.start()]:
-                metric.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+                metric.give(n.group(1), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'\.(?:set_float|set_int)\(\s*("[a-z_]+"\s*\+[^,]+),', t):
-            metric.miss("cpp.metric 이름=글+식", f.path, _ln(t, n.start()), n.group(1))
+            metric.miss("cpp.metric 이름=글+식", f.path, _mln(t, n), n.group(1))
         # 이벤트 code
         for n in re.finditer(r'\b(?:push_)?event\(\s*(?:(?:"[a-z_]+"|[a-z_]\w*(?:\(\))?)\s*,\s*)?"(?:info|notice|warning|error|critical)"\s*,\s*"([a-z_]+)"', t):
-            event.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+            event.give(n.group(1), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'\{\s*"severity"\s*,[^{}]*\}\s*,\s*\{\s*"code"\s*,\s*"([a-z_]+)"\s*\}', t):
-            event.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+            event.give(n.group(1), f.module, f.path, _mln(t, n))
         if f.path.endswith("libworker/src/host.cpp"):
             for n in re.finditer(r'" (host_[a-z_]+)="', t):
-                metric.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+                metric.give(n.group(1), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'\bevent\(\s*"(?:info|notice|warning|error|critical)"\s*,\s*([a-z_]\w*)\s*,', t):
-            event.miss("cpp.event code=변수", f.path, _ln(t, n.start()), n.group(0))
+            event.miss("cpp.event code=변수", f.path, _mln(t, n), n.group(0))
         # 데이터 버스
         for n in re.finditer(r'default_socket\([^,()]+,\s*"([a-z_]+)"', t):
-            data.give(n.group(1), f.module, f.path, _ln(t, n.start()))
+            data.give(n.group(1), f.module, f.path, _mln(t, n))
     # 화면·Python·셸: 명령 보내기
     for f in files(inv, {"js"}):
         t = strip_js(inv.read(f.path))
         for n in re.finditer(r'''\bcommand\(\s*ctx\s*,\s*["']([a-z_][a-z0-9_.]*)["']|\bcmd:\s*["']([a-z_][a-z0-9_.]*)["']''', t):
-            cmd.take(n.group(1) or n.group(2), f.module, f.path, _ln(t, n.start()))
+            cmd.take(n.group(1) or n.group(2), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'''\.topics(?:\?\.)?\.([a-z_]+)|topics\[\s*["']([a-z_]+)["']\s*\]''', t):
-            topic.take(n.group(1) or n.group(2), f.module, f.path, _ln(t, n.start()))
+            topic.take(n.group(1) or n.group(2), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'''topics\[\s*([a-z_]\w*)\s*\]''', t):
-            topic.gen("js.topics[변수] — 계약 따라 읽음", f.path, _ln(t, n.start()), n.group(0))
+            topic.gen("js.topics[변수] — 계약 따라 읽음", f.path, _mln(t, n), n.group(0))
         for n in re.finditer(r'''\bcmd:\s*([a-z_]\w*)\b''', t):
             if n.group(1) != "cmd":
-                cmd.gen("js.cmd: 변수", f.path, _ln(t, n.start()), n.group(0))
+                cmd.gen("js.cmd: 변수", f.path, _mln(t, n), n.group(0))
     for f in files(inv, {"py"}):
         t = strip_py(inv.read(f.path))
         for n in re.finditer(r'''["']cmd["']\s*:\s*["']([a-z_][a-z0-9_.]*)["']|\b(?:command|send_command|cmd|call_cmd)\(\s*[^,()]*,\s*["']([a-z_][a-z0-9_]*\.[a-z0-9_.]+|get_status|lease\.renew)["']''', t):
-            cmd.take(n.group(1) or n.group(2), f.module, f.path, _ln(t, n.start()))
+            cmd.take(n.group(1) or n.group(2), f.module, f.path, _mln(t, n))
         for n in re.finditer(r'''\[["']topics["']\]\s*\[\s*["']([a-z_]+)["']\]|["']topics["'],\s*\{\}\)\.get\(\s*["']([a-z_]+)["']''', t):
-            topic.take(n.group(1) or n.group(2), f.module, f.path, _ln(t, n.start()))
+            topic.take(n.group(1) or n.group(2), f.module, f.path, _mln(t, n))
     for f in files(inv, {"sh"}):
         t = strip_sh(inv.read(f.path))
         for n in re.finditer(r'worker-cli\S*\s+\S+\s+(?:cmd|command)\s+([a-z_][a-z0-9_.]*)', t):
-            cmd.take(n.group(1), f.module, f.path, _ln(t, n.start()))
+            cmd.take(n.group(1), f.module, f.path, _mln(t, n))
     # 규칙 데이터(fault 프리셋·연동 선언): metric 이름, 이벤트 code, 주제
     for f in inv.ours({"json"}):
         if not (("presets/" in f.path) or f.path.endswith("worker-types.json") or f.path.endswith("config.json")):
@@ -212,7 +212,7 @@ def ch_contract(inv, C):
     for f in files(inv, {"cpp", "js"}, lambda p: not is_test(p)):
         t = strip_cpp(inv.read(f.path)) if f.lang == "cpp" else strip_js(inv.read(f.path))
         for n in re.finditer(r'''code\s*===?\s*["']([a-z_]+)["']|\["code"\]\s*==\s*"([a-z_]+)"|value\("code",\s*""\)\s*==\s*"([a-z_]+)"''', t):
-            event.take(n.group(1) or n.group(2) or n.group(3), f.module, f.path, _ln(t, n.start()))
+            event.take(n.group(1) or n.group(2) or n.group(3), f.module, f.path, _mln(t, n))
     return cmd
 
 

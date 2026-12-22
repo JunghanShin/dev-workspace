@@ -1,0 +1,135 @@
+"""화면 JS 실행 대조(dev/map): 계측 화면(trace/js_instr.js)이 모은 짝 ↔ 정적 JS 연결도(js_ast.js).
+
+  python3 dev/map/ws_map.py jstrace <기록 JSON>
+기록 JSON = {"rec": ["<부른 경로>:<줄>|<불린 경로>:<줄>", …], "ran": ["<경로>:<줄>", …]} (브라우저 __dwRec·__dwRan).
+부른 자리가 "url:/x.js:줄" 이면 게이트웨이 주소 규칙(/x → ui/web/x, /panels/<id>/… → 패널 파일)으로 돌린다.
+칸(실행에만 있는 짝)
+  same_node        람다·콜백이 품은 함수와 같은 노드(정적도 품은 함수로 봄)
+  same_line_ambiguous 부른 줄에서 함수가 시작해 줄 번호로는 부른 함수를 못 가름(객체 글자 한 줄)
+  via_outside      부른 쪽이 저장소 밖(브라우저 사건·Promise·setTimeout) — "-" 또는 계측 안 된 주소
+  static_miss:<칸> 정적이 그 줄을 '못 이은 자리' 칸에 적어 둠
+  lambda_callback  함수 안 람다를 내장(reduce·filter)이나 다른 함수가 대신 부름(정적은 품은 함수의 defines 로 봄)
+  static_other_target 정적은 같은 이름의 다른 함수로 이음(Object.assign 으로 덮어쓴 메서드 등) — 정적 잘못 짚음
+  not_in_any_miss  정적이 줄도 칸도 못 남긴 놓침
+"""
+import collections
+import json
+import os
+
+import inventory
+
+
+def _url_file(inv, url):
+    if url.startswith("/panels/"):
+        parts = url.split("/")
+        cand = "ui/web" + url
+        if cand in inv.files:
+            return cand
+        for p in inv.files:
+            if p.startswith("workers/") and p.endswith("/workspace/panel/" + "/".join(parts[3:])) and \
+                    ("/" + parts[2] + "/") in "/" + p + "/":
+                return p
+        for p in inv.files:
+            if p.startswith("workers/") and p.endswith("/workspace/panel/" + "/".join(parts[3:])):
+                return p
+    return "ui/web" + url
+
+
+def compare(U, record, inv=None):
+    inv = inv or inventory.Inventory()
+    js_nodes = {n: v for n, v in U.nodes.items() if v.get("lang") == "js"}
+    by_start = {(v["file"], v["line"]): n for n, v in js_nodes.items() if v.get("kind") != "file"}
+    static = {(a, b) for (a, b, k) in U.edges if k not in ("defines",) and a in js_nodes and b in js_nodes}
+    miss_at = collections.defaultdict(list)
+    for shape, items in U.miss.items():
+        if shape.startswith("js."):
+            for p, ln, what in items:
+                miss_at[p].append((ln, shape))
+    ran_nodes = set()
+    for r in record.get("ran", []):
+        f, _, ln = r.rpartition(":")
+        n = by_start.get((f, int(ln)))
+        if n:
+            ran_nodes.add(n)
+    def line_cands(path, line):
+        return [n for n in U._by_file.get(path, ()) if n in js_nodes and js_nodes[n].get("kind") != "file"
+                and js_nodes[n]["line"] <= line <= js_nodes[n]["end"]]
+
+    run = collections.Counter()
+    shapes = collections.Counter()
+    samples = collections.defaultdict(list)
+    for r in record.get("rec", []):
+        site, _, callee = r.partition("|")
+        cf, _, cl = callee.rpartition(":")
+        c = by_start.get((cf, int(cl)))
+        if c is None:
+            shapes["callee.no_node"] += 1
+            continue
+        if site == "-":
+            shapes["via_outside"] += 1
+            continue
+        sf, _, sl = site.rpartition(":")
+        if sf.startswith("url:"):
+            sf = _url_file(inv, sf[4:])
+        if sf not in inv.files:
+            shapes["via_outside"] += 1
+            continue
+        s = U.node_at(sf, int(sl))
+        # 한 줄에 함수가 여럿이면(객체 글자 {onClick: () => …}) 줄만으로는 부른 함수를 못 가른다:
+        # 그 줄을 품은 함수들 가운데 정적 선이 있는 쪽을 부른 쪽으로 본다
+        cands = line_cands(sf, int(sl))
+        hit_static = [x for x in cands if (x, c) in static]
+        if hit_static and (s, c) not in static:
+            s = hit_static[0]
+        elif c in cands and s != c:
+            s = c if len(cands) == 1 else s
+        if s == c:
+            shapes["same_node"] += 1
+            continue
+        run[(s, c)] += 1
+        if (s, c) in static:
+            continue
+        if len(cands) > 1 and any(U.nodes[x]["line"] == int(sl) for x in cands):
+            shapes["same_line_ambiguous"] += 1
+            samples["same_line_ambiguous"].append((s, c, f"{sf}:{sl}"))
+            continue
+        hit = [sh for ln, sh in miss_at.get(sf, ()) if ln == int(sl)]
+        last = c.rsplit(".", 1)[-1].rsplit("::", 1)[-1]
+        par = c.rsplit(".<locals>.", 1)[0] if ".<locals>.λ@" in c else None
+        if hit:
+            k = "static_miss:" + hit[0]
+        elif par is not None and par != s:
+            k = "lambda_callback"  # 함수 안 람다를 내장(reduce·filter·map)·다른 함수가 대신 부름
+        elif any(a == s and b.rsplit(".", 1)[-1].rsplit("::", 1)[-1] == last for (a, b) in static):
+            k = "static_other_target"  # 정적은 같은 이름의 다른 함수로 이음(덮어쓴 객체 메서드)
+        else:
+            k = "not_in_any_miss"
+        shapes[k] += 1
+        samples[k].append((s, c, f"{sf}:{sl}"))
+    fn_nodes = [n for n, v in js_nodes.items() if v.get("kind") != "file"]
+    return {"nodes": len(fn_nodes), "ran": len(ran_nodes & set(fn_nodes)), "static": len(static),
+            "static_seen": len(static & set(run)), "run": len(run), "run_only": sum(1 for p in run if p not in static),
+            "shapes": dict(shapes), "samples": {k: v[:12] for k, v in samples.items()},
+            "unran": sorted(set(fn_nodes) - ran_nodes)}
+
+
+def report(record_path, verbose=False):
+    import mapview
+    U = mapview.load(with_observed=False)
+    with open(record_path) as fh:
+        rec = json.load(fh)
+    s = compare(U, rec)
+    out = ["| 언어 | 정적 노드(함수) | 실행된 노드(분모 대비) | 정적 선(짝) | 실행이 지난 정적 선 | 실행 선 | 실행에만 |",
+           "|---|---|---|---|---|---|---|",
+           f"| JS | {s['nodes']} | {s['ran']} ({100 * s['ran'] / max(1, s['nodes']):.0f}%) | {s['static']} | "
+           f"{s['static_seen']} ({100 * s['static_seen'] / max(1, s['static']):.0f}%) | {s['run']} | {s['run_only']} |",
+           "\nJS 실행 기록 칸:"]
+    for k, v in sorted(s["shapes"].items(), key=lambda x: -x[1]):
+        out.append(f"  {k:32} {v}")
+    if verbose:
+        for k, v in s["samples"].items():
+            out.append(f"  [{k}]")
+            out += [f"     {x}" for x in v]
+        by_file = collections.Counter(U.nodes[n]["file"] for n in s["unran"])
+        out.append("  안 돈 함수(파일별): " + ", ".join(f"{os.path.basename(f)} {c}" for f, c in by_file.most_common(20)))
+    return "\n".join(out)

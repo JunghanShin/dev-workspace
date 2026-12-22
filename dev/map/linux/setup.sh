@@ -15,3 +15,5 @@ docker exec dwmap bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get update
 #                                  node dev/map/js_ast.js /src /out/js_files.txt > /out/js_graph.json'  (JS 연결도, acorn)
 #   맥에서: 두 JSON 을 docs/audit/ 로 옮기고 python3 dev/map/ws_map.py graph
 #           실행 기록이 바뀌면 python3 dev/map/ws_map.py observed <출력 폴더>/trace 로 관찰 선 장부를 다시 쓴다
+#   통로 실행: docker exec dwmap su tester -c 'bash /src/dev/map/linux/chan_all.sh'  → ws_map.py chantrace <출력 폴더>/chan
+#   화면 실행: docker exec dwmap bash /src/dev/map/linux/ui_run.sh (끝 주석대로 띄우고 돌림) → ws_map.py jstrace <기록 JSON>

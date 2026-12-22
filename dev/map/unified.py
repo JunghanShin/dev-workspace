@@ -134,14 +134,31 @@ def _shell(U, inv):
         lines = [re.sub(r"(^|\s)#(?![!{]).*$", r"\1", ln) for ln in raw]
         funcs = _sh_funcs(U, f.path, raw)
         if funcs:
-            call_re = re.compile(r"(?:^|[;&|({!`]\s*|\$\(\s*|\b(?:then|do|else|if|while|until|time|exec|!)\s+)(" +
-                                 "|".join(re.escape(n) for n in sorted(funcs, key=len, reverse=True)) + r")(?=\s|$|;|\)|\||&|`)")
+            alt = "|".join(re.escape(n) for n in sorted(funcs, key=len, reverse=True))
+            call_re = re.compile(r"(?:^\s*|[;&|({!`]\s*|\$\(\s*|\b(?:then|do|else|if|while|until|time|exec|!)\s+)(" +
+                                 alt + r")(?=\s|$|;|\)|\||&|`)")
+            word_re = re.compile(r"(?<![\w$/.-])(" + alt + r")(?![\w-])")
         for i, ln in enumerate(lines, 1):
             if funcs:
+                d = SH_DEF.match(ln)
+                called = set()
                 for m in call_re.finditer(ln):
-                    if SH_DEF.match(ln) and m.start(1) == ln.find(m.group(1)) and SH_DEF.match(ln).group(2) == m.group(1):
+                    if d and d.group(2) == m.group(1) and m.start(1) == ln.find(m.group(1)):
                         continue  # 정의 줄 자체
                     U.edges[(U.node_at(f.path, i), funcs[m.group(1)], "name")] += 1
+                    called.add(m.start(1))
+                # 함수 이름을 값으로 넘김: 함수 부르기·trap 의 인자 자리만(until_ok 5 api_ok · trap stop_all INT)
+                spans = [(m.end(1), _seg_end(ln, m.end(1))) for m in call_re.finditer(ln)]
+                spans += [(m.end(), _seg_end(ln, m.end())) for m in re.finditer(r"\btrap\b", ln)]
+                bare = re.sub(r'"[^"]*"|\'[^\']*\'', lambda q: " " * len(q.group(0)), ln)  # 따옴표 안 글은 이름 넘김 아님
+                for m in word_re.finditer(bare):
+                    if m.start(1) in called or not any(a <= m.start(1) < b for a, b in spans):
+                        continue
+                    U.edges[(U.node_at(f.path, i), funcs[m.group(1)], "ref")] += 1
+                for m in re.finditer(r"declare\s+-F\b.*?grep\s+['\"]\^([\w-]+)['\"]", ln):  # 이름 앞마디로 모아 부름
+                    for name, fid in funcs.items():
+                        if name.startswith(m.group(1)):
+                            U.edges[(U.node_at(f.path, i), fid, "ref")] += 1
             for m in SCRIPT_REF.finditer(ln):
                 ref = m.group(1)
                 cands = by_base.get(os.path.basename(ref), [])
@@ -159,6 +176,12 @@ def _shell(U, inv):
                     continue
                 if tail[0] != f.path:
                     U.edges[(U.node_at(f.path, i), file_id(tail[0]), "script_ref")] += 1
+
+
+def _seg_end(ln, i):
+    """셸 한 명령의 끝(; | & ) 또는 줄 끝)."""
+    m = re.search(r"[;|&)]", ln[i:])
+    return i + m.start() if m else len(ln)
 
 
 def _cmake(U, inv):

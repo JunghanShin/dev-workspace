@@ -1,0 +1,336 @@
+// 통로 실행 기록(dev/map) — LD_PRELOAD 로 붙여 프로세스가 실제로 주고받은 통로 이름을 남긴다.
+//   gcc -shared -fPIC -O1 -o chan_hook.so chan_hook.c -ldl
+//   DWMAP_CHAN=<폴더> LD_PRELOAD=chan_hook.so <프로그램>
+// 줄(프로세스마다 파일 하나, 같은 줄은 한 번만): <갈래>\t<방향>\t<값>
+//   env  get  NAME               getenv
+//   json send|recv KEY=VALUE     소켓으로 오간 JSON 의 "op"·"cmd"·"code"·"event"·"topic"·"type"·"sub" 값
+//   key  send|recv KEY           소켓으로 오간 JSON 의 모든 키 이름(지표 이름 등)
+//   http send|recv METHOD PATH   소켓으로 오간 HTTP 요청 줄
+//   exec run  NAME               execve 한 프로그램 이름(끝 이름)
+//   kill give SIGNO / sig take SIGNO   kill·signal·sigaction
+//   open file DIR/NAME           연 파일(끝 폴더/이름, 시스템 폴더는 뺌)
+//   shm  open NAME               shm_open
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/signalfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#define SLOTS 65536
+static uint64_t seen[SLOTS];
+static int out_fd = -1;
+static pid_t out_pid;
+static ino_t out_ino;
+static dev_t out_dev;
+static __thread int busy;  // 기록 중 다시 들어오지 않게(우리가 부르는 open·write)
+
+static uint64_t fnv(const char* s, size_t n) {
+  uint64_t h = 1469598103934665603ULL;
+  for (size_t i = 0; i < n; i++) { h ^= (unsigned char)s[i]; h *= 1099511628211ULL; }
+  return h ? h : 1;
+}
+
+static void emit(const char* kind, const char* dir, const char* val, size_t n) {
+  if (n > 200) n = 200;
+  char line[320];
+  int k = snprintf(line, sizeof line, "%s\t%s\t", kind, dir);
+  for (size_t i = 0; i < n && k < (int)sizeof line - 2; i++) {
+    char c = val[i];
+    line[k++] = (c == '\t' || c == '\n' || c == '\r' || (unsigned char)c < 32) ? ' ' : c;
+  }
+  line[k++] = '\n';
+  uint64_t h = fnv(line, k);
+  size_t s = h % SLOTS;
+  for (int probe = 0; probe < 64; probe++, s = (s + 1) % SLOTS) {
+    uint64_t cur = __atomic_load_n(&seen[s], __ATOMIC_RELAXED);
+    if (cur == h) return;
+    if (cur == 0) {
+      if (__atomic_compare_exchange_n(&seen[s], &cur, h, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) break;
+      if (cur == h) return;
+    }
+  }
+  // fork 한 자식이거나 프로그램이 그 번호를 닫고 다른 파일에 다시 썼으면 새로 연다(남의 파일에 쓰지 않게)
+  if (out_fd >= 0) {
+    struct stat st;
+    if (out_pid != getpid() || syscall(SYS_fstat, out_fd, &st) != 0 || st.st_ino != out_ino || st.st_dev != out_dev) out_fd = -1;
+  }
+  if (out_fd < 0) {
+    const char* d = getenv("DWMAP_CHAN");
+    if (!d) return;
+    char path[512], exe[256] = "?";
+    ssize_t m = syscall(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", exe, sizeof exe - 1);
+    if (m > 0) exe[m] = 0;
+    const char* base = strrchr(exe, '/');
+    snprintf(path, sizeof path, "%s/k-%d-%s.txt", d, (int)getpid(), base ? base + 1 : exe);
+    out_fd = syscall(SYS_openat, AT_FDCWD, path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+    if (out_fd < 0) return;
+    struct stat st;
+    if (syscall(SYS_fstat, out_fd, &st) == 0) { out_ino = st.st_ino; out_dev = st.st_dev; }
+    out_pid = getpid();
+  }
+  syscall(SYS_write, out_fd, line, k);
+}
+
+static int is_name(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' ||
+         c == '-' || c == ':' || c == '/' || c == '<' || c == '>';
+}
+
+// "KEY" : "VALUE" 와 "KEY": 를 뽑는다
+static void scan_json(const char* dir, const char* b, size_t n) {
+  static const char* keys[] = {"op", "cmd", "code", "event", "topic", "type", "sub", "subscribe", 0};
+  for (size_t i = 0; i + 3 < n; i++) {
+    if (b[i] != '"') continue;
+    size_t j = i + 1;
+    while (j < n && j - i < 64 && is_name(b[j])) j++;
+    if (j >= n || b[j] != '"' || j == i + 1) continue;
+    size_t ke = j;
+    j++;
+    while (j < n && (b[j] == ' ')) j++;
+    if (j >= n || b[j] != ':') { i = ke; continue; }
+    emit("key", dir, b + i + 1, ke - i - 1);
+    j++;
+    while (j < n && b[j] == ' ') j++;
+    if (j < n && b[j] == '"') {
+      size_t v = j + 1, w = v;
+      while (w < n && w - v < 80 && is_name(b[w])) w++;
+      if (w < n && b[w] == '"') {
+        for (int q = 0; keys[q]; q++) {
+          size_t kl = strlen(keys[q]);
+          if (kl == ke - i - 1 && memcmp(b + i + 1, keys[q], kl) == 0) {
+            char kv[160];
+            int m = snprintf(kv, sizeof kv, "%s=%.*s", keys[q], (int)(w - v), b + v);
+            emit("json", dir, kv, m);
+          }
+        }
+      }
+    }
+    i = ke;
+  }
+}
+
+static void scan(const char* dir, const void* buf, ssize_t n) {
+  if (n <= 0 || busy) return;
+  busy = 1;
+  const char* b = buf;
+  size_t m = n > 8192 ? 8192 : (size_t)n;
+  static const char* meth[] = {"GET ", "POST ", "PUT ", "DELETE ", "PATCH ", "HEAD ", 0};
+  for (int q = 0; meth[q]; q++) {
+    size_t l = strlen(meth[q]);
+    if (m > l && memcmp(b, meth[q], l) == 0) {
+      size_t e = l;
+      while (e < m && b[e] != ' ' && b[e] != '?' && b[e] != '\r') e++;
+      emit("http", dir, b, e);
+    }
+  }
+  scan_json(dir, b, m);
+  // 지표 글(notify 소켓 "이름=값 이름=값"): 앞이 공백·줄 시작이고 값이 숫자인 짝의 이름
+  for (size_t i = 0; i < m; i++) {
+    if (i && b[i - 1] != ' ' && b[i - 1] != '\n') continue;
+    size_t j = i;
+    while (j < m && j - i < 80 && ((b[j] >= 'a' && b[j] <= 'z') || (b[j] >= '0' && b[j] <= '9') || b[j] == '_' || b[j] == '.')) j++;
+    if (j > i && j + 1 < m && b[j] == '=' && ((b[j + 1] >= '0' && b[j + 1] <= '9') || b[j + 1] == '-')) emit("mkey", dir, b + i, j - i);
+  }
+  busy = 0;
+}
+
+static int is_sock(int fd) {
+  struct stat st;
+  return fstat(fd, &st) == 0 && S_ISSOCK(st.st_mode);
+}
+
+#define REAL(name, ret, ...) \
+  static ret (*real_##name)(__VA_ARGS__); \
+  if (!real_##name) real_##name = dlsym(RTLD_NEXT, #name);
+
+char* getenv(const char* name) {
+  static char* (*real)(const char*);
+  if (!real) real = dlsym(RTLD_NEXT, "getenv");
+  char* v = real(name);
+  if (!busy && strncmp(name, "DWMAP_", 6) && strncmp(name, "LD_", 3)) {
+    busy = 1;
+    emit("env", v ? "get" : "get_unset", name, strlen(name));
+    busy = 0;
+  }
+  return v;
+}
+
+ssize_t send(int fd, const void* b, size_t n, int f) {
+  REAL(send, ssize_t, int, const void*, size_t, int)
+  ssize_t r = real_send(fd, b, n, f);
+  scan("send", b, r);
+  return r;
+}
+ssize_t sendto(int fd, const void* b, size_t n, int f, const struct sockaddr* a, socklen_t l) {
+  REAL(sendto, ssize_t, int, const void*, size_t, int, const struct sockaddr*, socklen_t)
+  ssize_t r = real_sendto(fd, b, n, f, a, l);
+  scan("send", b, r);
+  return r;
+}
+ssize_t sendmsg(int fd, const struct msghdr* m, int f) {
+  REAL(sendmsg, ssize_t, int, const struct msghdr*, int)
+  ssize_t r = real_sendmsg(fd, m, f);
+  if (r > 0 && m && m->msg_iovlen) scan("send", m->msg_iov[0].iov_base, m->msg_iov[0].iov_len);
+  return r;
+}
+ssize_t write(int fd, const void* b, size_t n) {
+  REAL(write, ssize_t, int, const void*, size_t)
+  ssize_t r = real_write(fd, b, n);
+  if (r > 0 && !busy && is_sock(fd)) scan("send", b, r);
+  return r;
+}
+ssize_t recv(int fd, void* b, size_t n, int f) {
+  REAL(recv, ssize_t, int, void*, size_t, int)
+  ssize_t r = real_recv(fd, b, n, f);
+  scan("recv", b, r);
+  return r;
+}
+ssize_t recvfrom(int fd, void* b, size_t n, int f, struct sockaddr* a, socklen_t* l) {
+  REAL(recvfrom, ssize_t, int, void*, size_t, int, struct sockaddr*, socklen_t*)
+  ssize_t r = real_recvfrom(fd, b, n, f, a, l);
+  scan("recv", b, r);
+  return r;
+}
+ssize_t recvmsg(int fd, struct msghdr* m, int f) {
+  REAL(recvmsg, ssize_t, int, struct msghdr*, int)
+  ssize_t r = real_recvmsg(fd, m, f);
+  if (r > 0 && m && m->msg_iovlen) scan("recv", m->msg_iov[0].iov_base, (size_t)r < m->msg_iov[0].iov_len ? (size_t)r : m->msg_iov[0].iov_len);
+  return r;
+}
+ssize_t read(int fd, void* b, size_t n) {
+  REAL(read, ssize_t, int, void*, size_t)
+  ssize_t r = real_read(fd, b, n);
+  if (r > 0 && !busy && is_sock(fd)) scan("recv", b, r);
+  return r;
+}
+
+static void note_exec(const char* path) {
+  if (!path || busy) return;
+  busy = 1;
+  const char* b = strrchr(path, '/');
+  b = b ? b + 1 : path;
+  emit("exec", "run", b, strlen(b));
+  busy = 0;
+}
+int execve(const char* p, char* const a[], char* const e[]) {
+  REAL(execve, int, const char*, char* const*, char* const*)
+  note_exec(p);
+  // env·셸·python 으로 띄운 것은 다음 인자(스크립트·프로그램)도: env X=1 prog · bash x.sh · python3 x.py
+  const char* b = strrchr(p, '/');
+  b = b ? b + 1 : p;
+  if (!strcmp(b, "env") || !strcmp(b, "bash") || !strcmp(b, "sh") || !strncmp(b, "python3", 7) || !strcmp(b, "timeout")) {
+    for (int i = 1; a[i]; i++) {
+      if (!strcmp(a[i], "-c")) break;  // 글로 준 코드
+      if (!strcmp(a[i], "-m") && a[i + 1]) { note_exec(a[i + 1]); break; }
+      if (a[i][0] == '-' || strchr(a[i], '=') || (i == 1 && !strcmp(b, "timeout"))) continue;
+      note_exec(a[i]);
+      break;
+    }
+  }
+  return real_execve(p, a, e);
+}
+int execvp(const char* p, char* const a[]) {
+  REAL(execvp, int, const char*, char* const*)
+  note_exec(p);
+  return real_execvp(p, a);
+}
+
+int kill(pid_t pid, int sig) {
+  REAL(kill, int, pid_t, int)
+  if (!busy && sig) {
+    busy = 1;
+    char s[16];
+    int m = snprintf(s, sizeof s, "%d", sig);
+    emit("kill", "give", s, m);
+    busy = 0;
+  }
+  return real_kill(pid, sig);
+}
+int sigaction(int sig, const struct sigaction* a, struct sigaction* o) {
+  REAL(sigaction, int, int, const struct sigaction*, struct sigaction*)
+  if (!busy && a && a->sa_handler != SIG_DFL && a->sa_handler != SIG_IGN) {
+    busy = 1;
+    char s[16];
+    int m = snprintf(s, sizeof s, "%d", sig);
+    emit("sig", "take", s, m);
+    busy = 0;
+  }
+  return real_sigaction(sig, a, o);
+}
+int signalfd(int fd, const sigset_t* mask, int flags) {
+  REAL(signalfd, int, int, const sigset_t*, int)
+  if (!busy) {
+    busy = 1;
+    for (int s = 1; s < 65; s++) {
+      if (sigismember(mask, s) == 1) {
+        char t[16];
+        int m = snprintf(t, sizeof t, "%d", s);
+        emit("sig", "take", t, m);
+      }
+    }
+    busy = 0;
+  }
+  return real_signalfd(fd, mask, flags);
+}
+
+static void note_open(const char* path) {
+  if (!path || busy) return;
+  if (!strncmp(path, "/usr/", 5) || !strncmp(path, "/lib", 4) || !strncmp(path, "/proc/", 6) || !strncmp(path, "/sys/", 5) ||
+      !strncmp(path, "/dev/", 5) || !strncmp(path, "/etc/", 5) || strstr(path, "__pycache__") || strstr(path, ".py"))
+    return;
+  busy = 1;
+  const char* last = strrchr(path, '/');
+  const char* start = path;
+  if (last) {
+    const char* p = last - 1;
+    while (p > path && *p != '/') p--;
+    start = (*p == '/') ? p + 1 : p;
+  }
+  emit("open", "file", start, strlen(start));
+  busy = 0;
+}
+int open(const char* p, int f, ...) {
+  REAL(open, int, const char*, int, ...)
+  va_list ap; va_start(ap, f); mode_t m = va_arg(ap, int); va_end(ap);
+  note_open(p);
+  return real_open(p, f, m);
+}
+int open64(const char* p, int f, ...) {
+  REAL(open64, int, const char*, int, ...)
+  va_list ap; va_start(ap, f); mode_t m = va_arg(ap, int); va_end(ap);
+  note_open(p);
+  return real_open64(p, f, m);
+}
+int openat(int d, const char* p, int f, ...) {
+  REAL(openat, int, int, const char*, int, ...)
+  va_list ap; va_start(ap, f); mode_t m = va_arg(ap, int); va_end(ap);
+  note_open(p);
+  return real_openat(d, p, f, m);
+}
+FILE* fopen(const char* p, const char* m) {
+  REAL(fopen, FILE*, const char*, const char*)
+  note_open(p);
+  return real_fopen(p, m);
+}
+int shm_open(const char* n, int f, mode_t m) {
+  REAL(shm_open, int, const char*, int, mode_t)
+  if (!busy && n) { busy = 1; emit("shm", "open", n, strlen(n)); busy = 0; }
+  return real_shm_open(n, f, m);
+}
+int connect(int fd, const struct sockaddr* a, socklen_t l) {
+  REAL(connect, int, int, const struct sockaddr*, socklen_t)
+  if (!busy && a && a->sa_family == AF_UNIX) note_open(((const struct sockaddr_un*)a)->sun_path);
+  return real_connect(fd, a, l);
+}

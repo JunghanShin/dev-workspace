@@ -6,8 +6,10 @@
     python3 dev/map/ws_map.py channels [-v] [--only C] 통로 종류마다 주는 쪽·받는 쪽·짝 없는 이름·이름 모름(놓친 몫)
     python3 dev/map/ws_map.py calls [-v]              함수 연결도: 노드·선, 못 이은 부르기를 모양별 칸으로
     python3 dev/map/ws_map.py cross [-v]               통로 측정기 ↔ 넓은 git grep 교차 확인
-    python3 dev/map/ws_map.py graph [--callers X|--callees X|--path A B|--orphans|--html F|--observed-check]
+    python3 dev/map/ws_map.py graph [--callers X|--callees X|--path A B|--orphans|--trial|--html F|--observed-check]
                                                      통합 연결도(모든 파일·함수·통로 마디·관찰 선) — mapview.py
+    python3 dev/map/ws_map.py chantrace <기록 폴더> [-v] 통로 실행 대조(chan_hook.so 기록 ↔ 정적 통로 이름) — chan_cmp.py
+    python3 dev/map/ws_map.py jstrace <기록 JSON> [-v]  화면 JS 실행 대조(trace/js_instr.js 계측 화면 기록) — js_trace.py
     python3 dev/map/ws_map.py observed <기록 폴더>      관찰 선 장부(dev/map/observed.json) 다시 쓰기
     python3 dev/map/ws_map.py trace <기록 폴더>        실행 기록(dev/map/trace/)과 정적 지도 대조
     python3 dev/map/ws_map.py detach <모듈>           모듈 하나 떼기: 그 모듈에 닿는 선을 통로별로
@@ -47,6 +49,13 @@ def main(argv=None):
     p.add_argument("--orphans", action="store_true")
     p.add_argument("--html")
     p.add_argument("--observed-check", action="store_true")
+    p.add_argument("--trial", action="store_true")
+    p.add_argument("-v", action="store_true")
+    p = sub.add_parser("chantrace")
+    p.add_argument("dir")
+    p.add_argument("-v", action="store_true")
+    p = sub.add_parser("jstrace")
+    p.add_argument("record")
     p.add_argument("-v", action="store_true")
     p = sub.add_parser("observed")
     p.add_argument("dir")
@@ -83,6 +92,8 @@ def main(argv=None):
             print(mapview.neighbours(U, a.callees, "callees"))
         elif a.path:
             print(mapview.path(U, *a.path))
+        elif a.trial:
+            print(mapview.trial_report(U, a.v))
         elif a.orphans:
             print(mapview.orphan_report(U, a.v))
         elif a.html:
@@ -95,6 +106,12 @@ def main(argv=None):
                 print("   ", x)
         else:
             print(mapview.summary(U))
+    elif a.cmd == "chantrace":
+        import chan_cmp
+        print(chan_cmp.report(a.dir, a.v))
+    elif a.cmd == "jstrace":
+        import js_trace
+        print(js_trace.report(a.record, a.v))
     elif a.cmd == "observed":
         import observed
         rows = observed.build(a.dir)
