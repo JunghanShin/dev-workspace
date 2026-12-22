@@ -172,8 +172,8 @@ def main():
                 if ch.kind == K.CXX_METHOD and ch.is_virtual_method():
                     par = ch.semantic_parent
                     if par is not None:
-                        methods[(par.get_usr(), ch.spelling, ch.type.spelling)].add(ch.get_usr())
-                        method_key[ch.get_usr()] = (par.get_usr(), ch.spelling, ch.type.spelling)
+                        methods[(par.get_usr(), ch.spelling, ch.type.get_canonical().spelling)].add(ch.get_usr())
+                        method_key[ch.get_usr()] = (par.get_usr(), ch.spelling, ch.type.get_canonical().spelling)
                 if ch.is_definition():
                     owner = node_of(ch)
                     if owner and owner not in walked:  # 헤더 몸은 여러 TU 에서 보이므로 한 번만 걷는다
