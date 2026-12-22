@@ -225,7 +225,7 @@ def compare_py(g, rows):
             if n["line"] <= ln <= n["end"] and (what == short or what.endswith("." + short) or
                                                  re.search(r"\b" + re.escape(short) + r"\b", what)):
                 return shape
-        for ln, shape, what in miss_at.get(n["file"], ()):
+        for ln, shape, what in miss_at.get(n["file"], ()) if n["name"] != "<module>" else ():
             if shape == "py.value_call" and n["line"] <= ln <= n["end"]:
                 return shape  # 매개변수로 받은 함수(콜백)를 부름 — 이름이 달라도 그 자리
         return None

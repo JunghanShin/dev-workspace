@@ -142,6 +142,8 @@ class Inventory:
                 f.kind = "bin"
             elif "/third_party/" in f.path:
                 f.kind = "third_party"
+            elif f.path.startswith("dev/map/"):
+                f.kind = "tool"  # 이 지도 측정기 자신 — 재는 대상에서 뺀다
         for blob, paths in by_blob.items():
             cands = [p for p in paths if self.files[p].kind == "ours"]
             if len(cands) < 2:
@@ -228,6 +230,8 @@ def scale(inv, detail=False):
                f" | **{ours}** | {tot['_copy']} | {tot['_copy_diff']} | {tot['_third_party']} | {tot['_doc']} | {tfiles['_bin']} |")
     kinds = collections.Counter(f.kind for f in inv.files.values())
     out.append("")
+    if kinds.get("tool"):
+        out.append(f"측정기 자신(dev/map, 표에서 뺌): 파일 {kinds['tool']}, 줄 {tot['_tool']}")
     out.append("파일 수: " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())) + f" (계 {len(inv.files)})")
     if detail:
         diff = sorted(f.path for f in inv.files.values() if f.kind == "copy_diff")
