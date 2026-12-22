@@ -147,6 +147,8 @@ def ch_env(inv, C):
     for f, t, own, asg in shf:
         for m in re.finditer(r'environ(?:\.get)?[\[(]\s*["\'](' + ENV_NAME + r')["\']', t):
             c.take(m.group(1), f.module, f.path, _mln(t, m))  # 셸 속 python3 - <<EOF 조각
+        for m in re.finditer(r'\bENVIRON\[\s*\\?"(' + ENV_NAME + r')\\?"\s*\]', t):
+            c.take(m.group(1), f.module, f.path, _mln(t, m))  # 셸 속 awk 의 ENVIRON["X"]
         exported = {m.group(1) for m in re.finditer(r'(?m)(?:^|[\s;&(])export\s+(' + ENV_NAME + r')\b', t)}
         exported |= {n for m in re.finditer(r'(?m)\bexport((?:\s+' + ENV_NAME + r')+)\s*$', t) for n in m.group(1).split()}
         exported |= {n for n, _p, x in asg if x}  # X=v 명령
@@ -163,6 +165,13 @@ def ch_env(inv, C):
         selfdef |= {m.group(1) for m in re.finditer(r':\s+"?\$\{(' + ENV_NAME + r'):?=', t)}
 
         export_assign = {m.group(1) for m in re.finditer(r'(?m)(?:^|[\s;&(])export\s+(' + ENV_NAME + r')=', t)}
+        # export A="$a" B="$b" … — 한 줄에 여럿(둘째부터는 sh_assigns 의 머리 규칙 밖)
+        export_more = []
+        for m in re.finditer(r'(?m)(?:^|[\s;&(])export((?:[ \t]+' + ENV_NAME + r'=(?:"[^"\n]*"|\'[^\'\n]*\'|[^\s;&|]*))+)', t):
+            for k in list(re.finditer(r'(' + ENV_NAME + r')=(?:"[^"\n]*"|\'[^\'\n]*\'|[^\s;&|]*)', m.group(1)))[1:]:
+                export_more.append((k.group(1), m.start(1) + k.start()))
+        export_assign |= {n for n, _p in export_more}
+        exported |= {n for n, _p in export_more}
 
         def env_like(n):
             if not SH_LOCAL_HINT.match(n):  # 머리 규칙 밖: export X= 한 이름만(그 밖은 아래 파일 건너 규칙)
@@ -170,7 +179,7 @@ def ch_env(inv, C):
             if n in own:  # 이 파일이 대입: 내보내거나 자기 기본값이거나 남이 읽을 때만
                 return n in exported or n in selfdef or n in elsewhere
             return True
-        for n, pos, _x in asg:
+        for n, pos, _x in asg + [(n, p, False) for n, p in export_more]:
             if env_like(n):
                 c.give(n, f.module, f.path, t.count("\n", 0, pos) + 1)
         for m in re.finditer(r'\$\{?(' + ENV_NAME + r')\b', t):
@@ -261,6 +270,39 @@ def sh_var_paths(c, f, t):
                     c.take(w, f.module, f.path, _ln(t, m.start(2)))
 
 
+BUNDLE_MAKER = "dev/build_product.py"
+BUNDLE_READERS = ("install/product/",)
+
+
+def bundle_paths(inv, c):
+    """제품 묶음의 차림(묶음 폴더·설치 폴더 안 이름): build_product.py 가 stage 에 쓰고(os.path.join(stage, "A", "B")·
+    cp(원본, "이름")), install/product/*.sh 가 "$HERE/X"·"$PREFIX/current/X"·for 목록 "$dir/$f" 로 읽는다.
+    데이터 폴더 경로(PATH_RE)와 다른 파일 통로 — 만드는 쪽과 받는 쪽이 다른 모듈(dev ↔ install)."""
+    if BUNDLE_MAKER in inv.files:
+        t = strip_py(inv.read(BUNDLE_MAKER))
+        f = inv.files[BUNDLE_MAKER]
+        for m in re.finditer(r'os\.path\.join\(\s*stage\s*,((?:\s*"[\w.-]+"\s*,?)+)\)', t):
+            parts = re.findall(r'"([\w.-]+)"', m.group(1))
+            c.give("/".join(parts), f.module, f.path, _mln(t, m))
+        for m in re.finditer(r'\bcp\(\s*"[^"]+"\s*,\s*"([\w./-]+)"\s*\)', t):
+            c.give(m.group(1), f.module, f.path, _mln(t, m))
+        # for name, val in (("PRODUCT_NAME", …), ("VERSION", …)): open(os.path.join(stage, name), "w") — 짝의 첫 이름들
+        for m in re.finditer(r'(?s)\bfor\s+(\w+)\s*,\s*\w+\s+in\s+\((.*?)\):\s*\n\s*open\(os\.path\.join\(\s*stage\s*,\s*\1\s*\)', t):
+            for q in re.finditer(r'\(\s*"([\w.-]+)"\s*,', m.group(2)):
+                c.give(q.group(1), f.module, f.path, _mln(t, m))
+    for f in files(inv, {"sh"}, lambda p: p.startswith(BUNDLE_READERS)):
+        t = strip_sh(inv.read(f.path))
+        for m in re.finditer(r'"\$\{?(?:HERE|PREFIX|dir|REL)\}?/((?:current/)?[A-Za-z][\w.-]*(?:/[\w.-]+)*)"', t):
+            if not DATA_DIR_RE.match(m.group(1)):
+                c.take(m.group(1), f.module, f.path, _mln(t, m))
+        for m in re.finditer(r'(?s)\bfor\s+(\w+)\s+in\s+([^;\n]+);\s*do(.{0,400}?)\bdone\b', t):
+            v, words, body = m.group(1), m.group(2).split(), m.group(3)
+            if re.search(r'\$\{?(?:HERE|PREFIX|dir|REL)\}?/\$\{?' + v + r'\b', body):
+                for w in words:
+                    if re.fullmatch(r'[A-Za-z][\w.-]*', w):
+                        c.take(w, f.module, f.path, _ln(t, m.start(2)))
+
+
 def ch_path(inv, C):
     c = C.add("path", "데이터 폴더 파일·소켓 경로", "channels.ch_path")
     langs = {"cpp", "py", "js", "sh", "conf", "cmake"}
@@ -277,6 +319,7 @@ def ch_path(inv, C):
             c.take(p, f.module, f.path, _mln(t, m))
         if f.lang == "sh":
             sh_var_paths(c, f, t)
+    bundle_paths(inv, c)
     # 이름 하나로 '주는 쪽'을 가를 수 없어, 둘 이상 모듈이 같은 경로 글을 쓰면 통로로 본다(아래 summary 대체)
     return c
 
@@ -297,7 +340,7 @@ def ch_launch(inv, C):
             exe_owner.setdefault(m.group(1), (f.module, f.path))
     for p in allp:
         f = inv.files[p]
-        if f.kind == "bin" and os.path.basename(p) != "BUILD":
+        if f.kind == "bin" and os.path.basename(p) != "BUILD" and not re.search(r"\.(tar\.gz|tgz|zip|tar\.xz)$", p):  # 묶음 파일은 띄우는 것 아님
             exe_owner.setdefault(os.path.basename(p), (inv.canon_module(p), p))
     for n, (m, p) in exe_owner.items():
         c.give(n, m, p, 1)

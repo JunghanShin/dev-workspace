@@ -84,6 +84,8 @@ def _sort_run_only(key, inv, run_only):
         files = hits.get(n)
         if key == "path" and any(f == n or f.endswith("/" + n) for f in inv.files):
             out["repo_file"].append(n)  # 실행이 저장소 파일(화면 파일·스키마·템플릿)을 읽음 — 데이터 통로 아님
+        elif key == "path" and (n.endswith((".h", ".hpp")) or any(x in SYSTEM_DOT for x in n.split("/"))):
+            out["system"].append(n)  # 컴파일러가 여는 헤더(sys/socket.h — 저장소 파일이면 위 칸)·git·셸 점 파일
         elif key == "path" and "." not in n.split("/")[-1] and not n.endswith(("/mode", "/run", "/config")):
             out["dir"].append(n)  # 확장자 없는 마디 — 대개 폴더 열기(opendir)·임시 폴더
         elif key == "env" and n in SYSTEM_ENV:
@@ -98,6 +100,9 @@ def _sort_run_only(key, inv, run_only):
             out["candidate"].append(n)
     return out
 
+
+SYSTEM_DOT = {".git", ".gitignore", ".gitattributes", ".github", ".gitmodules", ".profile", ".bashrc", ".bash_profile",
+              ".cache", ".config", ".local", ".npm", ".ssh", ".inputrc"}  # 우리 코드의 임시 이름(.x.tmp.<pid>)은 넣지 않는다
 
 SCHEMA_WORDS = {"type", "description", "additionalProperties", "properties", "patternProperties", "items", "required",
                 "enum", "minItems", "maxItems", "$ref", "default", "title"}
@@ -114,7 +119,8 @@ def runtime_names(rows):
     codes = _vals(rows, "json", "code")
     return {
         # cfg get: 셸이 글 밖(. 로 읽은 설정 파일·printf -v)에서 받은 이름 — workspace.env·board.env 키도 env 통로 이름이다
-        "env": {v for (k, d), vs in rows.items() if k in ("env", "cfg") and d == "get" for v in vs},
+        # get_unset: 읽었는데 값이 없음(getenv NULL·${X:-기본} 에서 X 없음) — 읽는 자리는 지났다
+        "env": {v for (k, d), vs in rows.items() if k in ("env", "cfg") and d in ("get", "get_unset") for v in vs},
         "op": _vals(rows, "json", "op"),
         "cmd": _vals(rows, "json", "cmd"),
         # "topics": {…} 의 첫 깊이 키 — JSON 스키마 낱말(스키마 파일의 "topics": {"type": …})은 주제가 아니다
@@ -138,7 +144,7 @@ def _match(key, static, ch, name):
     if key == "path":  # 실행 기록은 끝 두 마디(폴더/이름) — 겹치는 끝 마디끼리 비교(* 는 한 마디 안)
         rp = name.split("/")
         for s in static:
-            sp = s.split("/")
+            sp = re.sub(r"X{6,}", "*", s).split("/")  # mktemp 이름틀(tmp/e2e-XXXXXX) = 실제 임시 이름
             k = min(len(sp), len(rp))
             if all(fnmatch.fnmatchcase(a, b) for a, b in zip(rp[-k:], sp[-k:])):
                 return True
@@ -180,6 +186,9 @@ def compare(trace_dir, inv=None, C=None):
         static = {s.name for s in ch.sites}
         seen_static = {s for s in static if any(_match(key, {s}, ch, r) for r in run)}
         run_only = {r for r in run if not _match(key, static, ch, r)}
+        if key == "env":  # 값 없이 읽은 이름(get_unset)은 정적 읽는 자리를 지난 증거로만 — 스크립트 지역 ${X:-}·파이썬 내부 읽기는 통로가 아니다
+            run_only -= {v for (k, d), vs in own_rows.items() if d == "get_unset" for v in vs} - \
+                {v for (k, d), vs in own_rows.items() if k in ("env", "cfg") and d == "get" for v in vs}
         if key == "metric":  # 키 이름은 모든 JSON 키 — 지표 이름만 대조(실행에만 칸은 세지 않음)
             run_only = set()
         if key == "data":  # 소켓 종류 폴더(stream·cmd 등)는 데이터 버스가 아닐 수 있다 — 정적 이름과 맞은 것만 센다

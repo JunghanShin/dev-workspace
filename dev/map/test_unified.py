@@ -506,7 +506,8 @@ class Sabotage(unittest.TestCase):
                 for p in js_files:
                     os.makedirs(os.path.join(box, os.path.dirname(p)), exist_ok=True)
                     shutil.copy(os.path.join(self.root, p), os.path.join(box, p))
-                shutil.copy(os.path.join(HERE, "js_ast.js"), os.path.join(box, "js_ast.js"))
+                for jf in ("js_ast.js", "js_ast_base.js"):
+                    shutil.copy(os.path.join(HERE, jf), os.path.join(box, jf))
                 open(os.path.join(box, "js.txt"), "w").write("\n".join(js_files))
                 cbox = "/out/" + os.path.relpath(box, out)
                 r = subprocess.run(["docker", "exec", dock, "node", cbox + "/js_ast.js", cbox, cbox + "/js.txt"],
@@ -521,6 +522,208 @@ class Sabotage(unittest.TestCase):
         self.assertTrue(has(run(), "ctx"))
         self.edit("ui/web/shell.js", "sub: it.key === key ? \"\" : sub, api, remote,", "sub: it.key === key ? \"\" : sub, api,")
         self.assertFalse(has(run(), "ctx"))  # ctx 에서 remote 를 빼면 패널의 ctx.remote() 선이 끊긴다
+        # 탭 ctx 덮어쓰기(tabUi 의 panelHead): 덮은 메서드 이름을 바꾸면 탭의 ctx.ui.panelHead 는 kit.js 로 돌아간다
+        cmd = "ui/web/panels/workspace/tabs/commands.js::default.mount"
+        ov = "ui/web/panels/workspace/panel.js::tabUi.<locals>.{}.panelHead"
+
+        def pairs(d):
+            return {(e["src"], e["dst"]) for e in d["edges"]}
+        p = pairs(run())
+        self.assertIn((cmd, ov), p)
+        # 표에 넣은 subscribe 끊기 함수(feeds[id] = f; f.off = subscribe(…)) → closeFeed 의 f.off()
+        self.assertIn(("ui/web/system.js::closeFeed", "ui/web/streams.js::subscribe.<locals>.λ@92"), p)
+        self.edit("ui/web/panels/workspace/panel.js", "    panelHead(o = {}) {", "    panelHeadZ(o = {}) {")
+        self.edit("ui/web/system.js", "  feeds[id] = f;\n", "  feedsZ[id] = f;\n")
+        p = pairs(run())
+        self.assertNotIn((cmd, ov), p)
+        self.assertIn((cmd, "ui/web/kit.js::panelHead"), p)
+        self.assertNotIn(("ui/web/system.js::closeFeed", "ui/web/streams.js::subscribe.<locals>.λ@92"), p)
+        # 표 행 객체: st.rows[path] = { …, show } 의 show 칸 이름을 바꾸면 refresh 의 r.show() 선이 끊긴다
+        rs = ("ui/web/kit.js::workerSettings.<locals>.refresh", "ui/web/kit.js::workerSettings.<locals>.scalarRow.<locals>.λ@635")
+        self.assertIn(rs, p)
+        self.edit("ui/web/kit.js", "st.rows[path] = { row, err, show, has:", "st.rows[path] = { row, err, showZ: show, has:")
+        self.assertNotIn(rs, pairs(run()))
+
+
+
+class Round7(unittest.TestCase):
+    """7회차 규칙: 정답 조각(손으로 연 실제 자리) + 양방향 사보타주(clone 사본만 고침)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.U = mapview.load(with_observed=False)
+        cls.tmp = tempfile.mkdtemp(prefix="dwmap-r7-")
+        cls.root = os.path.join(cls.tmp, "ws")
+        subprocess.check_call(["git", "clone", "-q", "--shared", inventory.ROOT, cls.root])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    edit = Sabotage.edit
+
+    def add(self, path, text):
+        full = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as fh:
+            fh.write(text)
+        subprocess.check_call(["git", "-C", self.root, "add", path])
+        self.addCleanup(lambda: (subprocess.check_call(["git", "-C", self.root, "rm", "-q", "--cached", path]), os.remove(full)))
+
+    def build(self):
+        return unified.build(inventory.Inventory(self.root), cpp_json="/nonexistent", js_json="/nonexistent")
+
+    def test_worker_fan_pieces(self):
+        e = self.U.edges
+        # dev/workspace-dev.sh:74-76 for wdir in "$ROOT"/workers/*/ … == _* ]] && continue … prep="${wdir}workspace/prepare.sh"
+        self.assertIn(("dev/workspace-dev.sh::<module>", "workers/replay/workspace/prepare.sh::<module>", "script_fan"), e)
+        self.assertNotIn(("dev/workspace-dev.sh::<module>", "workers/_template/workspace/prepare.sh::<module>", "script_fan"), e)
+        # dev/new-worker.sh: 틀(_template)을 새 워커 폴더로 복사한 뒤 그 폴더의 prepare/install — 복사로 이어진 글자 폴더
+        self.assertIn(("dev/new-worker.sh::<module>", "workers/_template/workspace/prepare.sh::<module>", "script_fan"), e)
+        # dev/e2e-product.sh unpack: "$inst/install.sh" — 워커 install.sh 가 아니라 하나뿐인 비워커 후보
+        self.assertIn(("dev/e2e-product.sh::unpack", "install/product/install.sh::<module>", "script_ref"), e)
+        self.assertFalse([1 for (a, b, k) in e if a == "dev/e2e-product.sh::unpack" and b.startswith("workers/")])
+        # libworker/CMakeLists.txt:15·17 set(WORKER_INTEGRATION …) 두 갈래 → ${WORKER_INTEGRATION}
+        for f in ("src/workspace/workspace.cpp", "src/standalone.cpp", "tools/worker-cli.cpp"):
+            self.assertIn(("workers/_template/lib/libworker/CMakeLists.txt::<module>",
+                           "workers/_template/lib/libworker/" + f + "::<module>", "builds"), e)
+
+    def test_worker_fan_sabotage(self):
+        tmpl = ("dev/workspace-dev.sh::<module>", "workers/_template/workspace/prepare.sh::<module>", "script_fan")
+        self.assertNotIn(tmpl, self.build().edges)
+        self.edit("dev/workspace-dev.sh", '[[ "$(basename "$wdir")" == _* ]] && continue', "true")
+        self.assertIn(tmpl, self.build().edges)  # 틀 건너뛰기를 빼면 틀로도 간다
+
+    def test_fan_and_redirect_both_ways(self):
+        self.add("dev/zz_fan.sh", 'for w in workers/*/; do bash "$w/workspace/prepare.sh"; done\n')
+        e = self.build().edges
+        self.assertIn(("dev/zz_fan.sh::<module>", "workers/replay/workspace/prepare.sh::<module>", "script_fan"), e)
+        self.add("dev/zz_red.sh", 'for w in workers/*/; do echo x > "$w/workspace/prepare.sh"; done\n')
+        e = self.build().edges
+        self.assertFalse([1 for (a, b, k) in e if a == "dev/zz_red.sh::<module>" and k in ("script_fan", "script_ref")])
+
+    def test_cmake_expand_sabotage(self):
+        sa = ("workers/_template/lib/libworker/CMakeLists.txt::<module>",
+              "workers/_template/lib/libworker/src/standalone.cpp::<module>", "builds")
+        self.edit("workers/_template/lib/libworker/CMakeLists.txt", "set(WORKER_INTEGRATION src/standalone.cpp)",
+                  "set(WORKER_INTEGRATION src/zz_none.cpp)")
+        U = self.build()
+        self.assertNotIn(sa, U.edges)
+        self.assertIn(("workers/_template/lib/libworker/CMakeLists.txt::<module>",
+                       "workers/_template/lib/libworker/src/workspace/workspace.cpp::<module>", "builds"), U.edges)
+
+    def test_bundle_paths_both_ways(self):
+        import channels
+
+        def roles(inv, name):
+            return {(s.role, s.path) for s in channels.build(inv).ch["path"].sites if s.name == name}
+        r = roles(INV, "PRODUCT_LOGIN")
+        # build_product.py:410 for name, val in (("PRODUCT_NAME", …), …): open(os.path.join(stage, name)
+        # install/product/install.sh:223 "$HERE/PRODUCT_LOGIN"
+        self.assertIn(("give", "dev/build_product.py"), r)
+        self.assertIn(("take", "install/product/install.sh"), r)
+        self.assertFalse([s for s in channels.build(INV).ch["launch"].sites if s.name.endswith((".tar.gz", ".tgz"))])
+        self.edit("dev/build_product.py", '("PRODUCT_LOGIN"', '("PRODUCT_LOGINZ"')
+        r = roles(inventory.Inventory(self.root), "PRODUCT_LOGIN")
+        self.assertNotIn(("give", "dev/build_product.py"), r)  # 주는 이름을 바꾸면 받기만 남는다
+
+    def test_chan_cmp_mktemp_and_system(self):
+        import chan_cmp
+        tmp = tempfile.mkdtemp(prefix="dwmap-chan7-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+
+        def run(paths):
+            with open(os.path.join(tmp, "k-1-x.txt"), "w") as fh:  # chan_hook: open file <끝 두 마디>
+                fh.write("".join("open\tfile\t%s\n" % p for p in paths))
+            return {x["key"]: x for x in chan_cmp.compare(tmp, INV)[0]}["path"]
+        r = run(["tmp/cgcheck-q1W2e3", "sys/socket.h", "x/.gitignore", "d/.a.zz.tmp.1524"])
+        self.assertNotIn("tmp/cgcheck-XXXXXX", r["unseen"])  # mktemp 이름틀 = 실제 임시 이름
+        self.assertIn("sys/socket.h", r["run_only"]["system"])
+        self.assertIn("x/.gitignore", r["run_only"]["system"])
+        self.assertNotIn("d/.a.zz.tmp.1524", r["run_only"]["system"])  # 우리 임시 이름은 시스템 칸에 숨지 않는다
+        r = run(["tmp/cgcheck"])
+        self.assertIn("tmp/cgcheck-XXXXXX", r["unseen"])  # 이름틀이 아닌 다른 이름은 맞지 않는다
+
+    def test_env_get_unset_counts(self):
+        import collections
+        import chan_cmp
+        rows = collections.defaultdict(set)
+        rows[("env", "get_unset")].add("WORKSPACE_HEALTH_WAIT")
+        self.assertIn("WORKSPACE_HEALTH_WAIT", chan_cmp.runtime_names(rows)["env"])
+        rows = collections.defaultdict(set)
+        rows[("env", "set")].add("WORKSPACE_HEALTH_WAIT")
+        self.assertNotIn("WORKSPACE_HEALTH_WAIT", chan_cmp.runtime_names(rows)["env"])
+
+    def test_env_unset_only_is_not_run_only(self):
+        # 값 없이만 읽은 이름은 실행에만 칸에 오르지 않고(셸 지역 ${CONN:-}), 정적 이름이면 지난 것으로 센다
+        import chan_cmp
+        tmp = tempfile.mkdtemp(prefix="dwmap-chan7u-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, "k-1-python3.txt"), "w") as fh:
+            fh.write("env\tget_unset\tWORKSPACE_HEALTH_WAIT\nenv\tget_unset\tZZCONN\nenv\tget\tZZREAL\n")
+        r = {x["key"]: x for x in chan_cmp.compare(tmp, INV)[0]}["env"]
+        allrun = {v for vs in r["run_only"].values() for v in vs}
+        self.assertNotIn("WORKSPACE_HEALTH_WAIT", r["unseen"])
+        self.assertNotIn("ZZCONN", allrun)
+        self.assertIn("ZZREAL", allrun)
+
+    def test_js_trace_own_object_method(self):
+        # {}.onchange 같은 객체 메서드 안 λ 도 제 함수의 것(rsplit ".<locals>.")
+        c = "ui/web/kit.js::listEditor.<locals>.{}.onchange.<locals>.λ@10"
+        self.assertEqual(c.rsplit(".<locals>.", 1)[0], "ui/web/kit.js::listEditor.<locals>.{}.onchange")
+
+    def test_js_override_and_table_pieces(self):
+        with open(os.path.join(inventory.ROOT, "docs/audit/js_graph.json")) as fh:
+            d = json.load(fh)
+        e = {(x["src"], x["dst"], x["how"]) for x in d["edges"]}
+        # panels/workspace/panel.js:16 tabUi(ui) 가 Object.assign({}, ui, { panelHead … }) — 탭의 ctx.ui.panelHead 는 덮은 쪽
+        self.assertIn(("ui/web/panels/workspace/tabs/commands.js::default.mount",
+                       "ui/web/panels/workspace/panel.js::tabUi.<locals>.{}.panelHead", "ctx"), e)
+        self.assertNotIn(("ui/web/panels/workspace/tabs/commands.js::default.mount", "ui/web/kit.js::panelHead", "ns"), e)
+        # system.js closeFeed: 표에 넣어 둔 subscribe 의 끊기 함수를 꺼내 부른다
+        self.assertIn(("ui/web/system.js::closeFeed", "ui/web/streams.js::subscribe.<locals>.λ@92", "returned"), e)
+
+    def test_js_trace_panel_url_like_gateway(self):
+        # 게이트웨이 worker_panel_dirs: panel.json 의 id(없으면 폴더 이름) — 틀(_template)의 패널 id 는 example
+        import js_trace
+        self.assertEqual(js_trace._url_file(INV, "/panels/example/panel.js"), "workers/_template/workspace/panel/panel.js")
+        self.assertEqual(js_trace._url_file(INV, "/panels/replay/panel.js"), "workers/replay/workspace/panel/panel.js")
+        self.assertEqual(js_trace._url_file(INV, "/panels/board/panel.js"), "ui/web/panels/board/panel.js")
+        # 작업 사본에만 있는 시험 패널(kitw)은 같은 이름 파일이 있어도 저장소 노드로 돌리지 않는다
+        self.assertTrue(js_trace._url_file(INV, "/panels/kitw/panel.js").startswith("outside:"))
+
+    def test_js_row_table_piece(self):
+        # kit.js:568 refresh 의 for (const [path, r] of Object.entries(st.rows)) … r.show() → kit.js:636 st.rows[path] = { …, show }
+        with open(os.path.join(inventory.ROOT, "docs/audit/js_graph.json")) as fh:
+            e = {(x["src"], x["dst"], x["how"]) for x in json.load(fh)["edges"]}
+        self.assertIn(("ui/web/kit.js::workerSettings.<locals>.refresh",
+                       "ui/web/kit.js::workerSettings.<locals>.scalarRow.<locals>.λ@635", "table"), e)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "bash 4.4+ 가 있는 리눅스 컨테이너 필요")
+    def test_bash_env_assign_head_environ_unset(self):
+        # 글 안(메시지 따옴표·주석 뒤)의 NAME= 는 대입이 아니다 → 바깥 설정 값으로 기록, awk ENVIRON["X"] 는 env get,
+        # ${X:-기본} 에서 X 가 없으면 get_unset. 사보타주: 진짜 대입(줄 머리 NAME=)·안 내보낸 이름·소문자는 안 적는다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+d=$(mktemp -d)
+printf 'WSB_X=1
+' > $d/c.env
+cat > $d/t.sh <<'S'
+. "$(dirname "$0")/c.env"
+echo "set WSB_X=2 later" "$WSB_X"
+LOCALZ=1; echo "$LOCALZ"
+export AWKV=1; awk 'BEGIN{print ENVIRON["AWKV"]}' </dev/null
+NOTEXP=1; awk 'BEGIN{print ENVIRON["NOTEXP"]}' </dev/null
+echo "${UNSETQ:-d} ${lowerq:-d}"
+S
+DWMAP_CHAN=$d BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash $d/t.sh >/dev/null; cat $d/k-* 2>/dev/null; rm -rf $d
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertIn("cfg\tget\tWSB_X", out, out)
+        self.assertIn("env\tget\tAWKV", out, out)
+        self.assertIn("env\tget_unset\tUNSETQ", out, out)
+        for n in ("LOCALZ", "NOTEXP", "lowerq"):
+            self.assertNotIn(n, out)
 
 
 if __name__ == "__main__":

@@ -134,6 +134,7 @@ def _shell(U, inv):
         raw = inv.read(f.path).split("\n")
         lines = [re.sub(r"(^|\s)#(?![!{]).*$", r"\1", ln) for ln in raw]
         funcs = _sh_funcs(U, f.path, raw)
+        wvars, wfuncs, wlit = _worker_dir_vars(lines, funcs, U)
         if funcs:
             alt = "|".join(re.escape(n) for n in sorted(funcs, key=len, reverse=True))
             call_re = re.compile(r"(?:^\s*|[;&|({!`]\s*|\$\(\s*|\b(?:then|do|else|if|while|until|time|exec|!)\s+)(" +
@@ -163,6 +164,25 @@ def _shell(U, inv):
             for m in SCRIPT_REF.finditer(ln):
                 ref = m.group(1)
                 cands = by_base.get(os.path.basename(ref), [])
+                # 이 스크립트가 쓰는 파일(cat > "…/prepare.sh" <<EOF): 부르는 것이 아니라 만든다
+                if re.search(r'>\s*"?[^\s"]*$', ln[:m.start(1)]):
+                    continue
+                # 워커 폴더를 도는 변수(for wdir in …/workers/*/, W="$ROOT/workers/$NAME")나 그 변수로 경로를 만드는
+                # 함수(worker_file) 자리: 워커마다의 파일 — 저장소의 모든 워커 파일로 펼친다(가상 펼침과 같은 뜻)
+                pre = ln[:m.start(1)]
+                in_worker = any(re.search(r"\$\{?" + v + r"\b", ln) for v in wvars) or \
+                    any(re.search(r"(?:^|[\s;(`$])" + re.escape(w) + r"\b", pre) for w in wfuncs)
+                wcands = [c for c in cands if WORKER_FILE.match(c)]
+                fixed = {wlit[v] for v in wvars if v in wlit and re.search(r"\$\{?" + v + r"\b", ln)}
+                if fixed:
+                    wcands = [c for c in wcands if any(c.startswith(d + "/") for d in fixed)]
+                if re.search(r'(?:==\s*_\*\s*\]\]\s*&&\s*continue|!=\s*_\*)', "\n".join(lines)):
+                    wcands = [c for c in wcands if not c.split("/")[1].startswith("_")]  # 틀(_template)은 건너뛰는 고리
+                if in_worker and wcands:
+                    for c in wcands:
+                        if c != f.path:
+                            U.edges[(U.node_at(f.path, i), file_id(c), "script_fan")] += 1
+                    continue
                 if "${" in ref or "$" in ref.split("/")[-1]:
                     U.miss["sh.script_dynamic"].append((f.path, i, ref))
                     continue
@@ -172,11 +192,51 @@ def _shell(U, inv):
                 if len(tail) > 1:
                     here = [c for c in tail if os.path.dirname(c) == os.path.dirname(f.path)]
                     tail = here or tail
+                if len(tail) > 1 and not in_worker:
+                    # 워커 폴더가 아닌 자리(풀어 놓은 제품 묶음의 install.sh): 워커마다의 파일을 뺀 하나
+                    other = [c for c in tail if not WORKER_FILE.match(c)]
+                    tail = other if len(other) == 1 else tail
                 if len(tail) > 1:
                     U.miss["sh.script_ambiguous"].append((f.path, i, ref + " → " + ", ".join(tail[:3])))
                     continue
                 if tail[0] != f.path:
                     U.edges[(U.node_at(f.path, i), file_id(tail[0]), "script_ref")] += 1
+
+
+WORKER_FILE = re.compile(r"^workers/[^/]+/workspace/[^/]+$")
+
+
+def _worker_dir_vars(lines, funcs, U):
+    """워커 폴더를 담는 셸 변수(대입·for 목록에 workers/ 가 있음)와 그 변수로 경로를 만드는 함수 이름."""
+    wvars = set()
+    for ln in lines:
+        for m in re.finditer(r"\bfor\s+(\w+)\s+in\s+([^;\n]*)", ln):
+            if "workers/" in m.group(2):
+                wvars.add(m.group(1))
+        for m in re.finditer(r"(?:^|[\s;&(])(?:local\s+)?(\w+)=(\S*)", ln):
+            if "workers/" in m.group(2):
+                wvars.add(m.group(1))
+    # 고정 폴더(T="$ROOT/workers/_template")와 그 폴더를 통째로 복사해 채운 변수(cd "$T" && tar … | (cd "$W" && tar x)):
+    # 새로 만든 워커의 파일은 틀의 파일이다
+    lit = {}
+    for ln in lines:
+        for m in re.finditer(r"(?:^|[\s;&(])(?:local\s+)?(\w+)=\"?[^\s\"]*?(workers/[\w.-]+)\"?(?:\s|$)", ln):
+            if "$" not in m.group(2):
+                lit[m.group(1)] = m.group(2)
+    for ln in lines:
+        if re.search(r"\b(?:tar|cp|rsync)\b", ln):
+            used = re.findall(r"\$\{?(\w+)", ln)
+            src = [v for v in used if v in lit]
+            for v in used:
+                if v in wvars and v not in lit and src:
+                    lit[v] = lit[src[0]]
+    wfuncs = set()
+    for name, fid in funcs.items():
+        n = U.nodes[fid]
+        body = "\n".join(lines[n["line"] - 1: n["end"]])
+        if any(re.search(r"\$\{?" + v + r"\b", body) for v in wvars) and re.search(r"\becho\b", body):
+            wfuncs.add(name)
+    return wvars, wfuncs, lit
 
 
 def _seg_end(ln, i):
@@ -198,25 +258,62 @@ def _cmake(U, inv):
                 if tok in ("STATIC", "SHARED", "OBJECT", "INTERFACE", "PRIVATE", "PUBLIC", "MODULE", "EXCLUDE_FROM_ALL"):
                     continue
                 if "${" in tok:
-                    U.miss["cmake.source_var"].append((f.path, line, tok))
-                    continue
-                if not re.search(r"\.(c|cc|cpp|h|hpp)$", tok):
-                    continue
-                src = os.path.normpath(os.path.join(here, tok))
-                if src in inv.files and inv.files[src].kind == "copy":
-                    src = inv.files[src].canon  # 사본(lib/libworker 등)은 원본 노드로
-                if file_id(src) in U.nodes:
-                    U.edges[(file_id(f.path), file_id(src), "builds")] += 1
-                    if m.group(1) == "add_executable":
-                        U.exe_sources[m.group(2)].add(src)
+                    toks = _cmake_expand(tok.strip('"'), text, here)
+                    if toks is None:
+                        U.miss["cmake.source_var"].append((f.path, line, tok))
+                        continue
+                    if not toks:
+                        continue  # 빌드 폴더에 만드는 파일(generated 선이 따로 그어짐)
                 else:
-                    U.miss["cmake.source_missing"].append((f.path, line, tok))
+                    toks = [tok]
+                for tok in toks:
+                    _cmake_src(U, inv, f, here, m, line, tok)
+                continue
         # CMake 가 만들어 넣는 C++ 코드(string(APPEND src "… worker::register_io_files(kFiles) …")): 만든 코드가 부르는 함수
         for m in re.finditer(r'string\(APPEND\s+\w+\s+"((?:[^"\\]|\\.)*)"', text):
             for q in re.finditer(r"((?:\w+::)+\w+)\s*\(", m.group(1)):
                 for nid, n in U.nodes.items():
                     if n.get("lang") == "cpp" and n.get("name") == q.group(1) and n.get("kind") not in ("file", "channel"):
                         U.edges[(file_id(f.path), nid, "generated")] += 1
+
+
+def _cmake_src(U, inv, f, here, m, line, tok):
+    if not re.search(r"\.(c|cc|cpp|h|hpp)$", tok):
+        return
+    src = os.path.normpath(os.path.join(here, tok))
+    if src in inv.files and inv.files[src].kind == "copy":
+        src = inv.files[src].canon  # 사본(lib/libworker 등)은 원본 노드로
+    if file_id(src) in U.nodes:
+        U.edges[(file_id(f.path), file_id(src), "builds")] += 1
+        if m.group(1) == "add_executable":
+            U.exe_sources[m.group(2)].add(src)
+    else:
+        U.miss["cmake.source_missing"].append((f.path, line, tok))
+
+
+def _cmake_expand(tok, text, here):
+    """소스 칸의 CMake 변수: ${CMAKE_CURRENT_SOURCE_DIR}/x → x, 같은 파일 set(VAR …) 의 값 전부(if/else 갈래 모두),
+    빌드 폴더(CMAKE_CURRENT_BINARY_DIR)에 만드는 파일 → [] . 모르면 None."""
+    t = tok.replace("${CMAKE_CURRENT_SOURCE_DIR}/", "").replace("${CMAKE_CURRENT_LIST_DIR}/", "")
+    if "${" not in t:
+        return [t]
+    m = re.fullmatch(r"\$\{(\w+)\}", t)
+    if not m:
+        return None
+    vals = [v.group(1).strip() for v in re.finditer(r"\bset\(\s*" + m.group(1) + r"\s+([^)]*)\)", text)]
+    if not vals:
+        return None
+    out = []
+    for v in vals:
+        for x in v.split():
+            x = x.strip('"')
+            if "CMAKE_CURRENT_BINARY_DIR" in x or "CMAKE_BINARY_DIR" in x:
+                continue
+            x = x.replace("${CMAKE_CURRENT_SOURCE_DIR}/", "")
+            if "${" in x:
+                return None
+            out.append(x)
+    return out
 
 
 def _channels(U, inv):

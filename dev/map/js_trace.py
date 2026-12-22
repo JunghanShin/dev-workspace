@@ -20,19 +20,31 @@ import os
 import inventory
 
 
+def _panel_dirs(inv):
+    """워커 패널 id → 저장소 패널 폴더(게이트웨이 worker_panel_dirs 와 같은 규칙: panel.json 의 id, 없으면 워커 폴더 이름)"""
+    if not hasattr(inv, "_dw_panel_dirs"):
+        out = {}
+        for p in inv.files:
+            if p.startswith("workers/") and p.endswith("/workspace/panel/panel.json"):
+                try:
+                    pid = json.loads(inv.read(p)).get("id") or p.split("/")[1]
+                except (ValueError, AttributeError):
+                    pid = p.split("/")[1]
+                out[pid] = p[: -len("panel.json")]
+        inv._dw_panel_dirs = out
+    return inv._dw_panel_dirs
+
+
 def _url_file(inv, url):
     if url.startswith("/panels/"):
         parts = url.split("/")
         cand = "ui/web" + url
         if cand in inv.files:
             return cand
-        for p in inv.files:
-            if p.startswith("workers/") and p.endswith("/workspace/panel/" + "/".join(parts[3:])) and \
-                    ("/" + parts[2] + "/") in "/" + p + "/":
-                return p
-        for p in inv.files:
-            if p.startswith("workers/") and p.endswith("/workspace/panel/" + "/".join(parts[3:])):
-                return p
+        d = _panel_dirs(inv).get(parts[2])
+        if d and d + "/".join(parts[3:]) in inv.files:
+            return d + "/".join(parts[3:])
+        return "outside:" + url  # 저장소에 없는 패널(작업 사본에만 넣은 시험 패널 등) — 우리 노드가 아니다
     return "ui/web" + url
 
 
@@ -152,8 +164,9 @@ def compare(U, record, inv=None):
         hit = [sh for ln, sh in miss_at.get(sf, ()) if ln == int(sl)]
         last = c.rsplit(".", 1)[-1].rsplit("::", 1)[-1]
         par = c.rsplit(".<locals>.", 1)[0] if ".<locals>.λ@" in c else None
-        if par is not None and par == s and (s, c) in defines:
-            k = "own_lambda_via_builtin"  # 자기 안 람다를 내장(map·then·addEventListener)에 넘김 — 지도에는 정의 선으로 있음
+        own = c.rsplit(".<locals>.", 1)[0] if ".<locals>." in c else None  # 람다·객체 글자 속 처리기({ onchange: () => … })
+        if own is not None and own == s and (s, c) in defines:
+            k = "own_lambda_via_builtin"  # 자기 안 람다를 내장(map·then·addEventListener·h() 의 on… 칸)에 넘김 — 지도에는 정의 선으로 있음
         elif hit:
             k = "static_miss:" + hit[0]
         elif par is not None and par != s:

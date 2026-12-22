@@ -195,6 +195,17 @@ class Sabotage(unittest.TestCase):
         after = mod_pairs(modmap.build(self.inv())).get(("gateway", "libworker"), 0)
         self.assertEqual(after, before - 1)
 
+    def test_export_many_and_awk_environ(self):
+        # gateway/nginx/render.sh:221 export UILOC="$uiloc" ZONE="$zone" … / :223 awk ENVIRON["ZONE"]
+        r = sites(channels.build(INV).ch["env"], "ZONE", "give"), sites(channels.build(INV).ch["env"], "ZONE", "take")
+        self.assertEqual(r, ({("gateway", "gateway/nginx/render.sh")}, {("gateway", "gateway/nginx/render.sh")}))
+        self.edit("gateway/nginx/render.sh", 'zone = ENVIRON["ZONE"]', 'zone = ENVIRON["ZONEX"]')
+        self.edit("gateway/nginx/render.sh", ' ZONE="$zone"', ' ZONEQ="$zone"')
+        after = channels.build(self.inv()).ch["env"]
+        self.assertFalse(sites(after, "ZONE", "give") | sites(after, "ZONE", "take"))
+        self.assertTrue(sites(after, "ZONEX", "take"))  # 받는 이름만 바뀌면 받기만 남는다
+        self.assertTrue(sites(after, "ZONEQ", "give"))
+
     def test_add_env_and_cross_module_call(self):
         before = channels.build(self.inv()).ch["env"]
         self.assertFalse(before.names("take") & {"WORKSPACE_SABOTAGE_X"})
