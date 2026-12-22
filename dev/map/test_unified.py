@@ -69,7 +69,7 @@ class Pieces(unittest.TestCase):
 
     def test_js_dynamic_import_tabs(self):
         hit = {b for (a, b, k) in self.U.edges if k == "dynamic" and a.startswith("ui/web/panels/workspace/panel.js")}
-        self.assertIn("ui/web/panels/workspace/tabs/logs.js::mount", hit)
+        self.assertIn("ui/web/panels/workspace/tabs/logs.js::default.mount", hit)
 
     def test_channel_node_between_functions(self):
         cid = "통로:op:set_autostart"

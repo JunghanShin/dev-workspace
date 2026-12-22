@@ -104,7 +104,7 @@ def orphans(U):
             k = "sh_function"  # 셸 함수: 같은 파일 안 부르기만 본다 — source 로 끌어 쓰는 쪽은 못 봄
         elif n.get("lang") == "js" and re.search(r"(^|\.)on[a-zA-Z]+$", name):
             k = "entry"  # DOM 사건 처리기(onchange·onmessage…) — 브라우저가 부름
-        elif n.get("lang") == "js" and re.search(r"\.<locals>\.\w+\.\w+$", name):
+        elif n.get("lang") == "js" and re.search(r"(\.<locals>\.[\w{}]+|^\{\})\.\w+$", name):
             k = "js_object_method"  # 만들어 돌려준 객체에 꽂은 메서드(box.set·d.show) — 부르는 쪽은 형 모르는 값의 x.set()
         elif n.get("lang") == "js" and "λ@" in name:
             k = "js_anon"  # 이름 없는 함수(콜백) — 넘겨받는 쪽(DOM·Promise)이 부름

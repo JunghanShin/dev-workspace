@@ -128,7 +128,8 @@ for (const file of FILES) {
         const key = p.key.name || (p.key.value !== undefined ? String(p.key.value) : null);
         if (key && isFn(p.value) && !p.value._name) {
           p.value._name = key;
-          if (base) p.value._qual = base + "." + key;
+          // 이름 없는 객체 글자의 메서드: f.<locals>.{}.key — 돌려주거나 넘기는 객체(부르는 쪽은 형 모르는 값의 x.key())
+          p.value._qual = base ? base + "." + key : (ownerQual === "" ? "{}." + key : ownerQual + ".<locals>.{}." + key);
         }
         if (key && p.value.type === "ObjectExpression" && base) p.value._name = (n._name + "." + key);
       }
@@ -194,6 +195,9 @@ for (const file of FILES) {
     }
   }
   hoist(tree, topScope, F.mod, "");
+  for (const st of tree.body) {  // export default { mount() {…} } → default.mount
+    if (st.type === "ExportDefaultDeclaration" && st.declaration.type === "ObjectExpression") st.declaration._name = "default";
+  }
   kids(tree, (c) => visit(c, F.mod, "", topScope));
   // export 표
   for (const st of tree.body) {
