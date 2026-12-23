@@ -102,7 +102,7 @@ def load_cpp(g, path):
             if e["src"] not in known or e["dst"] not in known or (a, b) in have:
                 g.cc_stale += 1  # 지도가 바뀌어 이제 정적이 긋거나 끝 노드가 사라짐 — cgcheck 가 알려 준다
                 continue
-            kind = "closure_call" if e.get("via") == "closure" else \
+            kind = "closure_call" if e.get("via") in ("closure", "local") else \
                 "implicit_dtor" if g.nodes[b].get("kind") == "DESTRUCTOR" else "direct"
             g.edges[(a, b, kind)] += 1
             g.cc_pairs.add((a, b))

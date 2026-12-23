@@ -69,6 +69,11 @@ def main(argv=None):
     p = sub.add_parser("jsdef")
     p.add_argument("json")
     p.add_argument("-v", action="store_true")
+    p = sub.add_parser("contract")
+    p.add_argument("-v", action="store_true")
+    p = sub.add_parser("rules")
+    p.add_argument("standard")
+    p.add_argument("-v", action="store_true")
     p = sub.add_parser("shtrace")
     p.add_argument("dirs", nargs="+")
     p.add_argument("-v", action="store_true")
@@ -135,6 +140,12 @@ def main(argv=None):
     elif a.cmd == "jsdef":
         import js_defcheck
         print(js_defcheck.report(a.json, a.v))
+    elif a.cmd == "contract":
+        import contract
+        print(contract.report(a.v))
+    elif a.cmd == "rules":
+        import rules
+        print(rules.report(a.standard, a.v))
     elif a.cmd == "shtrace":
         import sh_trace
         print(sh_trace.report(a.dirs, a.v))

@@ -24,6 +24,7 @@ CALL_KINDS = {"direct", "implicit_dtor", "implicit_ctor", "raii_lock", "ctor_ini
 _NODE = re.compile(r'^node: \{ title: "([^"]*)" label: "([^"]*)"')
 # 함수 안에 적힌 것(_ZZ… — 람다·그 함수 안 지역 클래스의 멤버)도 같다: 정의 자리로 접으면 그것을 적은 함수가 된다
 _STATIC_INIT = re.compile(r"__static_initialization_and_destruction|_GLOBAL__sub_[ID]_")
+_CLOSURE = re.compile(r"U[lt][A-Za-z0-9_]*E\d*_cl")
 _LAMBDA = re.compile(r"U[lt][A-Za-z0-9_]*E\d*_cl|(^|:)_ZZ")  # 닫힘 형(Ul…E_)의 부르기 연산자(cl) — 우리 지도에서는 그것을 적은 함수의 노드
 _EDGE = re.compile(r'^edge: \{ sourcename: "([^"]*)" targetname: "([^"]*)"(?: label: "([^"]*)")?')
 
@@ -128,6 +129,7 @@ def collapse(cg_dir, graph, inv=None):
     inv = inv or inventory.Inventory()
     ours = Ours(graph, inv)
     pairs = collections.defaultdict(set)
+    local_cls = set()
     plain = set()  # 람다 몸이 아닌 길로도 이어진 짝 — pairs 에서 이것을 뺀 나머지가 '닫힘만으로 이어진 짝'(collapse.closure_only)
     bodied, nproj, indirect, ambiguous = set(), 0, 0, 0
     static_init = set()
@@ -172,11 +174,14 @@ def collapse(cg_dir, graph, inv=None):
                         pairs[(a, b)].add(s)
                         if not _LAMBDA.search(t[0]):
                             plain.add((a, b))
+                        elif not _CLOSURE.search(t[0]):
+                            local_cls.add((a, b))  # 람다가 아니라 그 함수 안에 적힌 지역 클래스의 멤버
                     continue
                 if t not in seen:  # 우리 노드가 아니다 — 지나가는 길(첫 발의 자리를 들고 간다)
                     seen.add(t)
                     stack += [(t2, site) for t2, _ in out.get(t, ())]
     collapse.closure_only = set(pairs) - plain
+    collapse.local_only = collapse.closure_only & local_cls
     collapse.static_init = static_init
     return pairs, bodied, nproj, indirect, ambiguous
 
@@ -237,7 +242,8 @@ def ledger_rows(cg_dir, graph=None, inv=None):
             continue
         row = {"src": a, "dst": b, "at": sorted(f"{f}:{ln}" for f, ln in (s for s in sites if s and s[0]))[:4]}
         if (a, b) in closure:
-            row["via"] = "closure"  # 끝은 그 함수가 적은 람다 — 부른 쪽이 넘겨받은 닫힘을 부른다(guard(fn) → fn())
+            # closure = 부른 쪽이 넘겨받은 람다를 부름(guard(fn) → fn()) / local = 끝 함수 안에 적힌 지역 클래스의 멤버를 부름
+            row["via"] = "local" if (a, b) in collapse.local_only else "closure"  # 끝은 그 함수가 적은 람다 — 부른 쪽이 넘겨받은 닫힘을 부른다(guard(fn) → fn())
         rows.append(row)
     return rows, alloc
 

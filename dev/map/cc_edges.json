@@ -990,7 +990,7 @@
    ],
    "dst": "c:test_libworker.cpp@16524@F@host_dispatch#@S@Peek@F@Peek#@workers/_template/lib/libworker/test/test_libworker.cpp",
    "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
-   "via": "closure"
+   "via": "local"
   },
   {
    "at": [
@@ -998,7 +998,7 @@
    ],
    "dst": "c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp",
    "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
-   "via": "closure"
+   "via": "local"
   },
   {
    "at": [
@@ -1006,7 +1006,7 @@
    ],
    "dst": "c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp",
    "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
-   "via": "closure"
+   "via": "local"
   },
   {
    "at": [
@@ -1014,7 +1014,7 @@
    ],
    "dst": "c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp",
    "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
-   "via": "closure"
+   "via": "local"
   },
   {
    "at": [

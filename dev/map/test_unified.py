@@ -1526,7 +1526,7 @@ void user() { def(); }
         self.assertEqual(len(g.cc_pairs), len({(e["src"], e["dst"]) for e in led}))
         for e in led:
             a, b = "c:" + e["src"], "c:" + e["dst"]
-            want = "closure_call" if e.get("via") == "closure" else \
+            want = "closure_call" if e.get("via") in ("closure", "local") else \
                 "implicit_dtor" if g.nodes[b].get("kind") == "DESTRUCTOR" else "direct"
             self.assertIn((a, b, want), g.edges, e)
             self.assertTrue(g.sites[(a, b, want)], e)
@@ -1710,3 +1710,178 @@ DWMAP_CHAN=$T BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash a.sh >/dev/nul
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Stage1(unittest.TestCase):
+    """지도 다음 단계: 모듈 규약(contract.py — 입구·기대는 선·끼우는 자리·주인·닫힌 목록)과 기준 원칙 ↔ 검사 짝(rules.py)"""
+
+    @staticmethod
+    def _u(nodes, edges, sites=()):
+        import types
+        U = types.SimpleNamespace(nodes={}, edges=collections.Counter())
+        for nid, (mod, path, kind, lang) in nodes.items():
+            U.nodes[nid] = {"module": mod, "file": path, "kind": kind, "lang": lang}
+        for e in edges:
+            U.edges[e] += 1
+        by = collections.defaultdict(list)
+        for key, name, role, path in sites:
+            by[key].append(types.SimpleNamespace(name=name, role=role, path=path, line=1))
+        U.channels = types.SimpleNamespace(ch={k: types.SimpleNamespace(key=k, sites=v) for k, v in by.items()})
+        return U
+
+    NODES = {
+        "pub": ("libworker", "workers/_template/lib/libworker/include/worker/host.hpp", "file", "cpp"),
+        "priv": ("libworker", "workers/_template/lib/libworker/src/detail.hpp", "file", "cpp"),
+        "run": ("libworker", "workers/_template/lib/libworker/src/host.cpp", "func", "cpp"),
+        "cfg": ("m.config", "managers/config/lib/config/src/module.cpp", "file", "cpp"),
+        "cfg_start": ("m.config", "managers/config/lib/config/src/module.cpp", "func", "cpp"),
+        "cfg_test": ("m.config", "managers/config/test/test_config.cpp", "file", "cpp"),
+        "gw": ("gateway", "gateway/src/server.cpp", "file", "cpp"),
+        "mapf": ("map", "dev/map/x.py", "file", "py"),
+    }
+    EDGES = [("cfg", "pub", "include"), ("cfg_start", "run", "direct"), ("run", "cfg_start", "virtual_fan"),
+             ("cfg_test", "priv", "include"), ("cfg", "cfg_start", "defines"), ("mapf", "pub", "import")]
+
+    def test_contract_dep_seam_and_violations(self):
+        import contract
+        U = self._u(self.NODES, self.EDGES)
+        e = contract.code_edges(U)
+        self.assertEqual(sorted((a, b, h) for a, b, h, *_ in e),
+                         [("libworker", "m.config", "virtual_fan"), ("m.config", "libworker", "direct"),
+                          ("m.config", "libworker", "include"), ("m.config", "libworker", "include")])  # 같은 모듈 안·map 은 빠진다
+        # 기대는 선은 파일 선뿐: 가상 함수로 위를 부르는 것은 기대는 것이 아니라 끼우는 자리
+        self.assertEqual(dict(contract.deps(e)), {"m.config": {"libworker"}})  # 시험의 include 는 뺌(값은 같다)
+        self.assertEqual(contract.cycles(e), [])
+        self.assertEqual(contract.upward(e), [])
+        sm, hows = contract.seams(U, e)
+        self.assertEqual(dict(sm), {("libworker", "run"): {"m.config"}})
+        self.assertEqual(dict(hows), {"virtual_fan": 1})
+        # 시험이 안쪽 헤더를 끌어 쓰는 것은 위반이 아니다. 제품 파일이 끌어 쓰면 위반
+        self.assertEqual(contract.internal_uses(U, e), [])
+        U2 = self._u(self.NODES, self.EDGES + [("gw", "priv", "include")])
+        self.assertEqual(contract.internal_uses(U2, contract.code_edges(U2)),
+                         [("gateway/src/server.cpp", "workers/_template/lib/libworker/src/detail.hpp", "include")])
+        # 라이브러리가 위 모듈의 파일을 끌어 쓰면: 위로 기댐 + 순환, 그리고 그 부르기는 더는 끼우는 자리가 아니다
+        U3 = self._u(self.NODES, self.EDGES + [("pub", "cfg", "include")])
+        e3 = contract.code_edges(U3)
+        self.assertEqual(contract.upward(e3), [("libworker", "m.config")])
+        self.assertEqual(contract.cycles(e3), [["libworker", "m.config"]])
+        self.assertEqual(dict(contract.seams(U3, e3)[0]), {})
+        # 시험만 끌어 쓰는 모듈은 기대는 모듈이 아니다
+        U4 = self._u(dict(self.NODES, gwh=("gateway", "gateway/include/gw/x.hpp", "file", "cpp")), self.EDGES + [("cfg_test", "gwh", "include")])
+        self.assertEqual(dict(contract.deps(contract.code_edges(U4))), {"m.config": {"libworker"}})
+        # 입구: 밖에서 쓰는 파일·함수, 시험만 쓰는 것은 따로
+        ent = contract.entries(U, e)["libworker"]
+        self.assertEqual({k: set(v) for k, v in ent["files"].items()}, {self.NODES["pub"][1]: {"m.config"}})
+        self.assertEqual(set(ent["funcs"]), {"run"})
+        self.assertEqual(set(ent["test_files"]), {self.NODES["priv"][1]})
+
+    def test_contract_channels_one_giver_and_data_owner(self):
+        import contract
+        sites = [("topic", "system", "give", "manager/src/app.cpp"), ("topic", "system", "give", "managers/status/lib/status/src/m.cpp"),
+                 ("topic", "fault", "give", "managers/fault/lib/fault/src/m.cpp"), ("topic", "fault", "give", "gateway/test/test_x.cpp"),
+                 ("env", "X", "give", "gateway/src/a.cpp"), ("env", "X", "give", "manager/src/a.cpp"),
+                 ("path", "run/a.sock", "take", "gateway/src/a.cpp"), ("path", "run/a.sock", "take", "manager/src/a.cpp"),
+                 ("path", "config/users.json", "take", "gateway/src/a.cpp"), ("path", "config/users.json", "take", "ui/x.py"),
+                 ("path", "io.json", "take", "gateway/src/a.cpp"), ("path", "io.json", "take", "manager/src/a.cpp"),
+                 ("path", "run/one.sock", "take", "gateway/src/a.cpp"), ("path", "gateway/src", "take", "dev/b.sh"),
+                 ("path", "gateway/src", "take", "install/b.sh")]
+        roles = contract.chan_roles(self._u({}, [], sites))
+        mg, count = contract.multi_give(roles)
+        self.assertEqual(mg, [("topic", "system", ["m.status", "manager"])])  # 시험 자리만 더 주는 fault 는 하나로 센다
+        self.assertEqual(dict(count), {"topic": 1, "env": 1})  # env 는 수만
+        data = contract.shared_data(roles, {"users.json"})
+        self.assertEqual(data, [("config/users.json", ["gateway", "ui"], True, "state"), ("io.json", ["gateway", "manager"], False, "decl"),
+                                ("run/a.sock", ["gateway", "manager"], False, "state")])  # 한 모듈만·소스 폴더 경로는 뺀다
+
+    def test_contract_closed_list_and_owner_ledger(self):
+        import contract
+        with tempfile.TemporaryDirectory() as d:
+            files = {
+                "managers/config/a.cpp": "int a;\n", "managers/fault/a.cpp": "int a;\n",
+                "ui/web/over.js": 'show("config-manager"); show("fault-manager");\n',
+                "manager/src/app.cpp": "// managers/config/design.md, managers/fault/design.md\nint x;\n",
+                "gateway/src/one.cpp": 'const char* k = "config-manager";\n',
+                "dev/test_all.py": 'M = ["managers/config", "managers/fault"]\n',
+                "dev/test_workers.py": 'class StateOwners:\n    OWNERS = {"users.json": {"gateway": "주인"}, "peers.json": {}}\n',
+            }
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                open(os.path.join(d, rel), "w").write(text)
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "add", "-A"], check=True)
+            inv = inventory.Inventory(root=d)
+            got = [(g, p, n, t) for g, p, n, _total, _hit, t in contract.closed_lists(inv)]
+            # 주석에만 적은 것·하나만 적은 것은 목록이 아니다. 시험 파일은 시험으로 표시
+            self.assertEqual(got, [("managers", "dev/test_all.py", 2, True), ("managers", "ui/web/over.js", 2, False)])
+            self.assertEqual(contract.owners_ledger(d), {"users.json", "peers.json"})
+
+    def test_contract_on_this_repo(self):
+        # 이 저장소: 공개 자리 밖 끌어 쓰기·순환·위로 기댐 0, 끼우는 자리는 틀 라이브러리·화면 셸에서만, 주인 장부 8
+        import contract
+        m = contract.measure()
+        self.assertEqual((m["internal"], m["cycles"], m["upward"]), ([], [], []))
+        self.assertEqual({ma for ma, _a in m["seams"]}, {"libworker", "tpl.processor", "ui"})
+        self.assertEqual([(k, n) for k, n, _m in m["multi_give"]], [("data", "frames"), ("topic", "system")])
+        state = [d for d in m["data"] if d[3] == "state"]
+        self.assertEqual(sum(1 for d in state if d[2]), 8)
+        self.assertEqual(len(contract.owners_ledger(ROOT)), 8)
+        self.assertEqual([c[1] for c in m["closed"] if not c[5]], ["ui/web/panels/workspace/tabs/overview.js", "workers/_template/CMakeLists.txt"])
+        rows = {r["module"]: r for r in contract.module_rows(m)}
+        self.assertEqual(len(rows["libworker"]["users"]), 15)
+        self.assertEqual(rows["gateway"]["uses"], ["libworker"])
+
+    STD = """# 기준
+## 3. 원칙
+### A. 구조
+| # | 원칙 | 요구 | 우선 | 재는 법 | 출처 | 층 |
+|---|---|---|---|---|---|---|
+| A1 | 한 방향 | 반드시 | 중 | 0 | x | 기본 |
+| A2 | 판단은 한 곳 | 반드시 | 상 | 1 | x | 기본 |
+| A3 | 공개 입구 | 반드시 | 중 | 0 | x | 기본 |
+| A4 | 인터페이스 | 권장 | 하 | 0 | x | 기본 |
+| A5 | 순환 없음 | 반드시 | 중 | 0 | x | 팩: 돈 |
+| B5 | 대기 상한 | 반드시 | 중 | 0 | x | 기본 |
+| B8 | 감시 밖 스레드 | 반드시 | 중 | 0 | x | 기본 |
+## 4. 대응
+| A9 | 여기는 원칙 표가 아니다 | 반드시 | 중 | 0 | x | 기본 |
+"""
+
+    def test_rules_pairing_states(self):
+        import rules
+        with tempfile.TemporaryDirectory() as d:
+            files = {
+                "dev/test_workers.py": '"""한 방향(아키텍처 기준 A1)"""\n# 장부(기준 B5)\n# 감시 밖 스레드(B8) 장부, 함수 f(A4) 는 표시가 아니다\ndef test_named(): pass\n',
+                "docs/requirements-tests.md": "# 요구 ↔ 시험 (아키텍처 기준 A5)\n| ID | 요구 | 시험 |\n|---|---|---|\n| A2 | 판단 | `test_named` |\n| A3 | 입구 | `test_gone` |\n"
+                                              "| A1 | 방향 | `test_named` |\n",
+                "gateway/src/a.cpp": "// 인터페이스(기준 A4)\n// 순환(A5) 은 검사 코드 밖이라 짧은 표시로 읽지 않는다\nint a;\n",
+                "docs/layers.md": "기준 A5 를 따른다\n",
+                "dev/map/test_x.py": "# 기준 A5 — 측정 도구의 시험은 저장소의 검사가 아니다\n",
+            }
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                open(os.path.join(d, rel), "w").write(text)
+            std = os.path.join(d, "std.md")
+            open(std, "w").write(self.STD)
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "add", "-A", "--", *files], check=True)
+            s = rules.compare(std, d)
+            self.assertEqual(list(s["std"]), ["A1", "A2", "A3", "A4", "A5", "B5", "B8"])  # §3 밖의 표는 원칙이 아니다
+            self.assertEqual(s["std"]["A5"]["layer"], "팩: 돈")
+            # A1 검사 코드 표시 · A2 표에만(이름 있음) · A3 표의 이름이 코드에 없음 · A4 제품 주석만 · A5 문서·측정 도구만 · B5·B8 묶음 표시
+            self.assertEqual(s["state"], {"A1": "check", "A2": "table", "A3": "table_broken", "A4": "code_only", "A5": "code_only",
+                                          "B5": "check", "B8": "check"})
+            self.assertEqual(s["hits"]["A5"]["other"], {("docs/layers.md", 1)})  # 측정 도구(dev/map)의 글은 세지 않는다
+
+    def test_rules_marks_in_this_repo(self):
+        # 이 저장소의 검사 표시: 요구↔시험 표의 시험 이름은 전부 코드에 있고(table_broken 0), A19·A12·A3 은 검사 코드가 직접 적는다
+        import rules
+        ids = {i: {} for i in ("A3", "A12", "A19", "B5", "B8", "Q2", "S16", "D1")}
+        hits, _ = rules.scan(ROOT, ids)
+        for i in ("A3", "A12", "A19", "B5", "B8"):
+            self.assertTrue(hits[i]["check"], i)
+        self.assertFalse(hits["D1"]["check"] or hits["D1"]["other"])
+        table = rules.load_table(ROOT, ids)
+        self.assertIn("test_changed_byte_is_refused_even_with_new_sums", table["S16"])
+        have = rules.names_in_code(ROOT, [n for ns in table.values() for n in ns])
+        self.assertEqual({n for ns in table.values() for n in ns} - have, set())
