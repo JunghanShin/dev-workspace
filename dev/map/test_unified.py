@@ -4,6 +4,7 @@
 JS 사보타주는 acorn 이 있는 node 가 필요하다: 맥에 없으면 리눅스 컨테이너로 돌린다
   DWMAP_DOCKER=<컨테이너> DWMAP_DOCKER_OUT=<컨테이너 /out 에 붙은 맥 폴더> — 둘 다 없으면 건너뜀.
 """
+import collections
 import json
 import os
 import re
@@ -1171,51 +1172,81 @@ class Round11(unittest.TestCase):
             self.nodes, self.sites, self.edges = nodes, sites or {}, edges or {}
 
     def test_unrun_line_states(self):
+        # 기록이 못 담는 모양 칸은 '그 자리까지 갔다'(그 범위 줄에 기록이 있음)를 확인한 때만 — 다른 곳에서 돌았다는 것만으로는 아님
         import trace_cmp
-        nodes = {"a": {"name": "A::f", "file": "x.cpp", "line": 10, "end": 30}, "b": {"name": "B::g", "file": "x.cpp", "line": 40, "end": 50},
-                 "m": {"name": "Mutex::lock", "file": "m.hpp", "line": 5, "end": 6}}
-        g = self.G(nodes, {("a", "b", "direct"): {("x.cpp", 12, 13)}, ("a", "m", "raii_lock"): {("x.cpp", 15, 15)},
-                           ("a", "b", "ref"): {("x.cpp", 20, 20)}})
-        st = lambda kinds, lines=(), outside=(), ran=(): trace_cmp.unrun_line_state(g, ("a", "b") if "raii_lock" not in kinds else ("a", "m"),
-                                                                                  set(lines), set(kinds), set(outside), set(), set(ran))[0]
-        self.assertEqual(st({"direct"}), "line_unseen")
-        self.assertEqual(st({"direct"}, lines=[("x.cpp", 13)]), "line_ran")  # 식 범위(12~13) 안 다른 부르기가 돎
-        self.assertEqual(st({"direct"}, lines=[("x.cpp", 14)]), "line_unseen")
-        self.assertEqual(st({"raii_lock"}, outside=["m"]), "raii_in_std")
-        self.assertEqual(st({"raii_lock"}), "line_unseen")  # 밖에서 불린 기록이 없으면 그냥 안 지남
-        self.assertEqual(st({"ref"}, outside=["b"]), "ref_called_outside")
-        # 기본 인자: 부르는 식이 함수 몸 밖(헤더 선언)
-        g.sites[("a", "b", "direct")] = {("x.hpp", 3, 3)}
-        self.assertEqual(st({"direct"}, ran=["b"]), "default_arg")
-        self.assertEqual(st({"direct"}), "line_unseen")  # 불린 쪽이 안 돌았으면 기본 인자로 치지 않음
+        nodes = {"a": {"name": "A::f", "file": "x.cpp", "line": 10, "end": 30, "lang": "cpp"},
+                 "b": {"name": "B::g", "file": "x.cpp", "line": 40, "end": 50, "lang": "cpp"},
+                 "m": {"name": "Mutex::lock", "file": "m.hpp", "line": 5, "end": 6, "lang": "cpp"},
+                 "d": {"name": "A::~A", "file": "x.cpp", "line": 60, "end": 62, "lang": "cpp"},
+                 "py": {"name": "f", "file": "y.py", "line": 1, "end": 9, "lang": "py"}}
+        g = self.G(nodes, {("a", "b", "direct"): {("x.cpp", 12, 13)}, ("a", "m", "raii_lock"): {("x.cpp", 15, 25)},
+                           ("a", "b", "ref"): {("x.cpp", 20, 25)}, ("a", "b", "implicit_dtor"): {("x.cpp", 16, 25)},
+                           ("d", "b", "implicit_dtor"): {("x.cpp", 62, 62)}, ("py", "b", "ref"): {("y.py", 3, 3)}})
+        def st(pair, kinds, lines=(), outside=(), dtor=(), ran=(), exec_lines=()):
+            trace_cmp.EXEC_LINES.clear()
+            trace_cmp.EXEC_LINES.update(exec_lines)
+            try:
+                return trace_cmp.unrun_line_state(g, pair, set(lines), set(kinds), set(outside), set(dtor), set(ran))[0]
+            finally:
+                trace_cmp.EXEC_LINES.clear()
+        ab, am = ("a", "b"), ("a", "m")
+        self.assertEqual(st(ab, {"direct"}), "line_unseen")
+        self.assertEqual(st(ab, {"direct"}, lines=[("x.cpp", 13)]), "line_ran")  # 식 범위(12~13) 안 다른 부르기가 돎
+        self.assertEqual(st(ab, {"direct"}, lines=[("x.cpp", 14)]), "line_unseen")
+        self.assertEqual(st(ab, {"direct"}, exec_lines=[("x.cpp", 12)]), "line_ran")  # 줄 기록(gcov)도 '그 줄이 돎'
+        # lock_guard: lock 이 표준 틀 안에서 불려 돌았어도, 이 범위(15~25)에 기록이 없으면 모양 칸이 아니다
+        self.assertEqual(st(am, {"raii_lock"}, outside=["m"]), "line_unseen")
+        self.assertEqual(st(am, {"raii_lock"}, outside=["m"], lines=[("x.cpp", 22)]), "raii_in_std")  # 범위 뒷줄 → 지나감
+        self.assertEqual(st(am, {"raii_lock"}, lines=[("x.cpp", 22)]), "line_ran")  # 밖에서 불린 기록이 없으면 칸 아님
+        self.assertEqual(st(ab, {"ref"}, outside=["b"]), "line_unseen")
+        self.assertEqual(st(ab, {"ref"}, outside=["b"], exec_lines=[("x.cpp", 20)]), "ref_called_outside")
+        self.assertEqual(st(ab, {"implicit_dtor"}, outside=["b"], lines=[("x.cpp", 18)]), "dtor_in_std")
+        self.assertEqual(st(ab, {"implicit_dtor"}, dtor=["b"], lines=[("x.cpp", 18)]), "dtor_chain")
+        self.assertEqual(st(ab, {"implicit_dtor"}, dtor=["b"]), "line_unseen")
+        # 소멸자 몸 뒤 멤버 소멸: 그 소멸자가 돌았으면 지난 것
+        self.assertEqual(st(("d", "b"), {"implicit_dtor"}, dtor=["b"], ran=["d"]), "dtor_chain")
+        self.assertEqual(st(("d", "b"), {"implicit_dtor"}, dtor=["b"]), "line_unseen")
+        # Python 은 부른 줄이 없어 부른 쪽이 돌았는지(짝 단위)만
+        self.assertEqual(st(("py", "b"), {"ref"}, outside=["b"], ran=["py"]), "ref_called_outside")
+        self.assertEqual(st(("py", "b"), {"ref"}, outside=["b"]), "line_unseen")
 
     def test_unrun_why_classes_and_evidence(self):
         import trace_cmp
         nodes = {"a": {"name": "A::f", "file": "src/a.cpp"}, "b": {"name": "B::g", "file": "src/b.cpp"},
                  "t": {"name": "Fake::g", "file": "test/test_a.cpp"}, "u": {"name": "U::h", "file": "src/u.cpp"},
                  "c": {"name": "T.f.<locals>.peers", "file": "t.py"}, "p": {"name": "T.f", "file": "t.py"},
-                 "d": {"name": "dead", "file": "src/d.hpp"}}
+                 "d": {"name": "dead", "file": "src/d.hpp"}, "d2": {"name": "dead", "file": "src/other/d.hpp"},
+                 "d3": {"name": "dead", "file": "src/xd.hpp"}}
         g = self.G(nodes)
-        s = {"unran": ["u", "d"], "unrun_lines": {
+        s = {"unran": ["u", "d", "d3"], "unrun_lines": {
             ("a", "b"): ("line_unseen", [("src/a.cpp", 10, 10)]),   # 근거 장부(자리 맞음)
-            ("a", "t"): ("line_ran", [("src/a.cpp", 11, 11)]),      # 제품 → 시험 대역 펼침
+            ("a", "t"): ("line_ran", [("src/a.cpp", 11, 11)]),      # 제품 → 시험 대역 펼침(그 줄은 돎)
+            ("b", "t"): ("line_unseen", [("src/b.cpp", 5, 5)]),     # 대역 펼침인데 그 줄도 안 돎 → 이유 없음
             ("a", "u"): ("line_unseen", [("src/a.cpp", 12, 12)]),   # 끝 노드가 안 돎
-            ("a", "zz"): ("no_site", []),                           # 몸 없는 대상
+            ("a", "zz"): ("line_ran", [("src/a.cpp", 13, 13)]),     # 몸 없는 대상(그 줄은 돎)
+            ("b", "zz"): ("line_unseen", [("src/b.cpp", 6, 6)]),    # 몸 없는 대상인데 그 줄이 안 돎(throw 길) → 이유 없음
             ("p", "c"): ("line_unseen", [("t.py", 3, 3)]),          # 닫힘을 값으로 넘김
             ("b", "a"): ("dtor_chain", []),
-            ("b", "t"): ("line_unseen", [("src/b.cpp", 5, 5)])},    # 이유 없음(직접 부르기라 대역 펼침 아님)
-            "static_kinds": {("a", "b"): {"direct"}, ("a", "t"): {"virtual_fan"}, ("a", "u"): {"direct"}, ("a", "zz"): {"direct"},
-                             ("p", "c"): {"defines", "ref"}, ("b", "a"): {"implicit_dtor"}, ("b", "t"): {"direct"}}}
+            ("b", "b"): ("line_unseen", [("src/xb.cpp", 7, 7)])},   # 근거 칸 파일이 'b.cpp' — 'xb.cpp' 에 맞으면 안 됨
+            "static_kinds": {("a", "b"): {"direct"}, ("a", "t"): {"virtual_fan"}, ("b", "t"): {"virtual_fan"}, ("a", "u"): {"direct"},
+                             ("a", "zz"): {"direct"}, ("b", "zz"): {"direct"}, ("p", "c"): {"defines", "ref"},
+                             ("b", "a"): {"implicit_dtor"}, ("b", "b"): {"direct"}}}
         ev = {"edges": [{"caller": "A::f", "callee": "B::g", "at": "a.cpp:10", "class": "defensive"},
+                        {"caller": "B::g", "callee": "*", "at": "b.cpp:7", "class": "suffix"},       # 경로 경계 밖 → 안 씀
                         {"caller": "B::g", "callee": "Fake::g", "at": "b.cpp:99", "class": "wrong_line"}],  # 자리가 틀림 → 안 씀
-              "nodes": [{"node": "dead", "file": "d.hpp", "class": "dead_candidate"}, {"node": "gone", "file": "x", "class": "x"}]}
+              "nodes": [{"node": "dead", "file": "src/d.hpp", "class": "dead_candidate"}, {"node": "gone", "file": "x", "class": "x"}]}
         w = trace_cmp.unrun_why(g, s, ev)
-        self.assertEqual(w["edges"], {("a", "b"): "evidence:defensive", ("a", "t"): "test_double_fan", ("a", "u"): "end_node_unran",
-                                      ("a", "zz"): "bodiless", ("p", "c"): "closure_called_elsewhere", ("b", "a"): "dtor_chain",
-                                      ("b", "t"): "none"})
-        self.assertEqual(w["nodes"], {"u": "none", "d": "evidence:dead_candidate"})
-        stale = trace_cmp.stale_evidence(ev, w["used"])  # 자리 틀린 칸·없는 노드 칸은 안 쓰임
-        self.assertEqual([e["class"] for e in stale], ["wrong_line", "x"])
+        self.assertEqual(w["edges"], {("a", "b"): "evidence:defensive", ("a", "t"): "test_double_fan", ("b", "t"): "none",
+                                      ("a", "u"): "end_node_unran", ("a", "zz"): "bodiless", ("b", "zz"): "none",
+                                      ("p", "c"): "closure_called_elsewhere", ("b", "a"): "dtor_chain", ("b", "b"): "none"})
+        self.assertEqual(w["nodes"], {"u": "none", "d": "evidence:dead_candidate", "d3": "none"})  # src/xd.hpp 는 d.hpp 아님
+        stale = trace_cmp.stale_evidence(ev, w["used"])  # 자리 틀린 칸·경계 밖 칸·없는 노드 칸은 안 쓰임
+        self.assertEqual([e["class"] for e in stale], ["suffix", "wrong_line", "x"])
+        # 자리 없는 근거 칸·파일 없는 노드 칸은 너무 넓게 먹는다 — 받지 않는다
+        with self.assertRaises(ValueError):
+            trace_cmp.unrun_why(g, s, {"edges": [{"caller": "A::f", "callee": "*", "class": "wide"}], "nodes": []})
+        with self.assertRaises(ValueError):
+            trace_cmp.unrun_why(g, s, {"edges": [], "nodes": [{"node": "dead", "file": "", "class": "wide"}]})
 
     def test_py_local_name_does_not_shadow_into_ref(self):
         # dev/build_product.py: check()·_release_hashes() 의 지역 값 `build`(BUILD 파일 경로)는 함수 build() 가 아니다
@@ -1235,6 +1266,70 @@ class Round11(unittest.TestCase):
         self.assertTrue(any(b == "worker::Mutex::lock" for a, b in got), sorted(got)[:5])
         self.assertTrue(any(b == "worker::Mutex::unlock" for a, b in got), sorted(got)[:5])
         self.assertTrue(all(b.endswith(("::lock", "::unlock", "::lock_shared", "::unlock_shared")) for a, b in got), got)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER_CLANG"), "libclang 이 있는 리눅스 컨테이너 필요(DWMAP_DOCKER_CLANG)")
+    def test_cpp_ast_dtor_and_lock_shapes(self):
+        # cpp_ast.py 를 작은 TU 에 직접 돌린다(장부 JSON 이 아니라 해석기 자체를 잰다)
+        box = os.environ["DWMAP_DOCKER_CLANG"]
+        src = r"""
+#include <map>
+#include <memory>
+#include <mutex>
+#include <vector>
+struct M { void lock(); void unlock(); bool try_lock(); };
+struct X { ~X(); int v() const; };
+struct H {
+    std::vector<std::unique_ptr<X>> xs; std::map<int, X> m; M mu;
+    int walk() const { int n = 0; for (const auto& x : xs) n += x->v(); return n; }
+    int first() const { return (*xs.begin())->v(); }
+    const X& at(int k) const { return m.at(k); }
+    int byref() { return at(1).v(); }
+    X byval();
+    int take() { return byval().v(); }
+    void guard() { std::lock_guard<M> g(mu); }
+    void defer() { std::unique_lock<M> l(mu, std::defer_lock); }
+    void adopt() { std::lock_guard<M> g(mu, std::adopt_lock); }
+    void tryl() { std::unique_lock<M> l(mu, std::try_to_lock); }
+    void drop() { xs.clear(); { X local; local.v(); } }
+};
+void M::lock() {}
+void M::unlock() {}
+bool M::try_lock() { return true; }
+X::~X() {}
+int X::v() const { return 1; }
+X H::byval() { return X(); }
+"""
+        sh = r"""T=$(mktemp -d)/repo; mkdir -p $T/src; cat > $T/src/h.cpp; cd $T && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm t
+printf '[{"directory":"%s","file":"%s/src/h.cpp","command":"clang++ -std=c++17 -c %s/src/h.cpp"}]' $T $T $T > $T/compile_commands.json
+python3 /src/dev/map/cpp_ast.py $T --root $T -o $T/g.json >/dev/null 2>&1; cat $T/g.json"""
+        r = subprocess.run(["docker", "exec", "-i", box, "bash", "-c", sh], input=src, capture_output=True, text=True, timeout=600)
+        d = json.loads(r.stdout)
+        name = {n["usr"]: n["name"] for n in d["nodes"]}
+        got = collections.defaultdict(set)
+        for e in d["edges"]:
+            got[e["kind"]].add((name.get(e["src"], e["src"]).split("::")[-1], name.get(e["dst"], e["dst"]).split("::")[-1]))
+        dt = got["implicit_dtor"]
+        for fn in ("walk", "first", "byref", "guard"):  # 반복자·operator*·참조 돌려줌·lock_guard 는 X 를 없애지 않는다
+            self.assertNotIn((fn, "~X"), dt, dt)
+        self.assertIn(("take", "~X"), dt)   # 값으로 돌려받은 임시는 없어진다
+        self.assertIn(("drop", "~X"), dt)   # 지역 값
+        rl = got["raii_lock"]
+        self.assertEqual({b for a, b in rl if a == "guard"}, {"lock", "unlock"})
+        self.assertEqual({b for a, b in rl if a == "defer"}, set())          # defer_lock: 잠그지도 풀지도 않음
+        self.assertEqual({b for a, b in rl if a == "adopt"}, {"unlock"})     # adopt_lock: 이미 잠긴 것을 풀기만
+        self.assertEqual({b for a, b in rl if a == "tryl"}, {"try_lock", "unlock"})
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc 가 있는 리눅스 컨테이너 필요")
+    def test_gcov_exit_writes_counts_for_underscore_exit(self):
+        # process-manager 처럼 _exit 로 끝나면 .gcda 가 안 생긴다 — gcov_exit.so 를 걸면 생긴다(첫 프로세스만)
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""T=$(mktemp -d); cd $T; printf '#include <unistd.h>\nint main(void){ _exit(3); }\n' > p.c
+gcc --coverage -O0 -o p p.c && gcc -shared -fPIC -O1 -o ge.so /src/dev/map/trace/gcov_exit.c -ldl || exit 1
+./p; echo "plain rc=$? gcda=$(ls *.gcda 2>/dev/null | wc -l)"; LD_PRELOAD=$T/ge.so ./p; echo "wrapped rc=$? gcda=$(ls *.gcda 2>/dev/null | wc -l)"
+rm -rf $T"""
+        out = subprocess.run(["docker", "exec", box, "bash", "-c", sh], capture_output=True, text=True).stdout
+        self.assertIn("plain rc=3 gcda=0", out, out)
+        self.assertIn("wrapped rc=3 gcda=1", out, out)
 
     @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·LD_PRELOAD 가 있는 리눅스 컨테이너 필요")
     def test_fault_sys_sleep_arm_thread(self):

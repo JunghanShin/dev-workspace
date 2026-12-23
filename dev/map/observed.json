@@ -435,6 +435,13 @@
 "src": "c:c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },
 {
+"at": "workers/_template/lib/libworker/test/test_libworker.cpp:771",
+"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+"kind": "run_only.dtor",
+"lang": "cpp",
+"src": "c:c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp"
+},
+{
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:441",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
@@ -445,6 +452,13 @@
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:418",
 "dst": "c:c:@F@operator delete#*v#l#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
+"lang": "cpp",
+"src": "c:c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp"
+},
+{
+"at": "workers/_template/lib/libworker/test/test_libworker.cpp:418",
+"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+"kind": "run_only.dtor",
 "lang": "cpp",
 "src": "c:c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },
@@ -473,6 +487,13 @@
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:735",
 "dst": "c:c:@F@operator delete#*v#l#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
+"lang": "cpp",
+"src": "c:c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp"
+},
+{
+"at": "workers/_template/lib/libworker/test/test_libworker.cpp:735",
+"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+"kind": "run_only.dtor",
 "lang": "cpp",
 "src": "c:c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },

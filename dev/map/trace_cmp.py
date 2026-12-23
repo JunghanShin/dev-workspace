@@ -454,37 +454,47 @@ def compare_py(g, rows):
     return _summary(g, "py", static, run, ran_nodes, shapes, samples, no_node, kinds, call_lines, from_outside)
 
 
+EXEC_LINES = set()  # 줄 단위 실행 기록(gcov, dev/map/linux/cov_run.sh 의 lines.json) — (파일, 줄). 기록 폴더에 있으면 report 가 채운다
+
+
+def load_exec_lines(trace_dir, canon=lambda p: p):
+    """기록 폴더의 lines.json(gcov 가 센 '돈 줄')을 (저장소 기준 파일, 줄) 집합으로. 없으면 빈 집합"""
+    f = os.path.join(trace_dir, "lines.json")
+    if not os.path.exists(f):
+        return set()
+    return {(canon(p), ln) for p, lns in json.load(open(f)).items() for ln in lns}
+
+
 def unrun_line_state(g, pair, call_lines, kinds_of=None, from_outside=(), from_dtor=(), ran=()):
     """안 지난 정적 선 (부른 쪽, 불린 쪽) → (상태, 자리들). 자리 = 정적이 본 부르는 식(파일, 시작 줄, 끝 줄).
     line_ran: 그 식 범위 안 어느 줄에서 우리 함수 부르기가 기록됐다(줄은 돌았는데 이 대상은 아님 — 줄 안 갈래·가상 고르기)
     line_unseen: 그 범위에서 기록된 부르기가 없다(그 줄까지 안 감 — 갈래·오류 길) / no_site: 정적이 자리를 못 남김
-    ref_called_outside: 값으로 넘긴 함수(ref 선)이고 그 함수가 라이브러리 안에서 불려 돌았다(넘긴 값이 쓰임)"""
-    if kinds_of and set(kinds_of) <= {"implicit_dtor"} and pair[1] in from_outside:
-        # 소멸이 표준 라이브러리 안(shared_ptr 참조 수·컨테이너·unique_ptr 지우개)에서 일어난다 — 기록의 부른 자리가 밖이라
-        # (부른 함수 → 소멸자) 짝으로는 기록될 수 없다. 소멸자가 돌았고 밖에서 불린 것을 확인한다
-        return "dtor_in_std", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
-    if kinds_of and set(kinds_of) <= {"implicit_dtor"} and pair[1] in from_dtor:
-        # 바탕 클래스·멤버 소멸자: 파생 클래스·품은 클래스의 소멸자 안에서 불린다(unique_ptr<바탕> 을 지우면 가상 소멸 → 파생 → 바탕)
-        return "dtor_chain", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
-    if kinds_of and set(kinds_of) <= {"raii_lock"} and pair[1] in from_outside:
-        # std::lock_guard<우리 Mutex>: lock·unlock 을 표준 틀 안에서 부른다 — 부른 자리가 밖이라 짝으로 기록될 수 없다
-        return "raii_in_std", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
-    if kinds_of and set(kinds_of) <= {"ref"} and pair[1] in from_outside:
-        return "ref_called_outside", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
+    기록이 못 담는 모양(C++ 은 그 자리까지 간 것을 줄 기록으로 확인한 때만 — 다른 곳에서 돌았다는 것만으로는 안 됨):
+      dtor_in_std: 소멸이 표준 라이브러리 안 / dtor_chain: 바탕·멤버 소멸자 / raii_in_std: lock_guard 가 표준 틀 안에서 lock·unlock
+      ref_called_outside: 값으로 넘긴 함수가 라이브러리 안에서 불림
+    Python 기록기는 부른 줄이 없어 자리 확인을 못 한다 — 부른 쪽이 돌았는지(짝 단위)만 본다"""
     sites = set()
     for k in kinds_of or ():
         sites |= g.sites.get((pair[0], pair[1], k), set())
+    seen = any((f, ln) in call_lines or (f, ln) in EXEC_LINES for f, a, b in sites for ln in range(a, b + 1))
+    py = g.nodes.get(pair[0], {}).get("lang") == "py"
+    ks = set(kinds_of or ())
+    own_name = g.nodes.get(pair[0], {}).get("name", "")
+    in_dtor = own_name.rsplit("::", 1)[-1].startswith("~")
+    # 소멸자 몸 뒤 멤버·기반 소멸은 그 소멸자가 돌면 늘 일어난다 — 부른 쪽이 돈 것이 곧 그 자리를 지난 것
+    reached = (pair[0] in ran) if py or (in_dtor and ks <= {"implicit_dtor"}) else seen
+    if ks and reached:
+        if ks <= {"implicit_dtor"} and pair[1] in from_outside:
+            return "dtor_in_std", sorted(sites)
+        if ks <= {"implicit_dtor"} and pair[1] in from_dtor:
+            return "dtor_chain", sorted(sites)
+        if ks <= {"raii_lock"} and pair[1] in from_outside:
+            return "raii_in_std", sorted(sites)
+        if ks <= {"ref"} and pair[1] in from_outside:
+            return "ref_called_outside", sorted(sites)
     if not sites:
         return "no_site", []
-    own = g.nodes.get(pair[0], {})
-    if kinds_of and set(kinds_of) <= {"direct"} and pair[1] in ran and all(
-            f != own.get("file") or not (own.get("line", 0) <= a <= own.get("end", 0)) for f, a, b in sites):
-        # 부르는 식이 그 함수 몸 밖(헤더 선언의 기본 인자 `boot = boot_id()`) — 기본 인자는 부르는 쪽이 평가한다
-        return "default_arg", sorted(sites)
-    for f, a, b in sites:
-        if any((f, ln) in call_lines for ln in range(a, b + 1)):
-            return "line_ran", sorted(sites)
-    return "line_unseen", sorted(sites)
+    return ("line_ran" if seen else "line_unseen"), sorted(sites)
 
 
 def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node, kinds=None, call_lines=None, from_outside=None,
@@ -539,6 +549,8 @@ def compare_all(trace_dir, g=None, inv=None):
     inv = inv or inventory.Inventory()
     g = g or callgraph.build(inv)
     canon = lambda p: inv.files[p].canon if p in inv.files else p
+    EXEC_LINES.clear()
+    EXEC_LINES.update(load_exec_lines(trace_dir, canon))
     symf = os.path.join(trace_dir, "sym.json")
     out = []
     if os.path.exists(symf):
@@ -572,16 +584,19 @@ def unrun_why(g, s, evidence):
     un = set(s["unran"])
     used = set()
 
+    def same_file(sf, f):
+        return bool(f) and (sf == f or sf.endswith("/" + f))
+
     def ev_edge(a, b, sites):
         an, bn = g.nodes[a]["name"], g.nodes[b]["name"] if b in g.nodes else b
         for i, e in enumerate(evidence["edges"]):
             if e["caller"] != an or e.get("callee", "*") not in ("*", bn):
                 continue
-            at = e.get("at")
-            if at:
-                f, _, ln = at.rpartition(":")
-                if not any(sf.endswith(f) and (not ln or sa <= int(ln) <= sb) for sf, sa, sb in sites):
-                    continue
+            f, _, ln = e.get("at", "").rpartition(":")
+            if not ln.isdigit():
+                raise ValueError(f"근거 칸 at 은 '파일:줄' 이어야 한다: {e}")  # 자리 없는 칸은 너무 넓게 먹는다
+            if not any(same_file(sf, f) and sa <= int(ln) <= sb for sf, sa, sb in sites):
+                continue
             used.add(("e", i))
             return "evidence:" + e.get("class", "why")
         return None
@@ -589,18 +604,19 @@ def unrun_why(g, s, evidence):
     edges = {}
     for p, (st, sites) in s["unrun_lines"].items():
         a, b = p
+        kinds = s["static_kinds"].get(p, set())
         if a in un or b in un:
             edges[p] = "end_node_unran"
-        elif st in ("dtor_in_std", "dtor_chain", "ref_called_outside", "default_arg", "raii_in_std"):
+        elif st in ("dtor_in_std", "dtor_chain", "ref_called_outside", "raii_in_std"):
             edges[p] = st
-        elif b not in g.nodes:
-            edges[p] = "bodiless"
-        elif s["static_kinds"].get(p, set()) <= {"ref", "defines"} and "<locals>" in g.nodes[b]["name"]:
+        elif b not in g.nodes and st == "line_ran":
+            edges[p] = "bodiless"  # 몸 없는 대상(순수 가상 선언) — 그 줄은 돌았고 덮어쓴 쪽으로 갔다
+        elif kinds <= {"ref", "defines"} and "<locals>" in g.nodes[b]["name"] and a not in un:
             # 품은 함수가 만든 닫힘(closure)을 값으로 넘김(wait_for(peers)) — 닫힘은 받은 쪽이 부르고 그렇게 돌았다(위에서 둘 다 돎)
             edges[p] = "closure_called_elsewhere"
-        elif s["static_kinds"].get(p, set()) <= {"virtual", "virtual_fan"} and _is_test_file(g.nodes[b]["file"]) and \
+        elif kinds <= {"virtual", "virtual_fan"} and st == "line_ran" and _is_test_file(g.nodes[b]["file"]) and \
                 not _is_test_file(g.nodes[a]["file"]):
-            edges[p] = "test_double_fan"
+            edges[p] = "test_double_fan"  # 그 줄은 돌았고 제품 클래스로 갔다 — 시험 대역은 시험 판에서만
         else:
             edges[p] = ev_edge(a, b, sites) or "none"
     nodes = {}
@@ -608,7 +624,9 @@ def unrun_why(g, s, evidence):
         v = g.nodes[n]
         hit = None
         for i, e in enumerate(evidence["nodes"]):
-            if e["node"] == v["name"] and v.get("file", "").endswith(e.get("file", "")):
+            if not e.get("file"):
+                raise ValueError(f"노드 근거 칸에 file 이 없다: {e}")
+            if e["node"] == v["name"] and same_file(v.get("file", ""), e["file"]):
                 used.add(("n", i))
                 hit = "evidence:" + e.get("class", "why")
                 break
@@ -650,6 +668,8 @@ def report(trace_dir, verbose=False):
     inv = inventory.Inventory()
     g = callgraph.build(inv)
     canon = lambda p: inv.files[p].canon if p in inv.files else p
+    EXEC_LINES.clear()
+    EXEC_LINES.update(load_exec_lines(trace_dir, canon))
     symf = os.path.join(trace_dir, "sym.json")
     out = []
     if os.path.exists(symf):
@@ -659,6 +679,8 @@ def report(trace_dir, verbose=False):
         print(f"C++: {symf} 없음 — 리눅스에서 symbolize 를 먼저 돌린다")
     rows, nfiles = load_py_rows(trace_dir)
     out.append(("Python", compare_py(g, rows), nfiles))
+    if EXEC_LINES:
+        print(f"줄 단위 실행 기록(lines.json): 줄 {len(EXEC_LINES)}")
     js = sum(1 for v in g.nodes.values() if v.get("lang") == "js")
     print("| 언어 | 기록 프로세스 | 정적 노드 | 실행된 노드(분모 대비) | 정적 선(짝) | 실행이 지난 정적 선 | 가상 펼침 짝 지남 | 실행 선 | 정적에도 있음 | 실행에만 |")
     print("|---|---|---|---|---|---|---|---|---|---|")

@@ -241,6 +241,10 @@ def main():
                 return x
         return None
 
+    OWNING = {"unique_ptr", "shared_ptr", "vector", "deque", "list", "forward_list", "map", "multimap", "unordered_map",
+              "unordered_multimap", "set", "multiset", "unordered_set", "unordered_multiset", "optional", "variant", "pair",
+              "tuple", "array", "queue", "stack", "priority_queue"}  # 틀 인자 값을 품어 함께 없애는 표준 틀
+
     def dtors_of(t, seen=None, members=True):
         """이 형의 값이 사라질 때 불리는 우리 소멸자 usr 들(암묵 소멸자는 펼쳐 멤버·기반으로, 표준 틀은 틀 인자로)."""
         seen = set() if seen is None else seen
@@ -267,6 +271,8 @@ def main():
                 return [d.get_usr()]  # 사용자 소멸자 — 멤버·기반 소멸은 그 소멸자에서 잇는다(member_dtors)
             if members:
                 out += member_dtors(decl, seen)
+        if not ours and decl.spelling not in OWNING:
+            return out  # 반복자·lock_guard·reference_wrapper·weak_ptr 등은 틀 인자 값을 갖지 않는다 — 없애지 않음
         for i in range(max(t.get_num_template_arguments(), 0)):  # unique_ptr<T>·vector<T>·optional<T> 가 T 를 없앤다
             a = t.get_template_argument_type(i)
             if a.kind != TK.INVALID:
@@ -300,7 +306,13 @@ def main():
     RAII_LOCKS = {"lock_guard": ("lock", "unlock"), "unique_lock": ("lock", "unlock"), "scoped_lock": ("lock", "unlock"),
                   "shared_lock": ("lock_shared", "unlock_shared")}
 
-    def raii_locks(t):
+    def lock_tag(var):
+        for x in var.walk_preorder():
+            if x.kind == K.DECL_REF_EXPR and x.spelling in ("defer_lock", "adopt_lock", "try_to_lock"):
+                return x.spelling
+        return None
+
+    def raii_locks(t, tag=None):
         """std::lock_guard<우리 Mutex> 같은 지역 값: 표준 틀이 만들 때 lock(), 없어질 때 unlock() 을 부른다 — 부르는 식이
         표준 헤더 안이라 글로는 안 보인다(10차 정적 한계 'lock_guard → Mutex::lock'). 틀 인자 클래스의 그 메서드로 잇는다"""
         ct = t.get_canonical()
@@ -311,7 +323,9 @@ def main():
         out = []
         for k in range(max(0, ct.get_num_template_arguments())):
             cls = class_of_type(ct.get_template_argument_type(k))
-            for nm in RAII_LOCKS[d.spelling]:
+            lk, ul = RAII_LOCKS[d.spelling]
+            names = {None: (lk, ul), "adopt_lock": (ul,), "try_to_lock": ("try_" + lk, ul), "defer_lock": ()}[tag]
+            for nm in names:
                 for m in methods_named(cls, nm):
                     defn = m.get_definition() or m
                     decl_of.setdefault(defn.get_usr(), (rel(defn.location.file.name), defn.location.line, m.spelling))
@@ -416,15 +430,25 @@ def main():
             raw_edges[(owner, m.get_usr(), r2 if m.is_definition() else None, "ctor_init")] += 1
             shapes["ctor_init"] += 1
 
+    scope_end = [0]  # 지금 걷는 { } 의 끝 줄 — 범위 끝에 일어나는 일(소멸·잠금 풀기)·값으로 넘긴 함수의 자리를 범위로 남긴다
+
+    def scoped_site():
+        """자리 = (파일, 이 줄, 품은 범위 끝 줄). 실행 기록이 이 범위 안 뒷줄에서 부르기를 남겼으면 이 줄을 지나갔다"""
+        f, a, b = cur_site[0]
+        return (f, a, max(b, scope_end[0]))
+
     def walk_body(c, owner):
         for ch in c.get_children():
             cur_site[0] = (rel(ch.location.file.name) if ch.location.file else None, ch.location.line,
                            max(ch.location.line, ch.extent.end.line))
             if ch.kind == K.VAR_DECL:  # 지역 값은 범위 끝에서 소멸(정적은 이 부르기를 글로 볼 수 없어 형으로 잇는다)
+                here = cur_site[0]
+                cur_site[0] = scoped_site()
                 for u in dtors_of(ch.type):
                     implicit_edge(owner, u, "implicit_dtor")
-                for u in raii_locks(ch.type):
+                for u in raii_locks(ch.type, lock_tag(ch)):
                     implicit_edge(owner, u, "raii_lock")
+                cur_site[0] = here
                 inits = [x for x in ch.get_children() if x.kind.is_expression()]
                 if inits and ch.type.get_canonical().kind not in (TK.POINTER, TK.LVALUEREFERENCE, TK.RVALUEREFERENCE):
                     cls = class_of_type(ch.type)
@@ -448,7 +472,10 @@ def main():
                     if r is not None:  # 함수를 값으로 넘김(signal(SIGTERM, on_term)·&C::m·std::thread(f))
                         tgt = defn.get_usr()
                         decl_of.setdefault(tgt, (r, defn.location.line, ref.spelling))
+                        here = cur_site[0]
+                        cur_site[0] = scoped_site()
                         raw_edges[(owner, tgt, r if defn.is_definition() else None, "ref")] += 1
+                        cur_site[0] = here
                         shapes["ref"] += 1
             if ch.kind == K.CALL_EXPR:
                 kids = list(ch.get_children())
@@ -456,10 +483,17 @@ def main():
                     callee_refs(kids[0], skip)
                 note_lambda_params(ch)
                 rt = ch.type.get_canonical() if ch.type is not None else None
+                fn_ret = ch.referenced.result_type.get_canonical() \
+                    if ch.referenced is not None and ch.referenced.kind in FUNC_KINDS else None
                 if rt is not None and rt.kind in (TK.RECORD, TK.ELABORATED, TK.UNEXPOSED) and \
-                        not (ch.referenced is not None and ch.referenced.kind == K.CONSTRUCTOR):
+                        not (ch.referenced is not None and ch.referenced.kind == K.CONSTRUCTOR) and \
+                        not (fn_ret is not None and fn_ret.kind in (TK.LVALUEREFERENCE, TK.RVALUEREFERENCE)):
+                    # 식의 형에는 참조가 안 보인다(operator*·operator[]·front() 는 참조를 돌려줘 아무것도 안 없앤다) — 함수의 돌려줌 형으로 가린다
+                    here = cur_site[0]
+                    cur_site[0] = scoped_site()
                     for u in dtors_of(ch.type):  # 값으로 돌려받은 것(임시·옮겨 받은 값)도 언젠가 소멸한다
                         implicit_edge(owner, u, "implicit_dtor")
+                    cur_site[0] = here
                 shape, ref = callee_shape(ch)
                 if shape == "func":
                     defn = ref.get_definition() or ref
@@ -489,7 +523,12 @@ def main():
                         misses.append({"shape": shape, "file": rel(loc.file.name if loc.file else None),
                                        "line": loc.line, "owner": owner, "what": (ch.spelling or "")[:60],
                                        "ref": (ref.spelling if ref is not None else "")})
-            walk_body(ch, owner)
+            if ch.kind == K.COMPOUND_STMT:
+                prev_end, scope_end[0] = scope_end[0], ch.extent.end.line
+                walk_body(ch, owner)
+                scope_end[0] = prev_end
+            else:
+                walk_body(ch, owner)
 
     def visit_local_class(c):
         visit_class(c)
@@ -512,15 +551,18 @@ def main():
                     if owner and owner not in walked:  # 헤더 몸은 여러 TU 에서 보이므로 한 번만 걷는다
                         walked.add(owner)
                         prev, cur_fn[0] = cur_fn[0], ch
+                        prev_end, scope_end[0] = scope_end[0], 0
                         walk_body(ch, owner)
-                        cur_fn[0] = prev
+                        cur_fn[0], scope_end[0] = prev, prev_end
                         par = ch.semantic_parent
                         if par is not None and par.kind in CLASSISH:
                             if ch.kind == K.DESTRUCTOR:  # 소멸자 몸 뒤에 멤버·기반 소멸자가 불린다
+                                cur_site[0] = (rel(ch.location.file.name), ch.extent.end.line, ch.extent.end.line)
                                 for u in member_dtors(par, {par.get_usr()}):
                                     implicit_edge(owner, u, "implicit_dtor")
                             elif ch.kind == K.CONSTRUCTOR:  # 멤버 기본 초기화(int x{f()}; Breaker b{…}) 는 생성자가 돌린다
                                 kids = list(ch.get_children())
+                                cur_site[0] = (rel(ch.location.file.name), ch.location.line, ch.location.line)
                                 for i, k in enumerate(kids):  # 초기화 목록: 멤버·기반 다음 식이 그 초기화(틀 안이면 안 풀림)
                                     nxt = kids[i + 1] if i + 1 < len(kids) and kids[i + 1].kind.is_expression() else None
                                     if nxt is None:
@@ -538,9 +580,12 @@ def main():
                                     if f.kind == K.FIELD_DECL:
                                         has_init = any(x.kind not in (K.TYPE_REF, K.TEMPLATE_REF, K.NAMESPACE_REF)
                                                        for x in f.get_children())
+                                        if f.spelling in listed:
+                                            continue  # 초기화 목록이 덮음 — 기본 초기화 식은 안 돈다
                                         if has_init:
                                             walk_body(f, owner)
-                                        elif f.spelling not in listed:  # 기본 생성(Sha256 inner; Mutex m_;)
+                                        else:  # 기본 생성(Sha256 inner; Mutex m_;)
+                                            cur_site[0] = (rel(ch.location.file.name), ch.location.line, ch.location.line)
                                             for c0 in default_ctors(f.type):
                                                 implicit_edge(owner, c0, "implicit_ctor")
                 else:
