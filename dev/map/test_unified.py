@@ -1162,5 +1162,156 @@ kill -TERM $p; wait $p; echo "rc=$?"; wait $k; cat $T/o $T/n.out; rm -rf $T"""
         self.assertIn("plain: cannot apply without restart", out, out)
         self.assertRegex(out, r"probe_tx_q_max=\d", out)
 
+
+class Round11(unittest.TestCase):
+    """11차: 안 지난 정적 선을 줄 단위로 가르고(자리·상태), 이유 칸(근거 장부)으로 남김없이 나누는 측정기 + 판 도구(고장 넣기)"""
+
+    class G:
+        def __init__(self, nodes, sites=None, edges=None):
+            self.nodes, self.sites, self.edges = nodes, sites or {}, edges or {}
+
+    def test_unrun_line_states(self):
+        import trace_cmp
+        nodes = {"a": {"name": "A::f", "file": "x.cpp", "line": 10, "end": 30}, "b": {"name": "B::g", "file": "x.cpp", "line": 40, "end": 50},
+                 "m": {"name": "Mutex::lock", "file": "m.hpp", "line": 5, "end": 6}}
+        g = self.G(nodes, {("a", "b", "direct"): {("x.cpp", 12, 13)}, ("a", "m", "raii_lock"): {("x.cpp", 15, 15)},
+                           ("a", "b", "ref"): {("x.cpp", 20, 20)}})
+        st = lambda kinds, lines=(), outside=(), ran=(): trace_cmp.unrun_line_state(g, ("a", "b") if "raii_lock" not in kinds else ("a", "m"),
+                                                                                  set(lines), set(kinds), set(outside), set(), set(ran))[0]
+        self.assertEqual(st({"direct"}), "line_unseen")
+        self.assertEqual(st({"direct"}, lines=[("x.cpp", 13)]), "line_ran")  # 식 범위(12~13) 안 다른 부르기가 돎
+        self.assertEqual(st({"direct"}, lines=[("x.cpp", 14)]), "line_unseen")
+        self.assertEqual(st({"raii_lock"}, outside=["m"]), "raii_in_std")
+        self.assertEqual(st({"raii_lock"}), "line_unseen")  # 밖에서 불린 기록이 없으면 그냥 안 지남
+        self.assertEqual(st({"ref"}, outside=["b"]), "ref_called_outside")
+        # 기본 인자: 부르는 식이 함수 몸 밖(헤더 선언)
+        g.sites[("a", "b", "direct")] = {("x.hpp", 3, 3)}
+        self.assertEqual(st({"direct"}, ran=["b"]), "default_arg")
+        self.assertEqual(st({"direct"}), "line_unseen")  # 불린 쪽이 안 돌았으면 기본 인자로 치지 않음
+
+    def test_unrun_why_classes_and_evidence(self):
+        import trace_cmp
+        nodes = {"a": {"name": "A::f", "file": "src/a.cpp"}, "b": {"name": "B::g", "file": "src/b.cpp"},
+                 "t": {"name": "Fake::g", "file": "test/test_a.cpp"}, "u": {"name": "U::h", "file": "src/u.cpp"},
+                 "c": {"name": "T.f.<locals>.peers", "file": "t.py"}, "p": {"name": "T.f", "file": "t.py"},
+                 "d": {"name": "dead", "file": "src/d.hpp"}}
+        g = self.G(nodes)
+        s = {"unran": ["u", "d"], "unrun_lines": {
+            ("a", "b"): ("line_unseen", [("src/a.cpp", 10, 10)]),   # 근거 장부(자리 맞음)
+            ("a", "t"): ("line_ran", [("src/a.cpp", 11, 11)]),      # 제품 → 시험 대역 펼침
+            ("a", "u"): ("line_unseen", [("src/a.cpp", 12, 12)]),   # 끝 노드가 안 돎
+            ("a", "zz"): ("no_site", []),                           # 몸 없는 대상
+            ("p", "c"): ("line_unseen", [("t.py", 3, 3)]),          # 닫힘을 값으로 넘김
+            ("b", "a"): ("dtor_chain", []),
+            ("b", "t"): ("line_unseen", [("src/b.cpp", 5, 5)])},    # 이유 없음(직접 부르기라 대역 펼침 아님)
+            "static_kinds": {("a", "b"): {"direct"}, ("a", "t"): {"virtual_fan"}, ("a", "u"): {"direct"}, ("a", "zz"): {"direct"},
+                             ("p", "c"): {"defines", "ref"}, ("b", "a"): {"implicit_dtor"}, ("b", "t"): {"direct"}}}
+        ev = {"edges": [{"caller": "A::f", "callee": "B::g", "at": "a.cpp:10", "class": "defensive"},
+                        {"caller": "B::g", "callee": "Fake::g", "at": "b.cpp:99", "class": "wrong_line"}],  # 자리가 틀림 → 안 씀
+              "nodes": [{"node": "dead", "file": "d.hpp", "class": "dead_candidate"}, {"node": "gone", "file": "x", "class": "x"}]}
+        w = trace_cmp.unrun_why(g, s, ev)
+        self.assertEqual(w["edges"], {("a", "b"): "evidence:defensive", ("a", "t"): "test_double_fan", ("a", "u"): "end_node_unran",
+                                      ("a", "zz"): "bodiless", ("p", "c"): "closure_called_elsewhere", ("b", "a"): "dtor_chain",
+                                      ("b", "t"): "none"})
+        self.assertEqual(w["nodes"], {"u": "none", "d": "evidence:dead_candidate"})
+        stale = trace_cmp.stale_evidence(ev, w["used"])  # 자리 틀린 칸·없는 노드 칸은 안 쓰임
+        self.assertEqual([e["class"] for e in stale], ["wrong_line", "x"])
+
+    def test_py_local_name_does_not_shadow_into_ref(self):
+        # dev/build_product.py: check()·_release_hashes() 의 지역 값 `build`(BUILD 파일 경로)는 함수 build() 가 아니다
+        import callgraph
+        g = callgraph.build(INV)
+        refs = {(g.nodes[a]["name"], g.nodes[b]["name"]) for (a, b, k) in g.edges if k == "ref" and a in g.nodes and b in g.nodes
+                and g.nodes[a].get("file") == "dev/build_product.py"}
+        self.assertNotIn(("check", "build"), refs)
+        self.assertNotIn(("_release_hashes", "build"), refs)
+        self.assertIn(("main", "on_term"), refs)  # signal(SIGTERM, on_term) — 진짜 함수 값 넘김은 그대로
+
+    def test_raii_lock_edges(self):
+        # std::lock_guard<Mutex> 지역 값 → Mutex::lock·unlock (10차 정적 한계 — 표준 틀 안의 부르기)
+        import callgraph
+        g = callgraph.build(INV)
+        got = {(g.nodes[a]["name"], g.nodes[b]["name"]) for (a, b, k) in g.edges if k == "raii_lock" and a in g.nodes and b in g.nodes}
+        self.assertTrue(any(b == "worker::Mutex::lock" for a, b in got), sorted(got)[:5])
+        self.assertTrue(any(b == "worker::Mutex::unlock" for a, b in got), sorted(got)[:5])
+        self.assertTrue(all(b.endswith(("::lock", "::unlock", "::lock_shared", "::unlock_shared")) for a, b in got), got)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·LD_PRELOAD 가 있는 리눅스 컨테이너 필요")
+    def test_fault_sys_sleep_arm_thread(self):
+        # 규칙 fn:match:ERRNO|SLEEPms — 무장 파일이 있을 때만, 이름이 맞는 스레드만, SLEEP 은 실패 없이 늦춤
+        box = os.environ["DWMAP_DOCKER"]
+        prog = r"""
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+static const char* path;
+static void* run(void* name) {
+    pthread_setname_np(pthread_self(), (const char*)name);
+    int fd = open(path, O_RDONLY);
+    printf("%s open=%s\n", (const char*)name, fd >= 0 ? "ok" : errno == EACCES ? "EACCES" : "other");
+    if (fd >= 0) close(fd);
+    return NULL;
+}
+int main(int argc, char** argv) {
+    path = argv[1];
+    pthread_t a;
+    pthread_create(&a, NULL, run, (void*)argv[2]); pthread_join(a, NULL);
+    if (argc > 3) { double t = now(); int fd = open(path, O_RDONLY); close(fd); printf("slept=%d\n", now() - t > 0.4); }
+    return 0;
+}
+"""
+        sh = r"""T=$(mktemp -d); cat > $T/p.c; touch $T/target
+gcc -O1 -o $T/p $T/p.c -lpthread && gcc -shared -fPIC -O1 -o $T/f.so /src/dev/map/trace/fault_sys.c -ldl -lpthread || exit 1
+R="open:target:EACCES"; A="DWMAP_FAULT_ARM=$T/arm DWMAP_FAULT_TNAME=vic"
+env LD_PRELOAD=$T/f.so DWMAP_FAULT_SYS=$R $A $T/p $T/target victim | sed 's/^/unarmed /'
+touch $T/arm
+env LD_PRELOAD=$T/f.so DWMAP_FAULT_SYS=$R $A $T/p $T/target victim | sed 's/^/armed /'
+env LD_PRELOAD=$T/f.so DWMAP_FAULT_SYS=$R $A $T/p $T/target other | sed 's/^/armed /'
+env LD_PRELOAD=$T/f.so DWMAP_FAULT_SYS=open:target:SLEEP500 $T/p $T/target x slow | sed 's/^/sleep /'
+env LD_PRELOAD=$T/f.so DWMAP_FAULT_SYS=open:nomatch:SLEEP500 $T/p $T/target x slow | sed 's/^/nomatch /'
+rm -rf $T"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-c", sh], input=prog, capture_output=True, text=True).stdout
+        for want in ("unarmed victim open=ok", "armed victim open=EACCES", "armed other open=ok", "sleep x open=ok", "sleep slept=1",
+                     "nomatch slept=0"):
+            self.assertIn(want, out, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "g++·LD_PRELOAD 가 있는 리눅스 컨테이너 필요")
+    def test_fault_new_throws_in_named_thread_after_skip(self):
+        # 이름이 정확히 맞는 스레드에서, 무장 뒤 할당 SKIP 번을 두고 COUNT 번 bad_alloc — 다른 스레드는 그대로
+        box = os.environ["DWMAP_DOCKER"]
+        prog = r"""
+#include <cstdio>
+#include <new>
+#include <pthread.h>
+#include <string>
+#include <vector>
+static void* run(void* name) {
+    pthread_setname_np(pthread_self(), (const char*)name);
+    int ok = 0, bad = 0, first = -1;
+    for (int i = 0; i < 20; ++i) {
+        try { auto* p = new std::vector<int>(4); delete p; ++ok; } catch (const std::bad_alloc&) { ++bad; if (first < 0) first = i; }
+    }
+    std::printf("%s ok=%d bad=%d first=%d\n", (const char*)name, ok, bad, first);
+    return nullptr;
+}
+int main() {
+    pthread_t a, b;
+    pthread_create(&b, nullptr, run, (void*)"victim2"); pthread_join(b, nullptr);  // 앞부분만 같은 이름이 먼저(횟수를 먼저 쓰지 않아야)
+    pthread_create(&a, nullptr, run, (void*)"victim"); pthread_join(a, nullptr);
+    return 0;
+}
+"""
+        sh = r"""T=$(mktemp -d); cat > $T/p.cpp; touch $T/arm
+g++ -O0 -o $T/p $T/p.cpp -lpthread && g++ -shared -fPIC -O1 -o $T/f.so /src/dev/map/trace/fault_new.cpp -lpthread || exit 1
+LD_PRELOAD=$T/f.so DWMAP_FAULT_NEW_THREAD=victim DWMAP_FAULT_NEW_AFTER_MS=0 DWMAP_FAULT_NEW_ARM=$T/arm DWMAP_FAULT_NEW_COUNT=3 \
+  DWMAP_FAULT_NEW_SKIP=4 $T/p; rm -rf $T"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-c", sh], input=prog, capture_output=True, text=True).stdout
+        self.assertIn("victim2 ok=20 bad=0 first=-1", out, out)  # 이름이 정확히 같아야(앞부분만 같으면 아님)
+        self.assertIn("victim ok=17 bad=3 first=2", out, out)  # 한 번에 할당 둘(vector 객체·자리)이라 SKIP 4 = 앞 두 번은 그대로
+
 if __name__ == "__main__":
     unittest.main()

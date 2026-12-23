@@ -279,6 +279,9 @@ def _static_init(sym):
 
 
 def compare_cpp(g, sym, canon=lambda p: p):
+    call_lines = set()  # (파일, 줄): 실행 기록에서 우리 함수 부르기가 일어난 줄
+    from_outside = set()  # 표준 라이브러리·libc 안(std::thread·std::function·signal)에서 불린 노드
+    from_dtor = set()
     cpp_miss_at = {}  # (파일, 줄) → 정적 '못 이은 자리' 칸(의존 이름·모름 등)
     for shape, items in g.miss.items():
         if shape.startswith("cpp.") and shape != "cpp.nodef":
@@ -330,8 +333,15 @@ def compare_cpp(g, sym, canon=lambda p: p):
         s, why_s = node_of(r["site"])
         if s is None:
             shapes["site." + why_s] += 1
+            if why_s in ("outside", "unsym"):
+                from_outside.add(c)
+            elif why_s == "implicit_member" and _member_kind(r["site"][1]) == "dtor":
+                from_dtor.add(c)  # 컴파일러가 만든 파생 소멸자(노드 없음) 안에서 바탕 소멸자
             continue
         ran_nodes.add(s)
+        call_lines.add((canon(copy_rel(r["site"][2], copies)), r["site"][3]))  # 이 줄에서 우리 함수 부르기가 일어났다
+        if _member_kind(r["site"][1]) == "dtor":
+            from_dtor.add(c)  # 다른 소멸자 안에서 불림(파생 → 바탕 소멸자 사슬, 멤버 소멸)
         if r.get("inlined"):
             shapes["inlined_build.nodes_only"] += 1  # 인라인 허용 최적화 빌드: 두 함수가 돈 것만 믿고 선은 안 센다
             continue
@@ -364,10 +374,12 @@ def compare_cpp(g, sym, canon=lambda p: p):
         shapes[k] += 1
         samples[k].append((g.nodes[s]["name"], g.nodes[c]["name"], _rel(r["site"][2]), r["site"][3]))
         kinds.setdefault((s, c), (k, _rel(r["site"][2]), r["site"][3]))
-    return _summary(g, "cpp", static, run, ran_nodes, shapes, samples, no_node, kinds)
+    return _summary(g, "cpp", static, run, ran_nodes, shapes, samples, no_node, kinds, call_lines, from_outside, from_dtor)
 
 
 def compare_py(g, rows):
+    call_lines = set()
+    from_outside = set()  # 저장소 밖(라이브러리·스레드·콜백)에서 불린 노드 — 값으로 넘긴 함수(ref 선)가 불린 길
     idx = NodeIndex(g, "py")
     static = _static_pairs(g, "py")
     run = collections.Counter()
@@ -400,6 +412,7 @@ def compare_py(g, rows):
             c = idx.at(b_file, b_line)
             if c:
                 ran_nodes.add(c)
+                from_outside.add(c)
             continue
         c = idx.at(b_file, b_line)
         if c is None:
@@ -409,6 +422,7 @@ def compare_py(g, rows):
         ran_nodes.add(c)
         if a_file == "-":
             shapes["site.outside"] += 1  # 저장소 밖에서 처음 불림(unittest 실행기·스레드 시작 등)
+            from_outside.add(c)
             continue
         s = idx.at(a_file, a_line)
         if s is None:
@@ -416,11 +430,12 @@ def compare_py(g, rows):
             shapes["site.no_node"] += 1
             continue
         ran_nodes.add(s)
+        call_lines.add((a_file, a_line))
         inner = b_name != "<module>" and (b_name.startswith("<") or g.nodes[c]["name"].split(".")[-1] != b_name)
-        if s == c:
+        if s == c and inner:
             shapes["inner_code_object"] += 1  # 컴프리헨션·람다·안쪽 함수 — 품은 함수와 같은 노드
             continue
-        run[(s, c)] += 1
+        run[(s, c)] += 1  # s == c 이고 이름이 같으면 재귀(walk → walk) — 정적에도 자기 선이 있다
         if (s, c) in static:
             continue
         if b_name == "<module>":
@@ -436,10 +451,44 @@ def compare_py(g, rows):
         shapes[k] += 1
         samples[k].append((g.nodes[s]["name"] + "@" + a_file, g.nodes[c]["name"] + "@" + b_file, a_file, a_line))
         kinds.setdefault((s, c), (k, a_file, a_line))
-    return _summary(g, "py", static, run, ran_nodes, shapes, samples, no_node, kinds)
+    return _summary(g, "py", static, run, ran_nodes, shapes, samples, no_node, kinds, call_lines, from_outside)
 
 
-def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node, kinds=None):
+def unrun_line_state(g, pair, call_lines, kinds_of=None, from_outside=(), from_dtor=(), ran=()):
+    """안 지난 정적 선 (부른 쪽, 불린 쪽) → (상태, 자리들). 자리 = 정적이 본 부르는 식(파일, 시작 줄, 끝 줄).
+    line_ran: 그 식 범위 안 어느 줄에서 우리 함수 부르기가 기록됐다(줄은 돌았는데 이 대상은 아님 — 줄 안 갈래·가상 고르기)
+    line_unseen: 그 범위에서 기록된 부르기가 없다(그 줄까지 안 감 — 갈래·오류 길) / no_site: 정적이 자리를 못 남김
+    ref_called_outside: 값으로 넘긴 함수(ref 선)이고 그 함수가 라이브러리 안에서 불려 돌았다(넘긴 값이 쓰임)"""
+    if kinds_of and set(kinds_of) <= {"implicit_dtor"} and pair[1] in from_outside:
+        # 소멸이 표준 라이브러리 안(shared_ptr 참조 수·컨테이너·unique_ptr 지우개)에서 일어난다 — 기록의 부른 자리가 밖이라
+        # (부른 함수 → 소멸자) 짝으로는 기록될 수 없다. 소멸자가 돌았고 밖에서 불린 것을 확인한다
+        return "dtor_in_std", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
+    if kinds_of and set(kinds_of) <= {"implicit_dtor"} and pair[1] in from_dtor:
+        # 바탕 클래스·멤버 소멸자: 파생 클래스·품은 클래스의 소멸자 안에서 불린다(unique_ptr<바탕> 을 지우면 가상 소멸 → 파생 → 바탕)
+        return "dtor_chain", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
+    if kinds_of and set(kinds_of) <= {"raii_lock"} and pair[1] in from_outside:
+        # std::lock_guard<우리 Mutex>: lock·unlock 을 표준 틀 안에서 부른다 — 부른 자리가 밖이라 짝으로 기록될 수 없다
+        return "raii_in_std", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
+    if kinds_of and set(kinds_of) <= {"ref"} and pair[1] in from_outside:
+        return "ref_called_outside", sorted(set().union(*(g.sites.get((pair[0], pair[1], k), set()) for k in kinds_of)))
+    sites = set()
+    for k in kinds_of or ():
+        sites |= g.sites.get((pair[0], pair[1], k), set())
+    if not sites:
+        return "no_site", []
+    own = g.nodes.get(pair[0], {})
+    if kinds_of and set(kinds_of) <= {"direct"} and pair[1] in ran and all(
+            f != own.get("file") or not (own.get("line", 0) <= a <= own.get("end", 0)) for f, a, b in sites):
+        # 부르는 식이 그 함수 몸 밖(헤더 선언의 기본 인자 `boot = boot_id()`) — 기본 인자는 부르는 쪽이 평가한다
+        return "default_arg", sorted(sites)
+    for f, a, b in sites:
+        if any((f, ln) in call_lines for ln in range(a, b + 1)):
+            return "line_ran", sorted(sites)
+    return "line_unseen", sorted(sites)
+
+
+def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node, kinds=None, call_lines=None, from_outside=None,
+             from_dtor=None):
     nodes = [n for n, v in g.nodes.items() if v.get("lang") == lang]
     real_static = {p for p, ks in static.items() if ks - {"virtual_fan"}}
     fan_only = {p for p, ks in static.items() if ks == {"virtual_fan"}}
@@ -457,7 +506,13 @@ def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node, kinds=No
             "run_only": len(run_only), "shapes": dict(shapes), "by_mod": dict(by_mod),
             "samples": {k: v[:8] for k, v in samples.items()}, "no_node": no_node.most_common(10),
             "run_only_pairs": {p: (kinds or {}).get(p, ("run_only.same_node", "", 0)) for p in run_only},
-            "unran": sorted(n for n in nodes if n not in ran_nodes)}
+            "unran": sorted(n for n in nodes if n not in ran_nodes),
+            "unrun_pairs": sorted(p for p in real_static if p not in run),
+            "unrun_fan": sorted(p for p in fan_only if p not in run),
+            "static_kinds": {p: set(ks) for p, ks in static.items() if p not in run},
+            "unrun_lines": {p: unrun_line_state(g, p, call_lines or set(), static[p], from_outside or set(), from_dtor or set(),
+                                                ran_nodes)
+                            for p in static if p not in run}}
 
 
 def load_py_rows(trace_dir):
@@ -492,6 +547,101 @@ def compare_all(trace_dir, g=None, inv=None):
     rows, nfiles = load_py_rows(trace_dir)
     out.append(("Python", compare_py(g, rows), nfiles))
     return out
+
+
+def _is_test_file(f):
+    return "/test/" in f or os.path.basename(f).startswith("test_")
+
+
+def load_evidence(path=None):
+    """안 돈 것의 근거 장부(docs/audit/unrun_evidence.json, 손으로 적음 — 코드 읽기·판 결과의 출처를 칸마다).
+    {"edges": [{"caller", "callee"("*" = 그 부른 쪽의 안 지난 선 전부), "at"(파일:줄, 선택), "why", "class"}],
+     "nodes": [{"node"(이름), "file", "why", "class"}]}"""
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "audit", "unrun_evidence.json")
+    if not os.path.exists(path):
+        return {"edges": [], "nodes": []}
+    d = json.load(open(path, encoding="utf-8"))
+    return {"edges": d.get("edges", []), "nodes": d.get("nodes", [])}
+
+
+def unrun_why(g, s, evidence):
+    """안 지난 정적 선·안 돈 노드마다 이유 칸 하나. 이유 없는 것은 'none' — 0 이어야 '빈 곳 없음'.
+    선: 끝 노드가 안 돎(노드 칸으로) / 기록이 못 담는 모양(dtor_in_std·dtor_chain·ref_called_outside·default_arg) /
+    몸 없는 대상(순수 가상 선언) / 제품 코드 → 시험 대역 가상 펼침 / 근거 장부 칸 / none.
+    돌아온 값: {"edges": {pair: 칸}, "nodes": {node: 칸}, "stale": [쓰이지 않은 근거 칸]}"""
+    un = set(s["unran"])
+    used = set()
+
+    def ev_edge(a, b, sites):
+        an, bn = g.nodes[a]["name"], g.nodes[b]["name"] if b in g.nodes else b
+        for i, e in enumerate(evidence["edges"]):
+            if e["caller"] != an or e.get("callee", "*") not in ("*", bn):
+                continue
+            at = e.get("at")
+            if at:
+                f, _, ln = at.rpartition(":")
+                if not any(sf.endswith(f) and (not ln or sa <= int(ln) <= sb) for sf, sa, sb in sites):
+                    continue
+            used.add(("e", i))
+            return "evidence:" + e.get("class", "why")
+        return None
+
+    edges = {}
+    for p, (st, sites) in s["unrun_lines"].items():
+        a, b = p
+        if a in un or b in un:
+            edges[p] = "end_node_unran"
+        elif st in ("dtor_in_std", "dtor_chain", "ref_called_outside", "default_arg", "raii_in_std"):
+            edges[p] = st
+        elif b not in g.nodes:
+            edges[p] = "bodiless"
+        elif s["static_kinds"].get(p, set()) <= {"ref", "defines"} and "<locals>" in g.nodes[b]["name"]:
+            # 품은 함수가 만든 닫힘(closure)을 값으로 넘김(wait_for(peers)) — 닫힘은 받은 쪽이 부르고 그렇게 돌았다(위에서 둘 다 돎)
+            edges[p] = "closure_called_elsewhere"
+        elif s["static_kinds"].get(p, set()) <= {"virtual", "virtual_fan"} and _is_test_file(g.nodes[b]["file"]) and \
+                not _is_test_file(g.nodes[a]["file"]):
+            edges[p] = "test_double_fan"
+        else:
+            edges[p] = ev_edge(a, b, sites) or "none"
+    nodes = {}
+    for n in un:
+        v = g.nodes[n]
+        hit = None
+        for i, e in enumerate(evidence["nodes"]):
+            if e["node"] == v["name"] and v.get("file", "").endswith(e.get("file", "")):
+                used.add(("n", i))
+                hit = "evidence:" + e.get("class", "why")
+                break
+        nodes[n] = hit or "none"
+    return {"edges": edges, "nodes": nodes, "used": used}
+
+
+def stale_evidence(evidence, used):
+    """어느 언어의 안 돈 것에도 안 쓰인 근거 칸 — 그 길이 이제 돌았거나 근거 칸의 이름·자리가 틀림(장부를 고칠 것)"""
+    return [e for i, e in enumerate(evidence["edges"]) if ("e", i) not in used] + \
+           [e for i, e in enumerate(evidence["nodes"]) if ("n", i) not in used]
+
+
+def print_why(g, name, s, evidence, verbose=False):
+    w = unrun_why(g, s, evidence)
+    ec = collections.Counter(w["edges"].values())
+    nc = collections.Counter(w["nodes"].values())
+    print(f"\n{name} 안 지난 정적 선 {len(w['edges'])} · 안 돈 노드 {len(w['nodes'])} — 이유 칸:")
+    for k, v in sorted(ec.items(), key=lambda x: (x[0] == "none", -x[1])):
+        print(f"  선 {k:34s} {v}")
+    for k, v in sorted(nc.items(), key=lambda x: (x[0] == "none", -x[1])):
+        print(f"  노드 {k:33s} {v}")
+    print(f"  이유 없음: 선 {ec.get('none', 0)} · 노드 {nc.get('none', 0)}")
+    if verbose or ec.get("none") or nc.get("none"):
+        for p, k in sorted(w["edges"].items()):
+            if k == "none":
+                st, sites = s["unrun_lines"][p]
+                print("    선", g.nodes[p[0]]["name"], "->", g.nodes[p[1]]["name"] if p[1] in g.nodes else p[1], st,
+                      ",".join("%s:%d" % (f, a) for f, a, _ in sites[:2]))
+        for n, k in sorted(w["nodes"].items()):
+            if k == "none":
+                print("    노드", g.nodes[n]["name"], g.nodes[n].get("file", ""), g.nodes[n].get("line", ""))
+    return w
 
 
 def report(trace_dir, verbose=False):
@@ -531,6 +681,14 @@ def report(trace_dir, verbose=False):
             print(f"  안 돈 노드 {len(s['unran'])}:")
             for n in s["unran"]:
                 print("    ", n, g.nodes[n].get("file", ""), g.nodes[n].get("line", ""))
+    ev = load_evidence()
+    used = set()
+    for name, s, _ in out:
+        used |= print_why(g, name, s, ev, verbose)["used"]
+    stale = stale_evidence(ev, used)
+    print(f"\n근거 장부 칸 {len(ev['edges']) + len(ev['nodes'])} · 쓰이지 않은 칸 {len(stale)}")
+    for e in stale:
+        print("    쓰이지 않은 근거:", e.get("caller") or e.get("node"), "->", e.get("callee", ""), e.get("at", ""))
     return out
 
 

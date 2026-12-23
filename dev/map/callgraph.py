@@ -40,6 +40,7 @@ class Graph:
     def __init__(self):
         self.nodes = {}  # id → {name, file, line, end, module, lang}
         self.edges = collections.Counter()  # (src, dst, kind)
+        self.sites = collections.defaultdict(set)  # (src, dst, kind) → {(파일, 시작 줄, 끝 줄)} 부르는 식의 자리
         self.miss = collections.defaultdict(list)  # shape → [(file, line, what)]
         self.ext = collections.Counter()  # lang → 밖 부르기 수
         self.notes = []
@@ -62,6 +63,10 @@ def load_cpp(g, path):
                lang="cpp", mangled=n["mangled"], kind=n["kind"], virtual=n.get("virtual", False))
     for e in d["edges"]:
         g.edges[("c:" + e["src"], "c:" + e["dst"], e["kind"])] += e["n"]
+        for x in e.get("at", ()):
+            f, _, ab = x.rpartition(":")
+            a, _, b = ab.partition("-")
+            g.sites[("c:" + e["src"], "c:" + e["dst"], e["kind"])].add((f, int(a), int(b or a)))
     known = {n["usr"] for n in d["nodes"]}
     for m in d["misses"]:
         if m["shape"] == "ambiguous" and m.get("owner"):
@@ -69,6 +74,10 @@ def load_cpp(g, path):
             if outs:  # 빌드 갈래(예: libworker workspace.cpp ↔ standalone.cpp)마다 정의가 하나씩 — 둘 다 잇는다
                 for o in outs:
                     g.edges[("c:" + m["owner"], "c:" + o, "variant")] += 1
+                    for x in m.get("at", ()):
+                        f, _, ab = x.rpartition(":")
+                        a, _, b = ab.partition("-")
+                        g.sites[("c:" + m["owner"], "c:" + o, "variant")].add((f, int(a), int(b or a)))
                 g.variant_sites = getattr(g, "variant_sites", 0) + 1
                 continue
         g.miss["cpp." + m["shape"]].append((m["file"], m["line"], m["ref"] or m["what"]))

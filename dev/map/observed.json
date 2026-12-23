@@ -15,6 +15,13 @@
 "src": "c:c:@N@worker@F@check_keys#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@std@ST>4#T#T#T#T@map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#&1$@N@std@S@set>#S2_#$@N@std@S@less>#S2_#$@N@std@S@allocator>#S2_#@workers/_template/lib/libworker/src/config.cpp"
 },
 {
+"at": "workers/_template/lib/libworker/src/standalone.cpp:51",
+"dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
+"kind": "run_only.operator",
+"lang": "cpp",
+"src": "c:c:@N@worker@F@default_command_socket#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@workers/_template/lib/libworker/src/standalone.cpp"
+},
+{
 "at": "workers/_template/lib/libworker/src/workspace/workspace.cpp:49",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
@@ -22,11 +29,25 @@
 "src": "c:c:@N@worker@F@default_command_socket#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@workers/_template/lib/libworker/src/workspace/workspace.cpp"
 },
 {
+"at": "workers/_template/lib/libworker/src/standalone.cpp:54",
+"dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
+"kind": "run_only.operator",
+"lang": "cpp",
+"src": "c:c:@N@worker@F@default_socket#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/src/standalone.cpp"
+},
+{
 "at": "workers/_template/lib/libworker/src/workspace/workspace.cpp:60",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
 "lang": "cpp",
 "src": "c:c:@N@worker@F@default_socket#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/src/workspace/workspace.cpp"
+},
+{
+"at": "workers/_template/lib/libworker/src/standalone.cpp:52",
+"dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
+"kind": "run_only.operator",
+"lang": "cpp",
+"src": "c:c:@N@worker@F@default_stream_socket#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@workers/_template/lib/libworker/src/standalone.cpp"
 },
 {
 "at": "workers/_template/lib/libworker/src/workspace/workspace.cpp:55",

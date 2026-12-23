@@ -17,6 +17,7 @@
   nodef        우리 코드에 선언만 있고 몸을 못 찾음(헤더만 본 TU 등)
 암묵 부르기(문법이 부름):
   implicit_dtor  지역 값·값으로 돌려받은 결과(임시)·delete·소멸자 몸 뒤 멤버·기반 소멸 → 우리 소멸자(표준 틀은 틀 인자 형으로, 인스턴스는 원래 틀로)
+  raii_lock      std::lock_guard·unique_lock·scoped_lock·shared_lock<우리 클래스> 지역 값 → 그 클래스의 lock·unlock(표준 틀 안에서 부름)
   implicit_ctor  생성자가 초기화 목록에 없는 멤버를 기본 생성 → 그 멤버 형의 기본 생성자
   ctor_init      틀 안이라 안 풀린 생성자 부르기(초기화 목록의 멤버·기반, 지역 값) → 그 클래스의 인자 수 맞는 생성자
   template_member 틀 안 의존 부르기(obj.m()·this->m()) → 그 틀의 같은 이름 메서드(이름으로, 겹치면 모두). 일반 람다 auto 매개변수는 그 람다를 받은 알고리즘 범위의 원소 형으로
@@ -106,7 +107,16 @@ def main():
     derived = collections.defaultdict(set)   # 클래스 usr → 바로 아래 클래스들
     defs_by_usr = collections.defaultdict(set)
     walked = set()
-    raw_edges = collections.Counter()  # (owner id, 대상 usr, 정의 파일|None, kind)
+    cur_site = [None]  # 지금 걷는 식의 자리(파일, 줄) — 선마다 부르는 줄을 남긴다(실행 기록의 부른 줄과 맞춰 '그 줄이 돌았나')
+    raw_sites = collections.defaultdict(set)
+
+    class SiteCounter(collections.Counter):
+        def __setitem__(self, k, v):
+            if cur_site[0] and cur_site[0][0]:
+                raw_sites[k].add(cur_site[0])
+            super().__setitem__(k, v)
+
+    raw_edges = SiteCounter()  # (owner id, 대상 usr, 정의 파일|None, kind)
     decl_of = {}  # 선언 usr → 우리 파일 위치(몸 없는 것 포함)
     diag_errors = collections.Counter()
 
@@ -287,6 +297,27 @@ def main():
 
     cur_fn = [None]  # 지금 걷는 함수 커서(의존 이름을 품은 틀 찾기)
 
+    RAII_LOCKS = {"lock_guard": ("lock", "unlock"), "unique_lock": ("lock", "unlock"), "scoped_lock": ("lock", "unlock"),
+                  "shared_lock": ("lock_shared", "unlock_shared")}
+
+    def raii_locks(t):
+        """std::lock_guard<우리 Mutex> 같은 지역 값: 표준 틀이 만들 때 lock(), 없어질 때 unlock() 을 부른다 — 부르는 식이
+        표준 헤더 안이라 글로는 안 보인다(10차 정적 한계 'lock_guard → Mutex::lock'). 틀 인자 클래스의 그 메서드로 잇는다"""
+        ct = t.get_canonical()
+        d = ct.get_declaration()
+        if d is None or d.spelling not in RAII_LOCKS or d.semantic_parent is None or \
+                d.semantic_parent.spelling not in ("std", "__1"):
+            return []
+        out = []
+        for k in range(max(0, ct.get_num_template_arguments())):
+            cls = class_of_type(ct.get_template_argument_type(k))
+            for nm in RAII_LOCKS[d.spelling]:
+                for m in methods_named(cls, nm):
+                    defn = m.get_definition() or m
+                    decl_of.setdefault(defn.get_usr(), (rel(defn.location.file.name), defn.location.line, m.spelling))
+                    out.append(defn.get_usr())
+        return out
+
     def implicit_edge(owner, usr, kind):
         raw_edges[(owner, usr, None, kind)] += 1
         shapes[kind] += 1
@@ -387,9 +418,13 @@ def main():
 
     def walk_body(c, owner):
         for ch in c.get_children():
+            cur_site[0] = (rel(ch.location.file.name) if ch.location.file else None, ch.location.line,
+                           max(ch.location.line, ch.extent.end.line))
             if ch.kind == K.VAR_DECL:  # 지역 값은 범위 끝에서 소멸(정적은 이 부르기를 글로 볼 수 없어 형으로 잇는다)
                 for u in dtors_of(ch.type):
                     implicit_edge(owner, u, "implicit_dtor")
+                for u in raii_locks(ch.type):
+                    implicit_edge(owner, u, "raii_lock")
                 inits = [x for x in ch.get_children() if x.kind.is_expression()]
                 if inits and ch.type.get_canonical().kind not in (TK.POINTER, TK.LVALUEREFERENCE, TK.RVALUEREFERENCE):
                     cls = class_of_type(ch.type)
@@ -545,7 +580,9 @@ def main():
         # 구조체 이름과 같은 생성자(struct X{...} 의 암묵 생성자): USR 이 ...@S@X@F@X# 꼴
         return ("@S@" + spelling + "@F@" + spelling + "#") in usr
     ambiguous = 0
+    sites = collections.defaultdict(set)
     for (owner, tgt, deff, kind), n in raw_edges.items():
+        here = raw_sites.get((owner, tgt, deff, kind), ())
         files = defs_by_usr.get(tgt, set())
         if deff and deff in files:
             dst = tgt + "@" + deff
@@ -559,7 +596,8 @@ def main():
             else:
                 ambiguous += 1
                 misses.append({"shape": "ambiguous", "file": nodes[owner]["file"], "line": nodes[owner]["line"],
-                               "owner": owner, "what": tgt, "ref": ",".join(sorted(files))})
+                               "owner": owner, "what": tgt, "ref": ",".join(sorted(files)),
+                               "at": sorted("%s:%d-%d" % x for x in here)})
                 continue
         else:
             dec = decl_of.get(tgt)
@@ -573,6 +611,7 @@ def main():
             else:
                 dst = tgt  # 몸 없음(nodef)
         edges[(owner, dst, kind)] += n
+        sites[(owner, dst, kind)] |= set(here)
     # 가상 펼침: 대표 선언 → 덮어쓴 정의들(여러 단)
     def fan(usr):
         out = set()
@@ -591,12 +630,13 @@ def main():
         return out
     out_edges = []
     for (s, t, kind), n in edges.items():
-        out_edges.append({"src": s, "dst": t, "kind": kind, "n": n})
+        at = sorted("%s:%d-%d" % x for x in sites.get((s, t, kind), ()))
+        out_edges.append({"src": s, "dst": t, "kind": kind, "n": n, "at": at})
         if kind == "virtual":
             base = t[:-(len(nodes[t]["file"]) + 1)] if t in nodes and t.endswith("@" + nodes[t]["file"]) else t
             for o in fan(base):  # 노드 id 는 USR@정의파일, 끝을 못 찾은 대상은 USR 그대로
                 for f in defs_by_usr.get(o, ()):
-                    out_edges.append({"src": s, "dst": o + "@" + f, "kind": "virtual_fan", "n": n})
+                    out_edges.append({"src": s, "dst": o + "@" + f, "kind": "virtual_fan", "n": n, "at": at})
     nodef = sorted({t for (s, t, k) in edges if t not in nodes})
     if ambiguous:
         print(f"ambiguous {ambiguous}", file=sys.stderr)

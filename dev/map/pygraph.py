@@ -521,7 +521,7 @@ class PyGraph:
             if isinstance(n, ast.Call):
                 self._call(pf, owner, n, scope, ck, params, vtypes)
                 for v in list(n.args) + [k.value for k in n.keywords]:
-                    self._ref(pf, owner, v, scope, ck)
+                    self._ref(pf, owner, v, scope, ck, params)
 
     def _dict_type(self, pf, e, vtypes=None):
         if isinstance(e, ast.Subscript) and isinstance(e.value, ast.Name) and isinstance(e.slice, ast.Constant):
@@ -690,6 +690,7 @@ class PyGraph:
         if r[0] == "edge":
             for t in r[1]:
                 self.g.edges[(owner, t, r[2])] += 1
+                self.g.sites[(owner, t, r[2])].add((pf.path, n.lineno, getattr(n, "end_lineno", None) or n.lineno))
         elif r[0] == "ext":
             self.g.ext["py"] += 1
         elif r[0] == "lambda":
@@ -697,17 +698,21 @@ class PyGraph:
         else:
             self.g.miss["py." + r[1]].append((pf.path, n.lineno, r[2]))
 
-    def _ref(self, pf, owner, v, scope, ck):
+    def _ref(self, pf, owner, v, scope, ck, params=()):
         if isinstance(v, ast.Name):
+            if v.id in params:  # 이 함수(나 품은 함수)가 묶은 값 이름이 같은 이름의 함수를 가림(`for build in …: open(build)`)
+                return
             ent = self._lookup(pf, scope, v.id)
             if ent and ent[0] == "from":
                 ent = self._from_target(ent)
             if ent and ent[0] == "def":
                 self.g.edges[(owner, ent[1], "ref")] += 1
+                self.g.sites[(owner, ent[1], "ref")].add((pf.path, v.lineno, getattr(v, "end_lineno", None) or v.lineno))
         elif isinstance(v, ast.Attribute) and isinstance(v.value, ast.Name) and v.value.id == "self" and ck:
             t, _ = self.method(ck, v.attr)
             if t:
                 self.g.edges[(owner, t, "ref")] += 1
+                self.g.sites[(owner, t, "ref")].add((pf.path, v.lineno, getattr(v, "end_lineno", None) or v.lineno))
 
 
 def build_python(g, inv):
