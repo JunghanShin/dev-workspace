@@ -218,13 +218,6 @@
 "src": "c:c:@N@worker@S@Host@F@~Host#@workers/_template/lib/libworker/src/host.cpp"
 },
 {
-"at": "managers/payload/lib/libworker/src/host.cpp:566",
-"dst": "c:c:@N@worker@S@Host@F@run#I#**C#@workers/_template/lib/libworker/src/host.cpp",
-"kind": "run_only.lambda_callee",
-"lang": "cpp",
-"src": "c:c:@N@worker@S@Host@FT@>1#Tguard#l#*1C#b#&&t0.0#b#@workers/_template/lib/libworker/src/host.cpp"
-},
-{
 "at": "workers/_template/lib/libworker/src/manager_link.cpp:183",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
@@ -314,34 +307,6 @@
 "kind": "run_only.operator",
 "lang": "cpp",
 "src": "c:c:split_merge.cpp@aN@F@write_ledger#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/src/split_merge.cpp"
-},
-{
-"at": "manager/core/supervisor.cpp:551",
-"dst": "c:c:@N@pm@S@Supervisor@F@rename_preset#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#S0_#@manager/core/supervisor.cpp",
-"kind": "run_only.lambda_callee",
-"lang": "cpp",
-"src": "c:c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp"
-},
-{
-"at": "manager/core/supervisor.cpp:551",
-"dst": "c:c:@N@pm@S@Supervisor@F@save_preset#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#S0_#@manager/core/supervisor.cpp",
-"kind": "run_only.lambda_callee",
-"lang": "cpp",
-"src": "c:c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp"
-},
-{
-"at": "manager/core/supervisor.cpp:551",
-"dst": "c:c:@N@pm@S@Supervisor@F@set_config#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#b#S0_#S0_#@manager/core/supervisor.cpp",
-"kind": "run_only.lambda_callee",
-"lang": "cpp",
-"src": "c:c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp"
-},
-{
-"at": "manager/core/supervisor.cpp:551",
-"dst": "c:c:@N@pm@S@Supervisor@F@use_preset#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#@manager/core/supervisor.cpp",
-"kind": "run_only.lambda_callee",
-"lang": "cpp",
-"src": "c:c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp"
 },
 {
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:898",
@@ -435,13 +400,6 @@
 "src": "c:c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },
 {
-"at": "workers/_template/lib/libworker/test/test_libworker.cpp:771",
-"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
-"kind": "run_only.dtor",
-"lang": "cpp",
-"src": "c:c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp"
-},
-{
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:441",
 "dst": "c:c:@F@operator delete#*v#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
@@ -452,13 +410,6 @@
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:418",
 "dst": "c:c:@F@operator delete#*v#l#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
-"lang": "cpp",
-"src": "c:c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp"
-},
-{
-"at": "workers/_template/lib/libworker/test/test_libworker.cpp:418",
-"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
-"kind": "run_only.dtor",
 "lang": "cpp",
 "src": "c:c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },
@@ -487,13 +438,6 @@
 "at": "workers/_template/lib/libworker/test/test_libworker.cpp:735",
 "dst": "c:c:@F@operator delete#*v#l#@workers/_template/lib/libworker/test/test_libworker.cpp",
 "kind": "run_only.operator",
-"lang": "cpp",
-"src": "c:c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp"
-},
-{
-"at": "workers/_template/lib/libworker/test/test_libworker.cpp:735",
-"dst": "c:c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
-"kind": "run_only.dtor",
 "lang": "cpp",
 "src": "c:c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp"
 },
@@ -622,20 +566,6 @@
 "kind": "run_only.operator",
 "lang": "cpp",
 "src": "c:c:test_libworker.cpp@F@write_text#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/test/test_libworker.cpp"
-},
-{
-"at": "workers/_template/lib/source/test/test_source.cpp:19",
-"dst": "c:c:test_source.cpp@F@module_config_and_commands#@workers/_template/lib/source/test/test_source.cpp",
-"kind": "run_only.lambda_callee",
-"lang": "cpp",
-"src": "c:c:test_source.cpp@FT@>2#T#Tthrows#t0.1#b#@workers/_template/lib/source/test/test_source.cpp"
-},
-{
-"at": "workers/_template/lib/source/test/test_source.cpp:19",
-"dst": "c:c:test_source.cpp@F@unit_generator#@workers/_template/lib/source/test/test_source.cpp",
-"kind": "run_only.lambda_callee",
-"lang": "cpp",
-"src": "c:c:test_source.cpp@FT@>2#T#Tthrows#t0.1#b#@workers/_template/lib/source/test/test_source.cpp"
 },
 {
 "at": "workers/_template/python/workspace_worker.py:703",

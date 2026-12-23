@@ -42,6 +42,13 @@ if [[ -n "${DWMAP_CHAN:-}" && -z "${__dw_on:-}" ]]; then
                            [OSTYPE]=1 [MACHTYPE]=1 [HISTCMD]=1 [REPLY]=1 [IFS]=1 [PS4]=1)
   __dw_t() {
     local c="$1" n
+    # 셸 함수 실행 기록: 지금 명령이 도는 함수와 그것을 부른 쪽(맨 위는 main, . 로 읽힌 파일의 맨 위는 source) — 짝마다 한 번
+    #   fn  call  <함수>  <부른 쪽>  <함수가 적힌 파일>  <부른 쪽이 적힌 파일>
+    n="${FUNCNAME[1]:-}"
+    if [[ -n $n && $n != main && $n != source && $n != __dw_* && -z "${__dw_seen[fn:$n:${FUNCNAME[2]:-}]:-}" ]]; then
+      __dw_seen[fn:$n:${FUNCNAME[2]:-}]=1
+      printf 'fn\tcall\t%s\t%s\t%s\t%s\n' "$n" "${FUNCNAME[2]:-main}" "${BASH_SOURCE[1]:-}" "${BASH_SOURCE[2]:-}" >> "$__dw_f"
+    fi
     if [[ $__dw_src == - ]]; then
       __dw_src=""
       if [[ -f "$0" && -r "$0" ]]; then  # 주석 줄은 뺀다(# WORKSPACE_BOARD=user@host 같은 사용법 글은 대입이 아니다)

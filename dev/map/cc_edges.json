@@ -1,0 +1,1299 @@
+{
+ "alloc_pairs": 1918,
+ "edges": [
+  {
+   "at": [
+    "workers/_template/lib/libvideo/test/test_video.cpp:240"
+   ],
+   "dst": "c:@N@framebus@S@Producer@F@Producer#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@framebus@S@Format#I#@workers/_template/lib/libframebus/src/framebus.cpp",
+   "src": "c:@F@main#@workers/_template/lib/libvideo/test/test_video.cpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/include/config/module.hpp:25"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@config@S@Module@F@Module#@managers/config/lib/config/include/config/module.hpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/include/config/module.hpp:25"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@config@S@Module@F@Module#@managers/config/lib/config/include/config/module.hpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/include/config/module.hpp:25"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@config@S@Module@F@Module#@managers/config/lib/config/include/config/module.hpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/include/config/module.hpp:25"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@config@S@Module@F@Module#@managers/config/lib/config/include/config/module.hpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/include/config/module.hpp:25"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@config@S@Module@F@Module#@managers/config/lib/config/include/config/module.hpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/src/module.cpp:83"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@config@S@Module@F@start#&$@N@worker@S@Host#@managers/config/lib/config/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/src/module.cpp:77"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#$@N@worker@S@Publisher@S@Options#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@config@S@Module@F@start#&$@N@worker@S@Host#@managers/config/lib/config/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/src/module.cpp:85"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@config@S@Module@F@start#&$@N@worker@S@Host#@managers/config/lib/config/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/src/module.cpp:426"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@config@S@Module@F@stop#@managers/config/lib/config/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/src/module.cpp:430"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@config@S@Module@F@stop#@managers/config/lib/config/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/config/lib/config/src/module.cpp:420"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@config@S@Module@F@stop#@managers/config/lib/config/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/include/fault/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@~CommandClient#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@fault@S@Module@F@Module#@managers/fault/lib/fault/include/fault/module.hpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/include/fault/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@fault@S@Module@F@Module#@managers/fault/lib/fault/include/fault/module.hpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/include/fault/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@fault@S@Module@F@Module#@managers/fault/lib/fault/include/fault/module.hpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/include/fault/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@fault@S@Module@F@Module#@managers/fault/lib/fault/include/fault/module.hpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/include/fault/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@fault@S@Module@F@Module#@managers/fault/lib/fault/include/fault/module.hpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:82"
+   ],
+   "dst": "c:@N@fault@S@Engine@F@Engine#$@N@std@S@vector>#$@N@fault@S@Rule#$@N@std@S@allocator>#S1_#@managers/fault/lib/fault/core/include/fault/engine.hpp",
+   "src": "c:@N@fault@S@Module@F@start#&$@N@worker@S@Host#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:109"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@CommandClient#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@CommandClient@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@fault@S@Module@F@start#&$@N@worker@S@Host#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:93"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@fault@S@Module@F@start#&$@N@worker@S@Host#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:112"
+   ],
+   "dst": "c:@N@worker@S@ManyInputs@F@ManyInputs#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@fault@S@Module@F@start#&$@N@worker@S@Host#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:87"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#$@N@worker@S@Publisher@S@Options#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@fault@S@Module@F@start#&$@N@worker@S@Host#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:100"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@Subscriber#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@Subscriber@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@fault@S@Module@F@start#&$@N@worker@S@Host#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:378"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@~CommandClient#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@fault@S@Module@F@stop#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:382"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@fault@S@Module@F@stop#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:386"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@fault@S@Module@F@stop#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:375"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@fault@S@Module@F@stop#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/fault/lib/fault/src/module.cpp:133"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@Subscriber#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@Subscriber@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@fault@S@Module@F@sync_subs#@managers/fault/lib/fault/src/module.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/auth.cpp:111"
+   ],
+   "dst": "c:@N@gw@S@Auth@F@~Auth#@gateway/core/pipeline.hpp",
+   "src": "c:@N@gw@S@AuthOn@F@AuthOn#$@N@gw@S@AuthConfig#@gateway/src/auth.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/recorder.cpp:54"
+   ],
+   "dst": "c:@N@gw@S@Recorder@F@~Recorder#@gateway/core/pipeline.hpp",
+   "src": "c:@N@gw@S@FileRecorder@F@FileRecorder#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#$@N@gw@S@RecorderLimits#@gateway/src/recorder.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/server.cpp:161"
+   ],
+   "dst": "c:@N@gw@S@Hub@F@~Hub#@gateway/src/hub.cpp",
+   "src": "c:@N@gw@S@Gateway@F@Gateway#$@N@gw@S@GatewayConfig#@gateway/src/server.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/server.cpp:161"
+   ],
+   "dst": "c:@N@gw@S@ManagerCache@F@~ManagerCache#@gateway/src/mgr_cache.cpp",
+   "src": "c:@N@gw@S@Gateway@F@Gateway#$@N@gw@S@GatewayConfig#@gateway/src/server.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/server.cpp:161"
+   ],
+   "dst": "c:@N@gw@S@Pool@F@~Pool#@gateway/src/server.cpp",
+   "src": "c:@N@gw@S@Gateway@F@Gateway#$@N@gw@S@GatewayConfig#@gateway/src/server.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/server.cpp:161"
+   ],
+   "dst": "c:@N@gw@S@ProductBuild@F@~ProductBuild#@gateway/src/productbuild.cpp",
+   "src": "c:@N@gw@S@Gateway@F@Gateway#$@N@gw@S@GatewayConfig#@gateway/src/server.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/hub.cpp:349"
+   ],
+   "dst": "c:@N@gw@S@SseBody@F@~SseBody#@gateway/src/hub.hpp",
+   "src": "c:@N@gw@S@MuxSession@F@MuxSession#$@N@std@S@vector>#$@N@gw@S@MuxSession@S@Feed#$@N@std@S@allocator>#S1_#$@N@std@S@shared_ptr>#$@N@gw@S@Waker#d#@gateway/src/hub.cpp"
+  },
+  {
+   "at": [
+    "gateway/src/hub.cpp:307"
+   ],
+   "dst": "c:@N@gw@S@SseBody@F@~SseBody#@gateway/src/hub.hpp",
+   "src": "c:@N@gw@S@SseSession@F@SseSession#$@N@std@S@shared_ptr>#$@N@gw@S@Upstream#$@N@std@S@shared_ptr>#$@N@gw@S@Subscriber#d#@gateway/src/hub.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/include/mission/module.hpp:39"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@mission@S@Module@F@Module#@managers/mission/lib/mission/include/mission/module.hpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/include/mission/module.hpp:39"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@mission@S@Module@F@Module#@managers/mission/lib/mission/include/mission/module.hpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/include/mission/module.hpp:39"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@mission@S@Module@F@Module#@managers/mission/lib/mission/include/mission/module.hpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/include/mission/module.hpp:39"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@mission@S@Module@F@Module#@managers/mission/lib/mission/include/mission/module.hpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/include/mission/module.hpp:39"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@mission@S@Module@F@Module#@managers/mission/lib/mission/include/mission/module.hpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:423"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@~CommandClient#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@mission@S@Module@F@on_timer#$@N@std@N@chrono@S@time_point>#$@N@std@N@chrono@N@_V2@S@steady_clock#$@N@std@N@chrono@S@duration>#L#$@N@std@S@ratio>#VL1#VL1000000000#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:201"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@CommandClient#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@CommandClient@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@mission@S@Module@F@send_fast#&1$@N@mission@S@Request#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:175"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@CommandClient#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@CommandClient@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@mission@S@Module@F@send_now#&1$@N@mission@S@Request#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:63"
+   ],
+   "dst": "c:@N@mission@S@Dispatcher@F@Dispatcher#l#L#@managers/mission/lib/mission/core/include/mission/dispatch.hpp",
+   "src": "c:@N@mission@S@Module@F@start#&$@N@worker@S@Host#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:73"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@mission@S@Module@F@start#&$@N@worker@S@Host#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:67"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#$@N@worker@S@Publisher@S@Options#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@mission@S@Module@F@start#&$@N@worker@S@Host#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:75"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@mission@S@Module@F@start#&$@N@worker@S@Host#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:507"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@~CommandClient#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@mission@S@Module@F@stop#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:515"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@mission@S@Module@F@stop#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:519"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@mission@S@Module@F@stop#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/mission/lib/mission/src/module.cpp:511"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@mission@S@Module@F@stop#@managers/mission/lib/mission/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/include/payload/module.hpp:27"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@payload@S@Module@F@Module#@managers/payload/lib/payload/include/payload/module.hpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/include/payload/module.hpp:27"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@payload@S@Module@F@Module#@managers/payload/lib/payload/include/payload/module.hpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/include/payload/module.hpp:27"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@payload@S@Module@F@Module#@managers/payload/lib/payload/include/payload/module.hpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/include/payload/module.hpp:27"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@payload@S@Module@F@Module#@managers/payload/lib/payload/include/payload/module.hpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/include/payload/module.hpp:27"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@payload@S@Module@F@Module#@managers/payload/lib/payload/include/payload/module.hpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/include/payload/module.hpp:27"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@payload@S@Module@F@Module#@managers/payload/lib/payload/include/payload/module.hpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:35"
+   ],
+   "dst": "c:@N@payload@S@Modules@F@Modules#$@N@std@S@map>#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@std@S@vector>#S1_#$@N@std@S@allocator>#S1_#$@N@std@S@less>#S1_#$@N@std@S@allocator>#$@N@std@S@pair>#1S1_#S4_#@managers/payload/lib/payload/core/include/payload/modules.hpp",
+   "src": "c:@N@payload@S@Module@F@start#&$@N@worker@S@Host#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:44"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@payload@S@Module@F@start#&$@N@worker@S@Host#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:38"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#$@N@worker@S@Publisher@S@Options#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@payload@S@Module@F@start#&$@N@worker@S@Host#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:52"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@Subscriber#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@Subscriber@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@payload@S@Module@F@start#&$@N@worker@S@Host#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:55",
+    "managers/payload/lib/payload/src/module.cpp:56"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@payload@S@Module@F@start#&$@N@worker@S@Host#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:305"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@payload@S@Module@F@stop#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:309"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@payload@S@Module@F@stop#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:301"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@payload@S@Module@F@stop#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/payload/lib/payload/src/module.cpp:298"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@payload@S@Module@F@stop#@managers/payload/lib/payload/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/peer/src/module.cpp:77"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@CommandClient#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@CommandClient@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@peer@S@Module@F@start#&$@N@worker@S@Host#@workers/_template/lib/peer/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/peer/src/module.cpp:71"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@Subscriber#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@Subscriber@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@peer@S@Module@F@start#&$@N@worker@S@Host#@workers/_template/lib/peer/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/peer/src/module.cpp:39"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@peer@S@Module@F@start#&$@N@worker@S@Host#@workers/_template/lib/peer/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/peer/src/module.cpp:37"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@BoundedQueue#l#$@N@worker@E@Overflow#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@peer@S@Module@F@start#&$@N@worker@S@Host#@workers/_template/lib/peer/src/module.cpp"
+  },
+  {
+   "at": [
+    "manager/src/publisher.cpp:24"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@pm@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#d#@manager/src/publisher.cpp"
+  },
+  {
+   "at": [
+    "manager/src/store.cpp:16"
+   ],
+   "dst": "c:@N@pm@S@Store@F@~Store#@manager/core/ports.hpp",
+   "src": "c:@N@pm@S@StoreThread@F@StoreThread#d#l#@manager/src/store.cpp"
+  },
+  {
+   "at": [
+    "manager/src/store.cpp:16"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@pm@S@StoreThread@F@StoreThread#d#l#@manager/src/store.cpp"
+  },
+  {
+   "at": [
+    "manager/core/supervisor.cpp:198"
+   ],
+   "dst": "c:@N@pm@S@WorkerFiles@F@WorkerFiles#&$@N@pm@S@FileSystem#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@manager/core/worker_files.cpp",
+   "src": "c:@N@pm@S@Supervisor@F@load#@manager/core/supervisor.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/processor/include/processor/module.hpp:13"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@processor@S@Module@F@Module#&$@N@ports@S@SamplePort#@workers/_template/lib/processor/include/processor/module.hpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:70"
+   ],
+   "dst": "c:@N@record@S@RecordFile@F@~RecordFile#@managers/record/lib/record/core/src/store.cpp",
+   "src": "c:@N@record@S@Module@F@Module#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:70"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@record@S@Module@F@Module#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:70"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@record@S@Module@F@Module#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:70"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@record@S@Module@F@Module#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:70"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@record@S@Module@F@Module#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:82"
+   ],
+   "dst": "c:@N@record@S@PlatformRecorder@F@PlatformRecorder#d#d#@managers/record/lib/record/core/include/record/platform.hpp",
+   "src": "c:@N@record@S@Module@F@start#&$@N@worker@S@Host#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:83"
+   ],
+   "dst": "c:@N@record@S@RecordFile@F@RecordFile#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#l#l#d#S0_#@managers/record/lib/record/core/src/store.cpp",
+   "src": "c:@N@record@S@Module@F@start#&$@N@worker@S@Host#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:112"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@record@S@Module@F@start#&$@N@worker@S@Host#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:81"
+   ],
+   "dst": "c:@N@worker@S@ManyInputs@F@ManyInputs#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@record@S@Module@F@start#&$@N@worker@S@Host#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:99"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@record@S@Module@F@start#&$@N@worker@S@Host#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:326"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@record@S@Module@F@stop#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:339"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@record@S@Module@F@stop#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/record/lib/record/src/module.cpp:143"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@Subscriber#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@Subscriber@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@record@S@Module@F@sync_subs#@managers/record/lib/record/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/replay/lib/replay/src/module.cpp:297"
+   ],
+   "dst": "c:@N@framebus@S@Producer@F@Producer#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@framebus@S@Format#I#@workers/_template/lib/libframebus/src/framebus.cpp",
+   "src": "c:@N@replay@S@Module@F@play_start#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@std@ST>4#T#T#T#T@map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#@workers/replay/lib/replay/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/replay/lib/replay/src/module.cpp:51",
+    "workers/replay/lib/replay/src/module.cpp:53"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@replay@S@Module@F@start#&$@N@worker@S@Host#@workers/replay/lib/replay/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/source/src/module.cpp:78"
+   ],
+   "dst": "c:@N@framebus@S@Producer@F@Producer#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@framebus@S@Format#I#@workers/_template/lib/libframebus/src/framebus.cpp",
+   "src": "c:@N@source@S@Module@F@start#&$@N@worker@S@Host#@workers/_template/lib/source/src/module.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/source/src/module.cpp:84"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#$@N@worker@S@Publisher@S@Options#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@source@S@Module@F@start#&$@N@worker@S@Host#@workers/_template/lib/source/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/include/status/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@status@S@Module@F@Module#@managers/status/lib/status/include/status/module.hpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/include/status/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@status@S@Module@F@Module#@managers/status/lib/status/include/status/module.hpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/include/status/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@status@S@Module@F@Module#@managers/status/lib/status/include/status/module.hpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/include/status/module.hpp:26"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@status@S@Module@F@Module#@managers/status/lib/status/include/status/module.hpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:47"
+   ],
+   "dst": "c:@N@status@S@Health@F@Health#$@N@status@S@Rules#@managers/status/lib/status/core/include/status/health.hpp",
+   "src": "c:@N@status@S@Module@F@start#&$@N@worker@S@Host#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:57"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@status@S@Module@F@start#&$@N@worker@S@Host#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:59"
+   ],
+   "dst": "c:@N@worker@S@ManyInputs@F@ManyInputs#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@status@S@Module@F@start#&$@N@worker@S@Host#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:50"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#$@N@worker@S@Publisher@S@Options#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@status@S@Module@F@start#&$@N@worker@S@Host#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:229"
+   ],
+   "dst": "c:@N@worker@S@ManagerSubscription@F@~ManagerSubscription#@workers/_template/lib/libworker/src/manager_link.cpp",
+   "src": "c:@N@status@S@Module@F@stop#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:233"
+   ],
+   "dst": "c:@N@worker@S@Publisher@F@~Publisher#@workers/_template/lib/libworker/src/publisher.cpp",
+   "src": "c:@N@status@S@Module@F@stop#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:226"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@status@S@Module@F@stop#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "managers/status/lib/status/src/module.cpp:82"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@Subscriber#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@Subscriber@S@Options#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@status@S@Module@F@sync_subs#@managers/status/lib/status/src/module.cpp"
+  },
+  {
+   "at": [
+    "monitor/lib/sysmon/include/sysmon/module.hpp:29"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@sysmon@S@Module@F@Module#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@monitor/lib/sysmon/include/sysmon/module.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/feeder.cpp:19"
+   ],
+   "dst": "c:@N@framebus@S@Consumer@F@~Consumer#@workers/_template/lib/libframebus/src/framebus.cpp",
+   "src": "c:@N@video@S@Feeder@F@Feeder#$@N@std@S@unique_ptr>#$@N@framebus@S@Consumer#$@N@std@S@default_delete>#S1_#I#I#@workers/_template/lib/libvideo/src/feeder.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/stream.cpp:20"
+   ],
+   "dst": "c:@N@video@S@Feeder@F@~Feeder#@workers/_template/lib/libvideo/src/feeder.cpp",
+   "src": "c:@N@video@S@Stream@F@Stream#$@N@video@S@StreamConfig#@workers/_template/lib/libvideo/src/stream.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/stream.cpp:180"
+   ],
+   "dst": "c:@N@video@S@Feeder@F@~Feeder#@workers/_template/lib/libvideo/src/feeder.cpp",
+   "src": "c:@N@video@S@Stream@F@reap#$@N@std@N@chrono@S@time_point>#$@N@std@N@chrono@N@_V2@S@steady_clock#$@N@std@N@chrono@S@duration>#L#$@N@std@S@ratio>#VL1#VL1000000000#@workers/_template/lib/libvideo/src/stream.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/stream.cpp:56"
+   ],
+   "dst": "c:@N@framebus@S@Consumer@F@Consumer#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@framebus@S@Consumer@E@Mode#@workers/_template/lib/libframebus/src/framebus.cpp",
+   "src": "c:@N@video@S@Stream@F@start#$@N@std@N@chrono@S@time_point>#$@N@std@N@chrono@N@_V2@S@steady_clock#$@N@std@N@chrono@S@duration>#L#$@N@std@S@ratio>#VL1#VL1000000000#@workers/_template/lib/libvideo/src/stream.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/stream.cpp:68"
+   ],
+   "dst": "c:@N@video@S@Feeder@F@Feeder#$@N@std@S@unique_ptr>#$@N@framebus@S@Consumer#$@N@std@S@default_delete>#S1_#I#I#@workers/_template/lib/libvideo/src/feeder.cpp",
+   "src": "c:@N@video@S@Stream@F@start#$@N@std@N@chrono@S@time_point>#$@N@std@N@chrono@N@_V2@S@steady_clock#$@N@std@N@chrono@S@duration>#L#$@N@std@S@ratio>#VL1#VL1000000000#@workers/_template/lib/libvideo/src/stream.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/stream.cpp:237"
+   ],
+   "dst": "c:@N@video@S@Feeder@F@~Feeder#@workers/_template/lib/libvideo/src/feeder.cpp",
+   "src": "c:@N@video@S@Stream@F@stop#@workers/_template/lib/libvideo/src/stream.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/streams.cpp:73"
+   ],
+   "dst": "c:@N@video@S@Stream@F@Stream#$@N@video@S@StreamConfig#@workers/_template/lib/libvideo/src/stream.cpp",
+   "src": "c:@N@video@S@Streams@F@configure#&1$@N@std@S@vector>#$@N@video@S@StreamConfig#$@N@std@S@allocator>#S2_#@workers/_template/lib/libvideo/src/streams.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/tap.cpp:102"
+   ],
+   "dst": "c:@N@framebus@S@Producer@F@Producer#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@framebus@S@Format#I#@workers/_template/lib/libframebus/src/framebus.cpp",
+   "src": "c:@N@video@S@Tap@F@open#*$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@workers/_template/lib/libvideo/src/tap.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/tap.cpp:249"
+   ],
+   "dst": "c:@N@framebus@S@Producer@F@~Producer#@workers/_template/lib/libframebus/src/framebus.cpp",
+   "src": "c:@N@video@S@Tap@F@stop#@workers/_template/lib/libvideo/src/tap.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libvideo/src/tap.cpp:278"
+   ],
+   "dst": "c:@N@video@S@Tap@F@Tap#$@N@video@S@TapConfig#@workers/_template/lib/libvideo/src/tap.cpp",
+   "src": "c:@N@video@S@TapModule@F@start#&$@N@worker@S@Host#@workers/_template/lib/libvideo/src/tap.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/peer.cpp:130"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@S@CommandClient@F@CommandClient#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@CommandClient@S@Options#@workers/_template/lib/libworker/src/peer.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/peer.cpp:130"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@worker@S@CommandClient@F@CommandClient#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@CommandClient@S@Options#@workers/_template/lib/libworker/src/peer.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/host.cpp:705"
+   ],
+   "dst": "c:@N@worker@S@ThreadWatch@F@ThreadWatch#$@N@std@N@chrono@S@duration>#L#$@N@std@S@ratio>#VL1#VL1000#@workers/_template/lib/libworker/include/worker/thread.hpp",
+   "src": "c:@N@worker@S@Host@F@run#I#**C#@workers/_template/lib/libworker/src/host.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/host.cpp:260"
+   ],
+   "dst": "c:@N@worker@S@CommandGuard@F@CommandGuard#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#S0_#@workers/_template/lib/libworker/src/guard.cpp",
+   "src": "c:@N@worker@S@Host@F@set_peers_file#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@workers/_template/lib/libworker/src/host.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/split_merge.cpp:454"
+   ],
+   "dst": "c:@N@worker@S@SplitMerge@F@SplitMerge#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@SplitOptions#&$@N@worker@S@ThreadWatch#@workers/_template/lib/libworker/src/split_merge.cpp",
+   "src": "c:@N@worker@S@Host@F@split#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@SplitOptions#@workers/_template/lib/libworker/src/split_merge.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/host.cpp:566"
+   ],
+   "dst": "c:@N@worker@S@Host@F@run#I#**C#@workers/_template/lib/libworker/src/host.cpp",
+   "src": "c:@N@worker@S@Host@FT@>1#Tguard#l#*1C#b#&&t0.0#b#@workers/_template/lib/libworker/src/host.cpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:157"
+   ],
+   "dst": "c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp",
+   "src": "c:@N@worker@S@Host@FT@>1#Tinput#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#^Input<type-parameter-0-0>:::Reader#^Input<type-parameter-0-0>:::Handler#$@N@worker@S@StageOptions#&>@N@worker@ST>1#T@Input1t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@config@S@Module@F@Module#@managers/config/lib/config/include/config/module.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@fault@S@Module@F@Module#@managers/fault/lib/fault/include/fault/module.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@mission@S@Module@F@Module#@managers/mission/lib/mission/include/mission/module.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@payload@S@Module@F@Module#@managers/payload/lib/payload/include/payload/module.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@ports@S@SamplePort@F@~SamplePort#@workers/_template/lib/ports/include/ports/sample.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@processor@S@Module@F@Module#&$@N@ports@S@SamplePort#@workers/_template/lib/processor/include/processor/module.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@record@S@Module@F@Module#@managers/record/lib/record/src/module.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@source@S@Generator@F@Generator#$@N@source@S@GeneratorConfig#@workers/_template/lib/source/core/src/generator.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@status@S@Module@F@Module#@managers/status/lib/status/include/status/module.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@sysmon@S@Module@F@Module#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@monitor/lib/sysmon/include/sysmon/module.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@worker@S@CommandClient@F@~CommandClient#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@worker@S@Mutex@F@Mutex#@workers/_template/lib/libworker/include/worker/mutex.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@worker@S@Mutex@F@~Mutex#@workers/_template/lib/libworker/include/worker/mutex.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@worker@S@Subscriber@F@~Subscriber#@workers/_template/lib/libworker/src/peer.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:test_libworker.cpp@16524@F@host_dispatch#@S@Peek@F@Peek#@workers/_template/lib/libworker/test/test_libworker.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/host.hpp:136"
+   ],
+   "dst": "c:test_libworker.cpp@aN@S@Echo@F@Echo#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@workers/_template/lib/libworker/test/test_libworker.cpp",
+   "src": "c:@N@worker@S@Host@FT@>2#T#pTadd#P&&t0.1#&t0.0#@workers/_template/lib/libworker/include/worker/host.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/manager_link.cpp:111"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/manager_link.cpp:111"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@worker@S@ManagerSubscription@F@ManagerSubscription#&$@N@worker@S@ThreadWatch#$@N@worker@S@ManagerSubscription@S@Options#@workers/_template/lib/libworker/src/manager_link.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/publisher.cpp:34"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@worker@S@Publisher@F@Publisher#&$@N@worker@S@ThreadWatch#$@N@worker@S@Publisher@S@Options#@workers/_template/lib/libworker/src/publisher.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/split_merge.cpp:187"
+   ],
+   "dst": "c:@N@worker@S@Stage@F@~Stage#@workers/_template/lib/libworker/include/worker/stage.hpp",
+   "src": "c:@N@worker@S@SplitMerge@F@SplitMerge#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@SplitOptions#&$@N@worker@S@ThreadWatch#@workers/_template/lib/libworker/src/split_merge.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/split_merge.cpp:183"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@S@SplitMerge@F@SplitMerge#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@SplitOptions#&$@N@worker@S@ThreadWatch#@workers/_template/lib/libworker/src/split_merge.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/split_merge.cpp:216"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@S@SplitMerge@F@stop#@workers/_template/lib/libworker/src/split_merge.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:87"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@S@Stage@F@Stage#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/src/peer.cpp:55"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@worker@S@Subscriber@F@Subscriber#&$@N@worker@S@ThreadWatch#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@Subscriber@S@Options#@workers/_template/lib/libworker/src/peer.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/queue.hpp:53"
+   ],
+   "dst": "c:@N@worker@S@Mutex@F@~Mutex#@workers/_template/lib/libworker/include/worker/mutex.hpp",
+   "src": "c:@N@worker@ST>1#T@BoundedQueue@F@BoundedQueue#l#$@N@worker@E@Overflow#@workers/_template/lib/libworker/include/worker/queue.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:196"
+   ],
+   "dst": "c:@N@worker@S@Stage@F@~Stage#@workers/_template/lib/libworker/include/worker/stage.hpp",
+   "src": "c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:179"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:179"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:196"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@worker@ST>1#T@Input@F@Input#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&$@N@worker@ST>1#T@Input@S@Context)#>@N@std@ST>1#T@function1Fv(#&t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:260"
+   ],
+   "dst": "c:@N@worker@S@Stage@F@~Stage#@workers/_template/lib/libworker/include/worker/stage.hpp",
+   "src": "c:@N@worker@ST>1#T@Output@F@Output#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&1t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:242"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@WorkerThread#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#&$@N@worker@S@ThreadWatch#$@N@std@S@function>#Fv(#&$@N@worker@S@WorkerThread)#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@ST>1#T@Output@F@Output#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&1t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:242"
+   ],
+   "dst": "c:@N@worker@S@WorkerThread@F@~WorkerThread#@workers/_template/lib/libworker/src/thread.cpp",
+   "src": "c:@N@worker@ST>1#T@Output@F@Output#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&1t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/include/worker/stage.hpp:260"
+   ],
+   "dst": "c:@N@worker@ST>1#T@BoundedQueue@F@~BoundedQueue#@workers/_template/lib/libworker/include/worker/queue.hpp",
+   "src": "c:@N@worker@ST>1#T@Output@F@Output#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#$@N@worker@S@StageOptions#&$@N@worker@S@ThreadWatch#>@N@std@ST>1#T@function1Fv(#&1t0.0)#@workers/_template/lib/libworker/include/worker/stage.hpp"
+  },
+  {
+   "at": [
+    "manager/core/supervisor.cpp:551"
+   ],
+   "dst": "c:@N@pm@S@Supervisor@F@rename_preset#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#S0_#@manager/core/supervisor.cpp",
+   "src": "c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "manager/core/supervisor.cpp:551"
+   ],
+   "dst": "c:@N@pm@S@Supervisor@F@save_preset#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#S0_#@manager/core/supervisor.cpp",
+   "src": "c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "manager/core/supervisor.cpp:551"
+   ],
+   "dst": "c:@N@pm@S@Supervisor@F@set_config#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#b#S0_#S0_#@manager/core/supervisor.cpp",
+   "src": "c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "manager/core/supervisor.cpp:551"
+   ],
+   "dst": "c:@N@pm@S@Supervisor@F@use_preset#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#@manager/core/supervisor.cpp",
+   "src": "c:supervisor.cpp@aN@FT@>1#Tfiles_call#&&t0.0# #@manager/core/supervisor.cpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "manager/test/test_core.cpp:208"
+   ],
+   "dst": "c:@N@pm@S@Clock@F@~Clock#@manager/core/ports.hpp",
+   "src": "c:test_core.cpp@aN@S@Rig@F@Rig#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#b#&1S2_#$@N@std@S@function>#Fv(#S7_)#@manager/test/test_core.cpp"
+  },
+  {
+   "at": [
+    "manager/test/test_core.cpp:208"
+   ],
+   "dst": "c:@N@pm@S@FileSystem@F@~FileSystem#@manager/core/ports.hpp",
+   "src": "c:test_core.cpp@aN@S@Rig@F@Rig#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#b#&1S2_#$@N@std@S@function>#Fv(#S7_)#@manager/test/test_core.cpp"
+  },
+  {
+   "at": [
+    "manager/test/test_core.cpp:208"
+   ],
+   "dst": "c:@N@pm@S@Spawner@F@~Spawner#@manager/core/ports.hpp",
+   "src": "c:test_core.cpp@aN@S@Rig@F@Rig#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#b#&1S2_#$@N@std@S@function>#Fv(#S7_)#@manager/test/test_core.cpp"
+  },
+  {
+   "at": [
+    "manager/test/test_core.cpp:208"
+   ],
+   "dst": "c:@N@pm@S@Store@F@~Store#@manager/core/ports.hpp",
+   "src": "c:test_core.cpp@aN@S@Rig@F@Rig#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#b#&1S2_#$@N@std@S@function>#Fv(#S7_)#@manager/test/test_core.cpp"
+  },
+  {
+   "at": [
+    "manager/test/test_core.cpp:204"
+   ],
+   "dst": "c:@N@pm@S@Supervisor@F@Supervisor#$@N@pm@S@SupervisorConfig#&$@N@pm@S@Clock#&$@N@pm@S@Spawner#&$@N@pm@S@Store#&$@N@pm@S@FileSystem#@manager/core/supervisor.cpp",
+   "src": "c:test_core.cpp@aN@S@Rig@F@Rig#&1$@N@nlohmann@N@json_abi_v3_11_3@S@basic_json>#@N@nlohmann@N@json_abi_v3_11_3@ST>4#T#T#T#T@ordered_map#@N@std@ST>2#T#T@vector#$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#b#L#l#d#@N@std@ST>1#T@allocator#@N@nlohmann@N@json_abi_v3_11_3@ST>2#T#T@adl_serializer#$@N@std@S@vector>#c#$@N@std@S@allocator>#c#v#S0_#b#&1S2_#$@N@std@S@function>#Fv(#S7_)#@manager/test/test_core.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/test/test_libworker.cpp:407"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:test_libworker.cpp@F@host_dispatch#@workers/_template/lib/libworker/test/test_libworker.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/test/test_libworker.cpp:771"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:test_libworker.cpp@F@host_handle_exception#@workers/_template/lib/libworker/test/test_libworker.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/test/test_libworker.cpp:418"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:test_libworker.cpp@F@host_legacy_config#@workers/_template/lib/libworker/test/test_libworker.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/libworker/test/test_libworker.cpp:735"
+   ],
+   "dst": "c:@N@worker@S@Module@F@~Module#@workers/_template/lib/libworker/include/worker/host.hpp",
+   "src": "c:test_libworker.cpp@F@host_stage_config_and_runtime#@workers/_template/lib/libworker/test/test_libworker.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/source/test/test_source.cpp:43"
+   ],
+   "dst": "c:@N@source@S@Generator@F@Generator#$@N@source@S@GeneratorConfig#@workers/_template/lib/source/core/src/generator.cpp",
+   "src": "c:test_source.cpp@F@module_config_and_commands#@workers/_template/lib/source/test/test_source.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/source/test/test_source.cpp:43"
+   ],
+   "dst": "c:@N@worker@S@Mutex@F@Mutex#@workers/_template/lib/libworker/include/worker/mutex.hpp",
+   "src": "c:test_source.cpp@F@module_config_and_commands#@workers/_template/lib/source/test/test_source.cpp"
+  },
+  {
+   "at": [
+    "workers/_template/lib/source/test/test_source.cpp:19"
+   ],
+   "dst": "c:test_source.cpp@F@module_config_and_commands#@workers/_template/lib/source/test/test_source.cpp",
+   "src": "c:test_source.cpp@FT@>2#T#Tthrows#t0.1#b#@workers/_template/lib/source/test/test_source.cpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "workers/_template/lib/source/test/test_source.cpp:19"
+   ],
+   "dst": "c:test_source.cpp@F@unit_generator#@workers/_template/lib/source/test/test_source.cpp",
+   "src": "c:test_source.cpp@FT@>2#T#Tthrows#t0.1#b#@workers/_template/lib/source/test/test_source.cpp",
+   "via": "closure"
+  },
+  {
+   "at": [
+    "gateway/test/test_threads.cpp:432"
+   ],
+   "dst": "c:@N@gw@S@Gateway@F@Gateway#$@N@gw@S@GatewayConfig#@gateway/src/server.cpp",
+   "src": "c:test_threads.cpp@aN@F@test_gateway#@gateway/test/test_threads.cpp"
+  },
+  {
+   "at": [
+    "gateway/test/test_threads.cpp:214"
+   ],
+   "dst": "c:test_threads.cpp@aN@S@FakeWorker@F@FakeWorker#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@gateway/test/test_threads.cpp",
+   "src": "c:test_threads.cpp@aN@F@test_hub#@gateway/test/test_threads.cpp"
+  },
+  {
+   "at": [
+    "gateway/test/test_threads.cpp:729"
+   ],
+   "dst": "c:@N@gw@S@Gateway@F@Gateway#$@N@gw@S@GatewayConfig#@gateway/src/server.cpp",
+   "src": "c:test_threads.cpp@aN@F@test_settings_apply_does_not_block_reads#@gateway/test/test_threads.cpp"
+  },
+  {
+   "at": [
+    "gateway/test/test_threads.cpp:699"
+   ],
+   "dst": "c:test_threads.cpp@aN@S@FakeServer@F@~FakeServer#@gateway/test/test_threads.cpp",
+   "src": "c:test_threads.cpp@aN@S@FakeSubManager@F@FakeSubManager#&1$@N@std@N@__cxx11@S@basic_string>#C#$@N@std@S@char_traits>#C#$@N@std@S@allocator>#C#@gateway/test/test_threads.cpp"
+  }
+ ]
+}

@@ -151,9 +151,9 @@ def compare(U, record, inv=None):
             s = hit_static[0]
         elif c in cands and s != c:
             s = c if len(cands) == 1 else s
-        if s == c:
+        if s == c and (s, c) not in static:
             shapes["same_node"] += 1
-            continue
+            continue  # 자기 안 람다·객체 글자 처리기와 같은 노드. 자기 선이 정적에 있으면 재귀(flatten → flatten) — 짝으로 센다
         run[(s, c)] += 1
         if (s, c) in static:
             continue
@@ -181,7 +181,66 @@ def compare(U, record, inv=None):
     return {"nodes": len(fn_nodes), "ran": len(ran_nodes & set(fn_nodes)), "static": len(static),
             "static_seen": len(static & set(run)), "run": len(run), "run_only": sum(1 for p in run if p not in static),
             "shapes": dict(shapes), "samples": {k: v[:12] for k, v in samples.items()},
-            "unran": sorted(set(fn_nodes) - ran_nodes)}
+            "unran": sorted(set(fn_nodes) - ran_nodes), "ran_nodes": ran_nodes,
+            "static_unseen": sorted(static - set(run)), "run_pairs": set(run)}
+
+
+VALUE_KINDS = {"ref", "callback", "stored", "value", "returned", "param_value", "table", "obj"}  # 함수를 값으로 넘김·담음
+FAN_KINDS = {"factory", "ctx"}  # 만든 값의 메서드·ctx 도구: 이름이 같은 후보 모두로 펼친 선
+
+
+def unrun_why(U, s, evidence=None):
+    """실행이 안 지난 JS 정적 선마다 이유 칸 하나 → ({짝: 칸}, 쓰인 근거 번호)
+    module_load          import 로 그 모듈을 읽음(모듈 맨 위 코드는 기록기가 안 본다) — 읽는 쪽 파일의 함수가 돌았으면 읽힌 것
+    end_node_unran       부르는 쪽 함수가 안 돎(그 함수의 이유는 노드 쪽에서)
+    value_called_elsewhere 함수를 값으로 넘기거나 담은 선 — 불린 쪽은 돌았다(받은 쪽·브라우저가 부름)
+    fan_other_target     펼친 선(factory·ctx) — 같은 이름의 다른 후보로 간 실행 짝이 있다
+    evidence:<칸>        근거 장부(docs/audit/unrun_evidence.json 의 js_edges: 부르는 쪽·불린 쪽·자리·칸·왜)
+    none                 이유 없음
+    짝 단위다: JS 기록에는 '그 줄까지 갔나'가 없다(함수 들어감만 적는다)."""
+    js = {n: v for n, v in U.nodes.items() if v.get("lang") == "js"}
+    kinds = collections.defaultdict(set)
+    for (a, b, k) in U.edges:
+        if k != "defines" and a in js and b in js:
+            kinds[(a, b)].add(k)
+    ran = s["ran_nodes"]
+    ran_files = {js[n]["file"] for n in ran if n in js}
+    last = lambda n: n.rsplit(".", 1)[-1].rsplit("::", 1)[-1]
+    by_caller = collections.defaultdict(set)
+    for a, b in s["run_pairs"]:
+        by_caller[a].add(b)
+    ev = (evidence or {}).get("js_edges", [])
+    out, used = {}, set()
+    for a, b in s["static_unseen"]:
+        ks = kinds[(a, b)]
+        mod = a.endswith("::<module>")
+        if b.endswith("::<module>"):
+            out[(a, b)] = "module_load" if js[a]["file"] in ran_files else "none"
+            continue
+        if not mod and a not in ran:
+            out[(a, b)] = "end_node_unran"
+            continue
+        if ks <= VALUE_KINDS and b in ran:
+            out[(a, b)] = "value_called_elsewhere"
+            continue
+        if ks & FAN_KINDS and ks <= FAN_KINDS | VALUE_KINDS and any(last(x) == last(b) and x != b for x in by_caller[a]):
+            out[(a, b)] = "fan_other_target"
+            continue
+        hit = None
+        for i, e in enumerate(ev):
+            f, _, ln = str(e.get("at", "")).rpartition(":")
+            if not ln.isdigit() or not e.get("class"):
+                raise ValueError(f"js_edges 근거 칸에 자리(파일:줄)·칸이 없다: {e}")
+            if a.split("::", 1)[1] == e["caller"] and b.split("::", 1)[1] == e["callee"] and js[a]["file"] == f and \
+                    js[a]["line"] <= int(ln) <= js[a]["end"]:
+                hit = i
+                break
+        if hit is not None:
+            used.add(hit)
+            out[(a, b)] = "evidence:" + ev[hit]["class"]
+        else:
+            out[(a, b)] = "none"
+    return out, used
 
 
 def merge(records, inv=None):
@@ -225,6 +284,19 @@ def report(record_paths, verbose=False):
            "\nJS 실행 기록 칸:"]
     for k, v in sorted(s["shapes"].items(), key=lambda x: -x[1]):
         out.append(f"  {k:32} {v}")
+    evf = os.path.join(inventory.ROOT, "docs/audit/unrun_evidence.json")
+    evidence = json.load(open(evf)) if os.path.exists(evf) else {}
+    why, used = unrun_why(U, s, evidence)
+    out.append(f"\nJS 안 지난 정적 선 {len(why)} · 안 돈 함수 {len(s['unran'])} — 이유 칸(짝 단위):")
+    for k, v in collections.Counter(why.values()).most_common():
+        out.append(f"  {k:32} {v}")
+    stale = [e for i, e in enumerate(evidence.get("js_edges", [])) if i not in used]
+    out.append(f"  이유 없음 {sum(1 for v in why.values() if v == 'none')} · 쓰이지 않은 근거 {len(stale)}")
+    for p, k in sorted(why.items()):
+        if k == "none":
+            out.append(f"     없음 {p[0]} → {p[1]}")
+    for e in stale:
+        out.append(f"     안 쓰임 {e}")
     if verbose:
         for k, v in s["samples"].items():
             out.append(f"  [{k}]")

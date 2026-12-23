@@ -52,6 +52,27 @@ class Graph:
 
 # ---------------------------------------------------------------- C++
 
+def nodef_kind(f, line, name):
+    """몸 못 찾은 선언이 왜 몸이 없는가(선언 줄을 읽어): 순수 가상(= 0) / 물려받은 생성자(using B::B — 컴파일러가 만든다) /
+    람다 → 함수 포인터 바꿈(컴파일러가 만든다) / 람다 몸(이름 없음 — 품은 함수에 넣어 센다) / unknown(몸이 있어야 하는데 없음)"""
+    text = ""
+    if f:
+        try:
+            with open(os.path.join(inventory.ROOT, f), errors="replace") as fh:
+                text = fh.read().split("\n")[line - 1] if line else ""
+        except (OSError, IndexError):
+            text = ""
+    if "= 0" in text:
+        return "pure_virtual"
+    if "using " in text and name and name in text:
+        return "inherited_ctor"
+    if name.startswith("operator ") and "(*)" in name:
+        return "lambda_to_fnptr"
+    if name == "" and "[" in text:
+        return "lambda_body"
+    return "unknown"
+
+
 def load_cpp(g, path):
     if not path or not os.path.exists(path):
         g.notes.append(f"C++: {path} 없음 — 리눅스에서 dev/map/cpp_ast.py 를 먼저 돌린다")
@@ -68,6 +89,26 @@ def load_cpp(g, path):
             a, _, b = ab.partition("-")
             g.sites[("c:" + e["src"], "c:" + e["dst"], e["kind"])].add((f, int(a), int(b or a)))
     known = {n["usr"] for n in d["nodes"]}
+    # 컴파일러가 본 선(gcc_cg.py 장부): libclang 해석이 놓친 부르기 — make_unique 안 생성자·unique_ptr::reset 의 소멸자·
+    # 생성자가 던질 때의 멤버 정리·기본 인자. 종류는 끝 노드로(소멸자면 implicit_dtor, 아니면 direct), 출처는 g.cc_pairs
+    g.cc_pairs, g.cc_stale = set(), 0
+    ccf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_edges.json")
+    if os.path.exists(ccf) and os.path.abspath(path) == os.path.join(inventory.ROOT, "docs/audit/cpp_graph.json"):
+        have = {(a, b) for (a, b, _) in g.edges}
+        with open(ccf) as fh:
+            cc_rows = json.load(fh)["edges"]
+        for e in cc_rows:
+            a, b = "c:" + e["src"], "c:" + e["dst"]
+            if e["src"] not in known or e["dst"] not in known or (a, b) in have:
+                g.cc_stale += 1  # 지도가 바뀌어 이제 정적이 긋거나 끝 노드가 사라짐 — cgcheck 가 알려 준다
+                continue
+            kind = "closure_call" if e.get("via") == "closure" else \
+                "implicit_dtor" if g.nodes[b].get("kind") == "DESTRUCTOR" else "direct"
+            g.edges[(a, b, kind)] += 1
+            g.cc_pairs.add((a, b))
+            for x in e.get("at", ()):
+                f, _, ln = x.rpartition(":")
+                g.sites[(a, b, kind)].add((f, int(ln), int(ln)))
     for m in d["misses"]:
         if m["shape"] == "ambiguous" and m.get("owner"):
             outs = [m["what"] + "@" + f for f in m["ref"].split(",") if m["what"] + "@" + f in known]
@@ -81,9 +122,11 @@ def load_cpp(g, path):
                 g.variant_sites = getattr(g, "variant_sites", 0) + 1
                 continue
         g.miss["cpp." + m["shape"]].append((m["file"], m["line"], m["ref"] or m["what"]))
+    g.cpp_nodef_kinds = collections.Counter()
     for u in d["nodef"]:
         dec = u.get("decl") or [None, 0, u["usr"]]
         g.miss["cpp.nodef"].append((dec[0], dec[1], dec[2]))
+        g.cpp_nodef_kinds[nodef_kind(dec[0], dec[1], dec[2])] += 1
     g.ext["cpp"] += d["shapes"].get("ext", 0)
     g.cpp_shapes = d["shapes"]
     g.cpp_tus = len(d["tus"])
@@ -146,6 +189,11 @@ def report(g, verbose=False, lang=None):
         s = g.cpp_shapes
         out.append(f"\nC++ 부르기 모양(정적, TU {g.cpp_tus}개): 바로 {s.get('direct', 0)} · 빌드 갈래(정의 둘 다 이음) {getattr(g, 'variant_sites', 0)} · 가상 {s.get('virtual', 0)} · 람다(품은 함수로) {s.get('lambda', 0)} · "
                    f"밖 {s.get('ext', 0)} · 함수 값 {s.get('callable', 0)} · 템플릿 의존 {s.get('dependent', 0)} · 모름 {s.get('unknown', 0)}")
+        nk = getattr(g, "cpp_nodef_kinds", None)
+        if nk:
+            out.append(f"  몸 못 찾은 선언 {sum(nk.values())}: " + " · ".join(f"{k} {v}" for k, v in nk.most_common()) +
+                       " (unknown 이 0 이면 전부 '몸이 없는 것이 맞는' 선언)")
+        out.append(f"  컴파일러가 본 선(cc_edges.json, GCC 부르기 그래프): {len(getattr(g, 'cc_pairs', ()))} 짝 더함 · 낡은 줄 {getattr(g, 'cc_stale', 0)}")
         errs = {k: v for k, v in g.cpp_tu_errors.items() if v}
         if errs:
             out.append(f"  해석 오류가 난 TU: {errs}")

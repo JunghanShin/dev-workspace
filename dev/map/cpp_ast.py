@@ -437,8 +437,15 @@ def main():
         f, a, b = cur_site[0]
         return (f, a, max(b, scope_end[0]))
 
+    in_default = [0]  # 매개변수 기본값 식 안 — 그 부르기는 이 함수가 아니라 인자를 안 준 부르는 쪽에서 일어난다
+
     def walk_body(c, owner):
         for ch in c.get_children():
+            if ch.kind == K.PARM_DECL:
+                in_default[0] += 1
+                walk_body(ch, owner)
+                in_default[0] -= 1
+                continue
             cur_site[0] = (rel(ch.location.file.name) if ch.location.file else None, ch.location.line,
                            max(ch.location.line, ch.extent.end.line))
             if ch.kind == K.VAR_DECL:  # 지역 값은 범위 끝에서 소멸(정적은 이 부르기를 글로 볼 수 없어 형으로 잇는다)
@@ -505,7 +512,7 @@ def main():
                         tgt = defn.get_usr()
                         decl_of.setdefault(tgt, (r, loc.line, ref.spelling))
                         virt = ref.kind == K.CXX_METHOD and ref.is_virtual_method()
-                        kind = "virtual" if virt else "direct"
+                        kind = "default_arg" if in_default[0] else "virtual" if virt else "direct"
                         raw_edges[(owner, tgt, r if defn.is_definition() else None, kind)] += 1
                         shapes[kind] += 1
                 elif shape in ("dependent", "unknown") and dependent_targets(ch, cur_fn[0]):

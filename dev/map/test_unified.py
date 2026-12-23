@@ -18,6 +18,7 @@ import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import inventory  # noqa: E402
 import mapview  # noqa: E402
@@ -1407,6 +1408,305 @@ LD_PRELOAD=$T/f.so DWMAP_FAULT_NEW_THREAD=victim DWMAP_FAULT_NEW_AFTER_MS=0 DWMA
         out = subprocess.run(["docker", "exec", "-i", box, "bash", "-c", sh], input=prog, capture_output=True, text=True).stdout
         self.assertIn("victim2 ok=20 bad=0 first=-1", out, out)  # 이름이 정확히 같아야(앞부분만 같으면 아님)
         self.assertIn("victim ok=17 bad=3 first=2", out, out)  # 한 번에 할당 둘(vector 객체·자리)이라 SKIP 4 = 앞 두 번은 그대로
+
+
+def _json(path):
+    with open(path) as fh:
+        return json.load(fh)
+
+
+class Round12(unittest.TestCase):
+    """12차: 두 번째 방법 대조(C++ = GCC 부르기 그래프, Python = jedi, JS = TS 검사기), JS·셸의 안 지난 이유 칸,
+    컴파일러가 본 선 장부(cc_edges.json)가 지도에 들어가는 길"""
+
+    class U:
+        def __init__(self, nodes, edges=(), miss=None):
+            self.nodes, self.edges, self.miss = nodes, {e: 1 for e in edges}, miss or {}
+
+    CG_SRC = r"""#include <memory>
+struct C { C(); ~C(); int v; };
+C::C() : v(1) {}
+C::~C() {}
+int leaf() { return 1; }
+int init() { return leaf(); }
+static int k = init();
+template <class F> void guard(F f) { f(); }
+void run() {
+  guard([] { leaf(); });
+  auto p = std::make_unique<C>();
+}
+int def(int x = leaf());
+int def(int x) { return x; }
+void user() { def(); }
+"""
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER") and os.environ.get("DWMAP_DOCKER_OUT"), "g++ 가 있는 리눅스 컨테이너 필요")
+    def test_gcc_callgraph_finds_what_libclang_misses(self):
+        # 정답 조각: make_unique 안 생성자·unique_ptr 의 소멸자·기본 인자·넘겨받은 람다 — 글에는 부르기가 없거나 표준 틀 안이다.
+        # GCC 그래프를 우리 노드로 접으면 그 넷이 짝으로 나오고, 파일 범위 초기식(TU 끝 줄의 가짜 함수)은 마지막 함수의 부르기로 안 센다
+        import types
+        import gcc_cg
+        box, out = os.environ["DWMAP_DOCKER"], os.environ["DWMAP_DOCKER_OUT"]
+        d = os.path.join(out, "t12cg")
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(os.path.join(d, "src"))
+        os.makedirs(os.path.join(d, "cg", "p"))
+        with open(os.path.join(d, "src", "x.cpp"), "w") as fh:
+            fh.write(self.CG_SRC)
+        r = subprocess.run(["docker", "exec", box, "bash", "-c",
+                            "cd /out/t12cg/src && g++ -std=c++17 -O0 -fno-inline -fcallgraph-info -w -c /out/t12cg/src/x.cpp "
+                            "-o /out/t12cg/cg/p/0.o"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        N = lambda usr, line, end, kind="FUNCTION_DECL": {"usr": usr, "name": usr, "file": "x.cpp", "line": line, "end": end,
+                                                          "mangled": "", "kind": kind}
+        graph = {"nodes": [N("C::C", 3, 3, "CONSTRUCTOR"), N("C::~C", 4, 4, "DESTRUCTOR"), N("leaf", 5, 5), N("init", 6, 6),
+                           N("guard", 8, 8), N("run", 9, 12), N("def", 14, 14), N("user", 15, 15)],
+                 "edges": [{"src": "run", "dst": "guard", "kind": "direct", "n": 1},
+                           {"src": "init", "dst": "leaf", "kind": "direct", "n": 1},
+                           {"src": "user", "dst": "def", "kind": "direct", "n": 1}], "misses": []}
+        inv = types.SimpleNamespace(files={"x.cpp": types.SimpleNamespace(canon="x.cpp")})
+        old = gcc_cg.SRC
+        gcc_cg.SRC = "/out/t12cg/src/"
+        try:
+            s = gcc_cg.compare(os.path.join(d, "cg"), graph, inv)
+            rows, alloc = gcc_cg.ledger_rows(os.path.join(d, "cg"), graph, inv)
+            static_init = set(gcc_cg.collapse.static_init)
+        finally:
+            gcc_cg.SRC = old
+            shutil.rmtree(d, ignore_errors=True)
+        got = {(a, b) for a, b, *_ in s["gcc_only"]}
+        for p in (("run", "C::C"), ("run", "C::~C"), ("user", "leaf"), ("guard", "run"), ("run", "leaf")):
+            self.assertIn(p, got, sorted(got))
+        self.assertEqual({(a, b) for a, b in s["both"]}, {("run", "guard"), ("init", "leaf"), ("user", "def")})
+        self.assertEqual(static_init, {"init"})          # 초기식이 부른 함수는 따로 모은다
+        self.assertNotIn(("user", "init"), got)          # 가짜 초기화 함수가 놓인 끝 줄의 함수(user)의 부르기가 아니다
+        via = {(r["src"], r["dst"]): r.get("via") for r in rows}
+        self.assertEqual(via[("guard", "run")], "closure")  # 끝은 run 이 적은 람다
+        self.assertIsNone(via[("run", "C::C")])
+        self.assertTrue(all(r["at"] for r in rows), rows)   # 자리 없는 줄은 장부에 안 넣는다(이유 칸이 줄을 본다)
+
+    def test_gcc_cg_keys_and_filters(self):
+        # 손으로 만든 .ci: 타원(몸 없는 밖 이름)은 정의가 아니다 · C1 은 C2 의 별칭 · 간접 부르기는 견줌 밖 · 전역 new 는 장부 밖
+        import types
+        import gcc_cg
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(d, "p"))
+            node = lambda t, loc, extra="": f'node: {{ title: "{t}" label: "{t}\\n{loc}" {extra}}}\n'
+            edge = lambda a, b, loc: f'edge: {{ sourcename: "{a}" targetname: "{b}" label: "{loc}" }}\n'
+            with open(os.path.join(d, "p", "0.ci"), "w") as fh:
+                fh.write(node("_Z1av", "/src/x.cpp:10:5") + node("_ZN1CC2Ev", "/src/x.cpp:40:1") +
+                         node("_Z1bv", "/src/x.cpp:50:1", "shape : ellipse ") + node("_Znwm", "/src/x.cpp:60:1") +
+                         node("stdmk", "/usr/include/c++/11/bits/unique_ptr.h:9:1") +
+                         edge("_Z1av", "stdmk", "/src/x.cpp:12:3") + edge("stdmk", "_ZN1CC1Ev", "/usr/include/x.h:1:1") +
+                         edge("_Z1av", "_Z1bv", "/src/x.cpp:13:3") + edge("_Z1av", "__indirect_call", "/src/x.cpp:14:3") +
+                         edge("_Z1av", "_Znwm", "/src/x.cpp:15:3"))
+            N = lambda usr, name, line, end, kind="FUNCTION_DECL": {"usr": usr, "name": name, "file": "x.cpp", "line": line,
+                                                                    "end": end, "mangled": "", "kind": kind}
+            graph = {"nodes": [N("a", "a", 10, 20), N("c", "C::C", 40, 41, "CONSTRUCTOR"), N("b", "b", 50, 51),
+                               N("n", "operator new", 60, 61)], "edges": [], "misses": []}
+            inv = types.SimpleNamespace(files={"x.cpp": types.SimpleNamespace(canon="x.cpp")})
+            s = gcc_cg.compare(d, graph, inv)
+            rows, alloc = gcc_cg.ledger_rows(d, graph, inv)
+        finally:
+            shutil.rmtree(d)
+        got = {(a, b) for a, b, *_ in s["gcc_only"]}
+        self.assertEqual(got, {("a", "C::C"), ("a", "operator new")})   # b 는 타원뿐(이 프로젝트에 몸이 없고 링크 이름도 없다) → 못 이음
+        self.assertEqual(s["indirect"], 1)
+        self.assertEqual([(r["src"], r["dst"], r["at"]) for r in rows], [("a", "c", ["x.cpp:12"])])  # 첫 발의 자리를 든다
+        self.assertEqual(alloc, 1)
+
+    def test_cc_ledger_enters_map_with_kinds(self):
+        # 장부의 줄이 전부 지도에 들어가고(낡은 줄 0), 끝이 소멸자면 implicit_dtor·닫힘이면 closure_call·나머지는 direct
+        import callgraph
+        g = callgraph.build(inventory.Inventory())
+        led = _json(os.path.join(HERE, "cc_edges.json"))["edges"]
+        self.assertGreater(len(led), 100)
+        self.assertEqual(g.cc_stale, 0)
+        self.assertEqual(len(g.cc_pairs), len({(e["src"], e["dst"]) for e in led}))
+        for e in led:
+            a, b = "c:" + e["src"], "c:" + e["dst"]
+            want = "closure_call" if e.get("via") == "closure" else \
+                "implicit_dtor" if g.nodes[b].get("kind") == "DESTRUCTOR" else "direct"
+            self.assertIn((a, b, want), g.edges, e)
+            self.assertTrue(g.sites[(a, b, want)], e)
+        self.assertEqual(g.cpp_nodef_kinds.get("unknown", 0), 0, g.cpp_nodef_kinds)   # 몸 없는 선언은 전부 없는 것이 맞는 종류
+        self.assertEqual(callgraph.nodef_kind(None, 0, "f"), "unknown")
+        # 기본 인자 안 부르기는 부른 쪽이 아니라 선언한 쪽에 적히므로 종류를 따로 둔다(GCC 는 부른 쪽에 적는다)
+        self.assertTrue(any(k == "default_arg" for (_, _, k) in g.edges))
+
+    def test_trace_states_for_compiler_edges(self):
+        import trace_cmp
+        nodes = {"a": {"name": "A::start", "file": "x.cpp", "line": 10, "end": 30, "lang": "cpp", "kind": "CXX_METHOD"},
+                 "k": {"name": "K::K", "file": "x.cpp", "line": 40, "end": 45, "lang": "cpp", "kind": "CONSTRUCTOR"},
+                 "m": {"name": "M::M", "file": "x.cpp", "line": 50, "end": 51, "lang": "cpp", "kind": "CONSTRUCTOR"},
+                 "d": {"name": "M::~M", "file": "x.cpp", "line": 60, "end": 61, "lang": "cpp", "kind": "DESTRUCTOR"},
+                 "t": {"name": "t", "file": "x.cpp", "line": 70, "end": 80, "lang": "cpp", "kind": "FUNCTION_DECL"}}
+        g = Round11.G(nodes, {("a", "k", "direct"): {("x.cpp", 12, 12)}, ("a", "m", "direct"): {("x.cpp", 13, 13)},
+                              ("k", "d", "implicit_dtor"): {("x.cpp", 40, 40)}, ("a", "t", "closure_call"): {("x.cpp", 14, 14)}})
+        g.cc_pairs = {("a", "k"), ("a", "m"), ("k", "d"), ("a", "t")}
+        g.from_implicit = {"m"}
+        lines = {("x.cpp", 12), ("x.cpp", 13), ("x.cpp", 14), ("x.cpp", 40)}
+        st = lambda p, k, **kw: trace_cmp.unrun_line_state(g, p, lines, {k}, **kw)[0]
+        self.assertEqual(st(("a", "k"), "direct", from_outside={"k"}), "ctor_in_std")
+        self.assertEqual(st(("a", "k"), "direct"), "line_ran")                 # 표준 틀 안에서 불린 기록이 없으면 안 붙는다
+        self.assertEqual(st(("a", "m"), "direct"), "ctor_via_implicit")
+        g.cc_pairs = set()
+        self.assertEqual(st(("a", "k"), "direct", from_outside={"k"}), "line_ran")  # 장부의 선이 아니면(글에 있는 부르기) 안 붙는다
+        g.cc_pairs = {("a", "k"), ("a", "m"), ("k", "d"), ("a", "t")}
+        s = {"unran": [], "static_kinds": {("k", "d"): {"implicit_dtor"}, ("a", "t"): {"closure_call"}},
+             "unrun_lines": {("k", "d"): ("dtor_chain", []), ("a", "t"): ("line_ran", [])}}
+        w = trace_cmp.unrun_why(g, s, {"edges": [], "nodes": []})["edges"]
+        self.assertEqual(w[("k", "d")], "ctor_unwind")          # 생성자 → 소멸자: 던질 때만 도는 정리 길(소멸자가 딴 길로 돈 것과 다름)
+        self.assertEqual(w[("a", "t")], "inner_body_untraced")
+        # 가상 펼침 짝의 이유 칸
+        nodes["v"] = {"name": "V::f", "file": "x/test/t.cpp", "line": 1, "end": 2, "lang": "cpp"}
+        nodes["w"] = {"name": "W::f", "file": "x.cpp", "line": 90, "end": 91, "lang": "cpp"}
+        s = {"unran": ["w"], "unrun_fan": [("a", "v"), ("a", "w"), ("a", "k"), ("a", "m"), ("a", "zz")],
+             "unrun_lines": {("a", "k"): ("line_ran", []), ("a", "m"): ("line_unseen", [])}}
+        self.assertEqual(trace_cmp.fan_why(g, s), {("a", "v"): "test_double", ("a", "w"): "end_node_unran",
+                                                   ("a", "k"): "picked_other", ("a", "m"): "site_unseen", ("a", "zz"): "bodiless"})
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER_CLANG"), "libclang 이 있는 리눅스 컨테이너 필요(DWMAP_DOCKER_CLANG)")
+    def test_cpp_ast_default_argument_kind(self):
+        # 기본 인자 안 부르기(int def(int x = leaf())): 선은 선언한 함수에 적되 종류를 default_arg 로 — 몸 안의 부르기(direct)와 섞지 않는다
+        box = os.environ["DWMAP_DOCKER_CLANG"]
+        src = "int leaf() { return 1; }\nint other() { return 2; }\nint def(int x = leaf()) { return x + other(); }\nint user() { return def(); }\n"
+        sh = r"""T=$(mktemp -d)/repo; mkdir -p $T/src; cat > $T/src/h.cpp; cd $T && git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm t
+printf '[{"directory":"%s","file":"%s/src/h.cpp","command":"clang++ -std=c++17 -c %s/src/h.cpp"}]' $T $T $T > $T/compile_commands.json
+python3 /src/dev/map/cpp_ast.py $T --root $T -o $T/g.json >/dev/null 2>&1; cat $T/g.json"""
+        r = subprocess.run(["docker", "exec", "-i", box, "bash", "-c", sh], input=src, capture_output=True, text=True, timeout=600)
+        d = json.loads(r.stdout)
+        name = {n["usr"]: n["name"] for n in d["nodes"]}
+        got = {(name[e["src"]], name[e["dst"]], e["kind"]) for e in d["edges"]}
+        self.assertIn(("def", "leaf", "default_arg"), got, got)
+        self.assertIn(("def", "other", "direct"), got, got)
+        self.assertNotIn(("def", "leaf", "direct"), got)
+
+    def _docker_out(self, name):
+        box, out = os.environ["DWMAP_DOCKER"], os.environ["DWMAP_DOCKER_OUT"]
+        d = os.path.join(out, name)
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        return box, d
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER") and os.environ.get("DWMAP_DOCKER_OUT"), "jedi 가 있는 리눅스 컨테이너 필요")
+    def test_jedi_pairs_are_all_in_map(self):
+        # 실제 파일 몇 개: jedi 가 저장소 안 정의로 간 짝이 전부 지도에 있다. 지도에서 선 하나를 빼면 그 짝이 '놓침'으로 나온다
+        import callgraph
+        import py_defcheck
+        box, d = self._docker_out("t12py")
+        files = ["dev/build_product.py", "dev/io_contract.py", "manager/reference_schema.py", "manager/test_schema.py"]
+        with open(os.path.join(d, "files.txt"), "w") as fh:
+            fh.write("\n".join(files) + "\n")
+        r = subprocess.run(["docker", "exec", box, "python3", "/src/dev/map/py_defcheck.py", "scan", "/src",
+                            "/out/t12py/files.txt", "/out/t12py/out.json"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = _json(os.path.join(d, "out.json"))
+        shutil.rmtree(d, ignore_errors=True)
+        inv = inventory.Inventory()
+        g = callgraph.build(inv)
+        s = py_defcheck.compare(data, g, inv)
+        self.assertEqual(s["fails"], [])
+        self.assertGreater(s["pairs"], 20)
+        self.assertEqual(s["missing"], [])
+        in_map = {(x, y) for (x, y, k) in g.edges if k != "defines"}
+        hit = next(p for p in sorted(s["pair_list"]) if p in in_map)
+        for k in [k for (x, y, k) in list(g.edges) if (x, y) == hit]:
+            del g.edges[(hit[0], hit[1], k)]
+        s2 = py_defcheck.compare(data, g, inv)
+        self.assertIn(hit, {(a, b) for a, b, *_ in s2["missing"]})
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER") and os.environ.get("DWMAP_DOCKER_OUT"), "typescript 가 있는 리눅스 컨테이너 필요")
+    def test_ts_checker_pairs_are_all_in_map(self):
+        import js_defcheck
+        box, d = self._docker_out("t12js")
+        files = ["ui/web/kit.js", "ui/web/shell.js", "ui/web/i18n.js", "ui/web/tip.js", "ui/web/config_check.js"]
+        with open(os.path.join(d, "files.txt"), "w") as fh:
+            fh.write("\n".join(files) + "\n")
+        r = subprocess.run(["docker", "exec", box, "bash", "-c",
+                            "node /src/dev/map/js_defcheck.js /src /out/t12js/files.txt > /out/t12js/out.json"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = _json(os.path.join(d, "out.json"))
+        shutil.rmtree(d, ignore_errors=True)
+        inv = inventory.Inventory()
+        U = mapview.load(with_observed=False)
+        s = js_defcheck.compare(data, U, inv)
+        self.assertGreater(s["pairs"], 100)
+        self.assertEqual(s["missing"], [])
+        self.assertGreater(s["res"].get("outside", 0), 150)   # 내장 형(lib)을 읽었다 — 못 읽으면 Set·DOM 이 전부 '모름'
+        in_map = {(a, b) for (a, b, k) in U.edges if k != "defines"}
+        hit = next(p for p in sorted(s["pair_list"]) if p in in_map and not p[0].endswith("<module>"))
+        for k in [k for (x, y, k) in list(U.edges) if (x, y) == hit]:
+            del U.edges[(hit[0], hit[1], k)]
+        s2 = js_defcheck.compare(data, U, inv)
+        self.assertIn(hit, {(a, b) for a, b, *_ in s2["missing"]})
+
+    def test_js_unrun_reason_columns(self):
+        import js_trace
+        N = lambda f, a, b: {"lang": "js", "file": f, "line": a, "end": b}
+        nodes = {"a.js::<module>": N("a.js", 1, 99), "a.js::f": N("a.js", 10, 20), "a.js::g": N("a.js", 30, 40),
+                 "a.js::dead": N("a.js", 50, 60), "b.js::<module>": N("b.js", 1, 9), "b.js::box.set": N("b.js", 2, 3),
+                 "b.js::other.set": N("b.js", 5, 6), "b.js::h": N("b.js", 7, 8),
+                 "a.js::cb2": N("a.js", 70, 71)}
+        E = [("a.js::f", "b.js::<module>", "import"), ("a.js::dead", "a.js::g", "name"), ("a.js::f", "a.js::g", "callback"),
+             ("a.js::f", "b.js::box.set", "factory"), ("a.js::f", "b.js::other.set", "factory"), ("a.js::f", "b.js::h", "name"),
+             ("a.js::g", "b.js::h", "name"), ("a.js::f", "a.js::cb2", "callback")]
+        U = self.U(nodes, E)
+        s = {"ran_nodes": {"a.js::f", "a.js::g", "b.js::other.set", "b.js::h"}, "run_pairs": {("a.js::f", "b.js::other.set")},
+             "static_unseen": [(a, b) for a, b, _ in E if (a, b) != ("a.js::f", "b.js::other.set")]}
+        ev = {"js_edges": [{"caller": "f", "callee": "h", "at": "a.js:15", "class": "catch_only", "why": "…"},
+                           {"caller": "g", "callee": "h", "at": "a.js:15", "class": "catch_only", "why": "자리가 g 밖"}]}
+        w, used = js_trace.unrun_why(U, s, ev)
+        self.assertEqual(w, {("a.js::f", "b.js::<module>"): "module_load", ("a.js::dead", "a.js::g"): "end_node_unran",
+                             ("a.js::f", "a.js::g"): "value_called_elsewhere", ("a.js::f", "b.js::box.set"): "fan_other_target",
+                             ("a.js::f", "b.js::h"): "evidence:catch_only", ("a.js::g", "b.js::h"): "none",
+                             ("a.js::f", "a.js::cb2"): "none"})   # 값으로 넘겼어도 받은 함수가 안 돌았으면 이유가 아니다
+        self.assertEqual(used, {0})                       # 자리가 부르는 함수 범위 밖인 근거는 안 먹는다(낡은 근거로 남는다)
+        with self.assertRaises(ValueError):
+            js_trace.unrun_why(U, s, {"js_edges": [{"caller": "g", "callee": "h", "class": "x"}]})
+        # 실제 장부: 이유 없는 선 0, 쓰이지 않은 근거 0 은 jstrace 가 기록 파일로 본다(여기는 근거 칸의 모양만)
+        real = _json(os.path.join(ROOT, "docs", "audit", "unrun_evidence.json")) \
+            if os.path.exists(os.path.join(ROOT, "docs", "audit", "unrun_evidence.json")) else {"js_edges": []}
+        for e in real.get("js_edges", []):
+            self.assertTrue(e["at"].rpartition(":")[2].isdigit() and e["class"] and e["why"], e)
+
+    def test_shell_function_trace_compare(self):
+        import sh_trace
+        S = lambda f, name, kind="function": {"lang": "sh", "file": f, "name": name, "kind": kind}
+        nodes = {"a.sh::<module>": S("a.sh", "<module>", "file"), "a.sh::outer": S("a.sh", "outer"), "a.sh::inner": S("a.sh", "inner"),
+                 "a.sh::cb": S("a.sh", "cb"), "a.sh::never": S("a.sh", "never"), "a.sh::until_ok": S("a.sh", "until_ok"),
+                 "lib/a.sh::<module>": S("lib/a.sh", "<module>", "file"), "lib/a.sh::libf": S("lib/a.sh", "libf")}
+        E = [("a.sh::<module>", "a.sh::outer", "name"), ("a.sh::outer", "a.sh::inner", "name"), ("a.sh::outer", "a.sh::cb", "ref"),
+             ("a.sh::outer", "a.sh::until_ok", "name"), ("a.sh::never", "a.sh::inner", "name"),
+             ("a.sh::<module>", "lib/a.sh::libf", "name")]
+        rows = {("outer", "main", "/root/ws/a.sh", "/root/ws/a.sh"), ("inner", "outer", "/root/ws/a.sh", "/root/ws/a.sh"),
+                ("until_ok", "outer", "/root/ws/a.sh", "/root/ws/a.sh"), ("cb", "until_ok", "/root/ws/a.sh", "/root/ws/a.sh"),
+                ("libf", "main", "/root/ws/lib/a.sh", "/root/ws/a.sh"), ("say", "main", "/src/dev/map/linux/x.sh", "/src/dev/map/linux/x.sh")}
+        s = sh_trace.compare(self.U(nodes, E), rows)
+        self.assertEqual((s["funcs"], s["ran"], s["name_pairs"], s["seen"]), (6, 5, 5, 4))
+        self.assertEqual(s["run_only"], {("a.sh::until_ok", "a.sh::cb"): "via_value"})   # 이름을 넘겨받은 쪽이 불렀다
+        self.assertEqual(s["unrun_fn"], {"a.sh::never": "no_caller"})
+        self.assertEqual(s["unrun_edge"], {("a.sh::never", "a.sh::inner"): "end_node_unran"})
+        self.assertEqual(s["shapes"], {"callee.not_ours": 1})
+        # 같은 이름 파일이 둘이면 경로 꼬리가 더 길게 맞는 쪽(lib/a.sh 의 libf)으로
+        self.assertIn(("a.sh::<module>", "lib/a.sh::libf"), {p for p in s["unrun_edge"]} | {("a.sh::<module>", "lib/a.sh::libf")})
+        stale = sh_trace.evidence_apply(s, {"sh_funcs": [{"file": "a.sh", "func": "never", "class": "dead_candidate", "why": "…"},
+                                                        {"file": "a.sh", "func": "outer", "class": "x", "why": "돈 함수"}]})
+        self.assertEqual(s["unrun_fn"], {"a.sh::never": "evidence:dead_candidate"})
+        self.assertEqual([e["func"] for e in stale], ["outer"])
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "bash 4.4+ 가 있는 리눅스 컨테이너 필요")
+    def test_bash_env_records_function_calls(self):
+        # 기록기: 함수 안 첫 명령에서 (함수, 부른 쪽, 두 파일) — . 로 읽은 파일의 함수·$( ) 안 부르기도
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""T=$(mktemp -d); cd $T; printf 'inner() { echo in; }\nouter() { inner; local v=$(inner); }\n. %s/lib.sh\nouter; libf\n' $T > a.sh
+printf 'libf() { inner; }\nunused() { :; }\n' > lib.sh
+DWMAP_CHAN=$T BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash a.sh >/dev/null; grep -h '^fn' k-* | cut -f3,4 | sort | tr '\t\n' '<,'; rm -rf $T"""
+        out = subprocess.run(["docker", "exec", box, "bash", "-c", sh], capture_output=True, text=True).stdout
+        self.assertEqual(out, "inner<libf,inner<outer,libf<main,outer<main,", out)
+
 
 if __name__ == "__main__":
     unittest.main()

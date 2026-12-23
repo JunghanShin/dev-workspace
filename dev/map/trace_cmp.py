@@ -282,6 +282,7 @@ def compare_cpp(g, sym, canon=lambda p: p):
     call_lines = set()  # (파일, 줄): 실행 기록에서 우리 함수 부르기가 일어난 줄
     from_outside = set()  # 표준 라이브러리·libc 안(std::thread·std::function·signal)에서 불린 노드
     from_dtor = set()
+    from_implicit = g.from_implicit = set()
     cpp_miss_at = {}  # (파일, 줄) → 정적 '못 이은 자리' 칸(의존 이름·모름 등)
     for shape, items in g.miss.items():
         if shape.startswith("cpp.") and shape != "cpp.nodef":
@@ -337,6 +338,8 @@ def compare_cpp(g, sym, canon=lambda p: p):
                 from_outside.add(c)
             elif why_s == "implicit_member" and _member_kind(r["site"][1]) == "dtor":
                 from_dtor.add(c)  # 컴파일러가 만든 파생 소멸자(노드 없음) 안에서 바탕 소멸자
+            elif why_s == "implicit_member":
+                from_implicit.add(c)  # 컴파일러가 만든 생성자(노드 없음) 안에서 멤버·바탕 생성자
             continue
         ran_nodes.add(s)
         call_lines.add((canon(copy_rel(r["site"][2], copies)), r["site"][3]))  # 이 줄에서 우리 함수 부르기가 일어났다
@@ -492,6 +495,12 @@ def unrun_line_state(g, pair, call_lines, kinds_of=None, from_outside=(), from_d
             return "raii_in_std", sorted(sites)
         if ks <= {"ref"} and pair[1] in from_outside:
             return "ref_called_outside", sorted(sites)
+        if pair in getattr(g, "cc_pairs", ()) and pair[1] in from_outside and \
+                g.nodes[pair[1]].get("kind") == "CONSTRUCTOR":
+            return "ctor_in_std", sorted(sites)  # make_unique·emplace·optional 안에서 생성자가 불림 — 기록의 부른 쪽은 표준 라이브러리
+    if ks and reached and pair in getattr(g, "cc_pairs", ()) and pair[1] in getattr(g, "from_implicit", ()) and \
+            g.nodes[pair[1]].get("kind") == "CONSTRUCTOR":
+        return "ctor_via_implicit", sorted(sites)  # 글에 없는(컴파일러가 만든) 생성자가 멤버 생성자를 부름 — 기록의 부른 쪽에 노드가 없다
     if not sites:
         return "no_site", []
     return ("line_ran" if seen else "line_unseen"), sorted(sites)
@@ -516,7 +525,7 @@ def _summary(g, lang, static, run, ran_nodes, shapes, samples, no_node, kinds=No
             "run_only": len(run_only), "shapes": dict(shapes), "by_mod": dict(by_mod),
             "samples": {k: v[:8] for k, v in samples.items()}, "no_node": no_node.most_common(10),
             "run_only_pairs": {p: (kinds or {}).get(p, ("run_only.same_node", "", 0)) for p in run_only},
-            "unran": sorted(n for n in nodes if n not in ran_nodes),
+            "unran": sorted(n for n in nodes if n not in ran_nodes), "run_set": set(run), "ran_set": set(ran_nodes),
             "unrun_pairs": sorted(p for p in real_static if p not in run),
             "unrun_fan": sorted(p for p in fan_only if p not in run),
             "static_kinds": {p: set(ks) for p, ks in static.items() if p not in run},
@@ -607,8 +616,17 @@ def unrun_why(g, s, evidence):
         kinds = s["static_kinds"].get(p, set())
         if a in un or b in un:
             edges[p] = "end_node_unran"
-        elif st in ("dtor_in_std", "dtor_chain", "ref_called_outside", "raii_in_std"):
+        elif p in getattr(g, "cc_pairs", ()) and g.nodes[a].get("kind") == "CONSTRUCTOR" and \
+                g.nodes[b].get("kind") == "DESTRUCTOR":
+            # 컴파일러가 넣은 정리 길: 생성자가 중간에 던지면 이미 만든 멤버·기반을 없앤다(글에는 없는 부르기 — GCC 그래프로만 보임).
+            # 소멸자가 다른 길로 돈 것(dtor_chain)과 다르다 — 이 길은 생성자가 던진 판에서만 돈다
+            edges[p] = "ctor_unwind"
+        elif st in ("dtor_in_std", "dtor_chain", "ref_called_outside", "raii_in_std", "ctor_in_std", "ctor_via_implicit"):
             edges[p] = st
+        elif kinds <= {"closure_call"} and st == "line_ran":
+            # 끝은 그 함수 안에 적힌 지역 클래스의 멤버(GCC 는 정의 자리로 그 함수에 접는다). 실행 기록은 지역 클래스 이름을
+            # 노드로 못 접어(callee.no_node) 선이 안 보인다 — 두 함수 다 돌았고 부르는 줄도 돌았다
+            edges[p] = "inner_body_untraced"
         elif b not in g.nodes and st == "line_ran":
             edges[p] = "bodiless"  # 몸 없는 대상(순수 가상 선언) — 그 줄은 돌았고 덮어쓴 쪽으로 갔다
         elif kinds <= {"ref", "defines"} and "<locals>" in g.nodes[b]["name"] and a not in un:
@@ -634,6 +652,31 @@ def unrun_why(g, s, evidence):
     return {"edges": edges, "nodes": nodes, "used": used}
 
 
+def fan_why(g, s):
+    """안 지난 가상 펼침 짝(부르는 식 하나를 덮어쓴 몸 전부로 펼친 것 — 어느 몸으로 갈지는 실행 때 정해진다)마다 칸 하나.
+    펼침은 '갈 수 있는 곳'이라 전부 지나야 하는 것은 아니다 — 그래도 왜 안 지났는지는 남김없이 나눈다:
+    end_node_unran(그 몸·부른 쪽이 안 돎) / bodiless(몸 없는 선언) / test_double(제품 코드 → 시험 대역) /
+    picked_other(부르는 줄은 돌았고 다른 몸으로 감) / site_unseen(부르는 줄까지 안 감) / no_site"""
+    un = set(s["unran"])
+    out = {}
+    for p in s["unrun_fan"]:
+        a, b = p
+        st, _ = s["unrun_lines"].get(p, ("no_site", []))
+        if b not in g.nodes:
+            out[p] = "bodiless"
+        elif a in un or b in un:
+            out[p] = "end_node_unran"
+        elif _is_test_file(g.nodes[b]["file"]) and not _is_test_file(g.nodes[a]["file"]):
+            out[p] = "test_double"
+        elif st == "line_ran":
+            out[p] = "picked_other"
+        elif st == "line_unseen":
+            out[p] = "site_unseen"
+        else:
+            out[p] = st
+    return out
+
+
 def stale_evidence(evidence, used):
     """어느 언어의 안 돈 것에도 안 쓰인 근거 칸 — 그 길이 이제 돌았거나 근거 칸의 이름·자리가 틀림(장부를 고칠 것)"""
     return [e for i, e in enumerate(evidence["edges"]) if ("e", i) not in used] + \
@@ -650,6 +693,13 @@ def print_why(g, name, s, evidence, verbose=False):
     for k, v in sorted(nc.items(), key=lambda x: (x[0] == "none", -x[1])):
         print(f"  노드 {k:33s} {v}")
     print(f"  이유 없음: 선 {ec.get('none', 0)} · 노드 {nc.get('none', 0)}")
+    fw = fan_why(g, s)
+    if fw:
+        fc = collections.Counter(fw.values())
+        print(f"  가상 펼침 짝 안 지남 {len(fw)}: " + " · ".join(f"{k} {v}" for k, v in fc.most_common()))
+        if verbose:
+            for p, k in sorted(fw.items(), key=lambda x: x[1]):
+                print("    펼침", k, g.nodes[p[0]]["name"], "->", g.nodes[p[1]]["name"] if p[1] in g.nodes else p[1])
     if verbose or ec.get("none") or nc.get("none"):
         for p, k in sorted(w["edges"].items()):
             if k == "none":
