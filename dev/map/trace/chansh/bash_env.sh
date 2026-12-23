@@ -11,13 +11,35 @@ if [[ -n "${DWMAP_CHAN:-}" && -z "${__dw_on:-}" ]]; then
   declare -A __dw_seen=()
   __dw_src=-  # 스크립트 글: 첫 명령 때 읽음(BASH_ENV 를 읽는 동안의 $0 은 아직 bash 일 수 있다)
   # =~ 는 쓰지 않는다: 스크립트가 쓰는 BASH_REMATCH 를 덮어쓴다(apply.sh 가 그래서 깨졌음). 글자 패턴만
-  # 글 안에 NAME= 대입이 있나: 문장 머리(줄 처음·; & | ( 뒤, export·local·declare·readonly·env 뒤)만 — 메시지 글
-  # "${WORKSPACE_BOARD:?set WORKSPACE_BOARD=user@host}" 의 NAME= 은 대입이 아니다
-  __dw_asg() {
-    local n="$1"
-    [[ $__dw_src == *$'\n'*([[:space:]])?(export |local |readonly |declare +([! ]) |env )"$n="* ||
-       $__dw_src == *[\;\&\|\(]*([[:space:]])?(export |local |env |then |do |else )"$n="* ]]
+  # 글 안에 NAME= 대입이 있나: 문장 머리(줄 처음·; & | ( 뒤, export·local·declare·readonly·env·then·do·else 뒤)만 — 메시지 글
+  # "${WORKSPACE_BOARD:?set WORKSPACE_BOARD=user@host}" 의 NAME= 은 대입이 아니다. read … NAME 의 이름은 지역.
+  # 글을 처음 읽을 때 줄마다 한 번 낱말로 나눠 두 표(__dw_asgv·__dw_readv)를 만든다 — 명령마다 글 전체에 패턴을 대면
+  # 이름 하나에 1~3 s 가 걸려(큰 시작 셸) 그 사이 끝난 자식을 trap 안에서 알림 처리해 wait -n 이 못 깨는 일이 났다
+  declare -A __dw_asgv=() __dw_readv=()
+  __dw_line() {
+    local w x head=1 nh inread=0 prev=""
+    local -a ws
+    read -ra ws <<< "$1"
+    for w in "${ws[@]}"; do
+      x="$w"
+      while [[ $x == \(* ]]; do x="${x#\(}"; done
+      if (( inread )) && [[ $x != -* && $x == [A-Za-z_]*([A-Za-z0-9_]) ]]; then __dw_readv[$x]=1; fi
+      [[ $x == read ]] && inread=1
+      if (( head )) && [[ $x == [A-Za-z_]*([A-Za-z0-9_])=* ]]; then __dw_asgv[${x%%=*}]=1; fi
+      nh=0
+      if (( head )); then
+        case "$x" in export|local|readonly|env|declare|then|do|else|'!') nh=1 ;; -*) [[ $prev == declare ]] && nh=1 ;; esac
+      fi
+      case "$x" in then|do|else) nh=1 ;; esac
+      [[ $w == *[\;\&\|\(] || $w == '{' ]] && { nh=1; inread=0; }
+      prev="$x"; head=$nh
+    done
   }
+  __dw_asg() { [[ -n "${__dw_asgv[$1]:-}" ]]; }
+  # bash 가 스스로 값을 두는 이름(내보내지 않음) — 바깥 설정 값이 아니다
+  declare -A __dw_special=([SECONDS]=1 [RANDOM]=1 [SRANDOM]=1 [LINENO]=1 [EPOCHSECONDS]=1 [EPOCHREALTIME]=1 [PPID]=1 [UID]=1
+                           [EUID]=1 [OPTIND]=1 [OPTARG]=1 [OPTERR]=1 [PIPESTATUS]=1 [FUNCNAME]=1 [GROUPS]=1 [HOSTTYPE]=1
+                           [OSTYPE]=1 [MACHTYPE]=1 [HISTCMD]=1 [REPLY]=1 [IFS]=1 [PS4]=1)
   __dw_t() {
     local c="$1" n
     if [[ $__dw_src == - ]]; then
@@ -26,7 +48,9 @@ if [[ -n "${DWMAP_CHAN:-}" && -z "${__dw_on:-}" ]]; then
         local __l
         __dw_src=$'\n'
         while IFS= read -r __l || [[ -n $__l ]]; do
-          [[ $__l == *([[:space:]])#* ]] || __dw_src+="$__l"$'\n'
+          [[ $__l == *([[:space:]])#* ]] && continue
+          __dw_src+="$__l"$'\n'
+          __dw_line "$__l"
         done < "$0"
       fi
     fi
@@ -60,9 +84,11 @@ if [[ -n "${DWMAP_CHAN:-}" && -z "${__dw_on:-}" ]]; then
       if [[ -v $n && "${!n@a}" == *x* ]]; then
         __dw_seen[$n]=1
         printf 'env\tget\t%s\n' "$n" >> "$__dw_f"
-      elif [[ -v $n && $n == [A-Z]*[A-Z0-9_] && $n != BASH_* && -n $__dw_src && $__dw_src != *read+([!$'\n'])" $n"* ]] && ! __dw_asg "$n"; then
-        __dw_seen[$n]=1
-        printf 'cfg\tget\t%s\n' "$n" >> "$__dw_f"
+      elif [[ -v $n && $n == [A-Z]*[A-Z0-9_] && $n != BASH_* && -n $__dw_src && -z "${__dw_special[$n]:-}" ]]; then
+        if [[ -z "${__dw_readv[$n]:-}" ]] && ! __dw_asg "$n"; then
+          __dw_seen[$n]=1
+          printf 'cfg\tget\t%s\n' "$n" >> "$__dw_f"
+        fi
       elif [[ ! -v $n && $n == [A-Z]*[A-Z0-9_] && $n != BASH_* && $c == ?(:)[-=?]* && $__dw_t_brace == 1 ]]; then
         # 바깥 값을 기대하는 모양(${X:-기본} ${X-} ${X:=…} ${X:?…})인데 없음 — getenv 가 NULL 을 돌려준 것과 같다(chan_hook get_unset)
         __dw_seen[$n]=1

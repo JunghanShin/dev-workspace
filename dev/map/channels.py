@@ -108,7 +108,14 @@ def _route_match(take, give):
     ts, gs = take.strip("/").split("/"), give.strip("/").split("/")
     if len(ts) != len(gs):
         return False
-    return all(g == ":x" or t == ":x" or g == t for t, g in zip(ts, gs))
+    return all(g == ":x" or t == ":x" or g == t or _seg_match(t, g) or _seg_match(g, t) for t, g in zip(ts, gs))
+
+
+def _seg_match(a, pat):
+    """한 마디 안의 :x — /lang/${lang}.json → :x.json 은 ko.json, e_${code} → e_:x 는 e_busy"""
+    if ":x" not in pat or pat == ":x":
+        return False
+    return re.fullmatch(".*?".join(re.escape(p) for p in pat.split(":x")), a) is not None
 
 
 def ch_rest(inv, C):
@@ -170,10 +177,20 @@ def ch_rest(inv, C):
             r = m.group(2)
             if not r.startswith(tuple(roots)) or r.startswith(("/dev/", "/tmp", "/proc", "/sys/", "/usr", "/etc", "/opt", "/bin", "/run/", "/var", "/home")):
                 continue
+            # "/api/remote/" + name — 뒤에 이름을 붙이는 머리 글은 그 아래 경로 전부
+            if r.endswith("/") and re.match(r"\s*\+", t[m.end():m.end() + 8]):
+                c.take(norm_route(r).rstrip("/") + "/*", f.module, f.path, _mln(t, m))
+                continue
             c.take(norm_route(r), f.module, f.path, _mln(t, m))
         if f.lang == "sh":
-            for m in re.finditer(r'''https?://[^/\s"']+(/[a-zA-Z][^\s"'?)]*)''', t):
-                c.take(norm_route(m.group(1)), f.module, f.path, _mln(t, m))
+            # nginx 설정 글의 proxy_pass http://gateway/api/auth/check; — 끝 ; 는 설정 문법. 바깥 서버(이름에 점이 있는
+            # 도메인 — 지도 타일 server.arcgisonline.com)로 가는 주소는 게이트웨이 REST 가 아니다
+            for m in re.finditer(r'''https?://([^/\s"']+)(/[a-zA-Z][^\s"'?);]*)''', t):
+                host = m.group(1).split(":")[0]
+                if "." in host and not re.fullmatch(r"[\d.]+", host):
+                    c.gen("sh.바깥서버주소", f.path, _mln(t, m), m.group(0)[:80])
+                    continue
+                c.take(norm_route(m.group(2)), f.module, f.path, _mln(t, m))
         if f.lang == "js":
             for m in re.finditer(r'''\b(?:ctx\.)?remote\(\s*["']([a-z_]+)["']''', t):
                 c.take("/api/remote/" + m.group(1), f.module, f.path, _mln(t, m))

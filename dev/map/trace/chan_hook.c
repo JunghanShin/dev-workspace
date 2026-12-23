@@ -9,9 +9,11 @@
 //   http send|recv METHOD PATH   소켓으로 오간 HTTP 요청 줄
 //   exec run  NAME               execve 한 프로그램 이름(끝 이름)
 //   kill give SIGNO / sig take SIGNO   kill·signal·sigaction(처리기·무시·기본 모두)·signalfd
-//   open file DIR/NAME           연 파일(끝 폴더/이름, 시스템 폴더는 뺌)
+//   open file DIR/NAME           연 파일(끝 폴더/이름, 시스템 폴더는 뺌) — open·fopen(64)·stat·access·mkdir·rename·symlink·
+//                                opendir·Unix 소켓 bind/connect 의 경로(셸 [[ -e ]]·ln -sfn·mv -T·mkdir -p 도 여기로 온다)
 //   shm  open NAME               shm_open·memfd_create
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -290,6 +292,12 @@ int execve(const char* p, char* const a[], char* const e[]) {
   note_args(p, a);
   return real_execve(p, a, e);
 }
+int execv(const char* p, char* const a[]) {
+  REAL(execv, int, const char*, char* const*)
+  note_exec(p);
+  note_args(p, a);
+  return real_execv(p, a);
+}
 int execvp(const char* p, char* const a[]) {
   REAL(execvp, int, const char*, char* const*)
   note_exec(p);
@@ -348,19 +356,28 @@ int signalfd(int fd, const sigset_t* mask, int flags) {
 }
 
 static void note_open(const char* path) {
-  if (!path || busy) return;
+  if (!path || busy || !path[0] || !strcmp(path, ".") || !strcmp(path, "..")) return;
   if (!strncmp(path, "/usr/", 5) || !strncmp(path, "/lib", 4) || !strncmp(path, "/proc/", 6) || !strncmp(path, "/sys/", 5) ||
       !strncmp(path, "/dev/", 5) || !strncmp(path, "/etc/", 5) || strstr(path, "__pycache__") || strstr(path, ".py"))
     return;
+  char buf[512];
+  size_t n = strlen(path);
+  if (n >= sizeof buf) n = sizeof buf - 1;
+  memcpy(buf, path, n);
+  while (n > 0 && buf[n - 1] == '/') n--;  // "dir/" · "/" — 끝 / 는 이름이 아니다
+  buf[n] = 0;
+  if (!n || !strcmp(buf, ".")) return;
   busy = 1;
-  const char* last = strrchr(path, '/');
-  const char* start = path;
-  if (last) {
+  const char* last = strrchr(buf, '/');
+  const char* start = buf;
+  if (last == buf) {
+    start = buf + 1;  // "/x" — 한 마디(앞 글자를 읽지 않는다)
+  } else if (last) {
     const char* p = last - 1;
-    while (p > path && *p != '/') p--;
+    while (p > buf && *p != '/') p--;
     start = (*p == '/') ? p + 1 : p;
   }
-  emit("open", "file", start, strlen(start));
+  if (*start) emit("open", "file", start, strlen(start));
   busy = 0;
 }
 int open(const char* p, int f, ...) {
@@ -385,6 +402,110 @@ FILE* fopen(const char* p, const char* m) {
   REAL(fopen, FILE*, const char*, const char*)
   note_open(p);
   return real_fopen(p, m);
+}
+FILE* fopen64(const char* p, const char* m) {  // libstdc++ ifstream·ofstream 은 fopen64 를 부른다
+  REAL(fopen64, FILE*, const char*, const char*)
+  note_open(p);
+  return real_fopen64(p, m);
+}
+// 열지 않고 보거나 만드는 경로: 있나 보기(stat·access — 셸 [[ -e/-f/-r ]]·Python os.path.exists), 폴더 만들기,
+// 이름 바꾸기·링크(쓰고 나서 rename, ln -sfn x.new && mv -T x.new x), 폴더 훑기
+int stat(const char* p, struct stat* b) {
+  REAL(stat, int, const char*, struct stat*)
+  note_open(p);
+  return real_stat(p, b);
+}
+int lstat(const char* p, struct stat* b) {
+  REAL(lstat, int, const char*, struct stat*)
+  note_open(p);
+  return real_lstat(p, b);
+}
+int fstatat(int d, const char* p, struct stat* b, int f) {
+  REAL(fstatat, int, int, const char*, struct stat*, int)
+  if (*p) note_open(p);
+  return real_fstatat(d, p, b, f);
+}
+int stat64(const char* p, struct stat64* b) {  // _FILE_OFFSET_BITS=64 로 빌드한 프로그램(Python 등)은 이 이름으로 부른다
+  REAL(stat64, int, const char*, struct stat64*)
+  note_open(p);
+  return real_stat64(p, b);
+}
+int lstat64(const char* p, struct stat64* b) {
+  REAL(lstat64, int, const char*, struct stat64*)
+  note_open(p);
+  return real_lstat64(p, b);
+}
+int fstatat64(int d, const char* p, struct stat64* b, int f) {
+  REAL(fstatat64, int, int, const char*, struct stat64*, int)
+  if (*p) note_open(p);
+  return real_fstatat64(d, p, b, f);
+}
+int openat64(int d, const char* p, int f, ...) {
+  REAL(openat64, int, int, const char*, int, ...)
+  va_list ap; va_start(ap, f); mode_t m = va_arg(ap, int); va_end(ap);
+  note_open(p);
+  return real_openat64(d, p, f, m);
+}
+int access(const char* p, int m) {
+  REAL(access, int, const char*, int)
+  note_open(p);
+  return real_access(p, m);
+}
+int faccessat(int d, const char* p, int m, int f) {
+  REAL(faccessat, int, int, const char*, int, int)
+  note_open(p);
+  return real_faccessat(d, p, m, f);
+}
+int eaccess(const char* p, int m) {
+  REAL(eaccess, int, const char*, int)
+  note_open(p);
+  return real_eaccess(p, m);
+}
+int mkdir(const char* p, mode_t m) {
+  REAL(mkdir, int, const char*, mode_t)
+  note_open(p);
+  return real_mkdir(p, m);
+}
+int mkdirat(int d, const char* p, mode_t m) {
+  REAL(mkdirat, int, int, const char*, mode_t)
+  note_open(p);
+  return real_mkdirat(d, p, m);
+}
+int rename(const char* a, const char* b) {
+  REAL(rename, int, const char*, const char*)
+  note_open(a); note_open(b);
+  return real_rename(a, b);
+}
+int renameat(int da, const char* a, int db, const char* b) {
+  REAL(renameat, int, int, const char*, int, const char*)
+  note_open(a); note_open(b);
+  return real_renameat(da, a, db, b);
+}
+int renameat2(int da, const char* a, int db, const char* b, unsigned int f) {
+  REAL(renameat2, int, int, const char*, int, const char*, unsigned int)
+  note_open(a); note_open(b);
+  return real_renameat2(da, a, db, b, f);
+}
+int symlink(const char* t, const char* l) {
+  REAL(symlink, int, const char*, const char*)
+  note_open(l);
+  return real_symlink(t, l);
+}
+int symlinkat(const char* t, int d, const char* l) {
+  REAL(symlinkat, int, const char*, int, const char*)
+  note_open(l);
+  return real_symlinkat(t, d, l);
+}
+DIR* opendir(const char* p) {
+  REAL(opendir, DIR*, const char*)
+  note_open(p);
+  return real_opendir(p);
+}
+int bind(int fd, const struct sockaddr* a, socklen_t l) {  // 소켓을 만드는 쪽(Manager notify.sock·게이트웨이 gateway.sock)
+  REAL(bind, int, int, const struct sockaddr*, socklen_t)
+  if (!busy && a && a->sa_family == AF_UNIX && ((const struct sockaddr_un*)a)->sun_path[0])
+    note_open(((const struct sockaddr_un*)a)->sun_path);
+  return real_bind(fd, a, l);
 }
 int memfd_create(const char* n, unsigned int f) {  // 데이터 버스(libframebus)는 memfd 로 공유 메모리를 만든다
   REAL(memfd_create, int, const char*, unsigned int)

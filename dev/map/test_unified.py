@@ -726,5 +726,137 @@ DWMAP_CHAN=$d BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh bash $d/t.sh >/dev/
             self.assertNotIn(n, out)
 
 
+
+class Round8(unittest.TestCase):
+    """8회차 규칙: 측정기 오분류 고침(nginx 끝 ;·바깥 서버·머리 글 경로·마디 안 :x·REST 주소 꼴 파일 경로·명령 머리 이름)과
+    기록기 새 훅(stat·access·mkdir·rename·symlink·opendir·bind·fopen64·execv). 정답 조각 + 양방향 사보타주(clone 사본만 고침)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="dwmap-r8-")
+        cls.root = os.path.join(cls.tmp, "ws")
+        subprocess.check_call(["git", "clone", "-q", "--shared", inventory.ROOT, cls.root])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    edit = Sabotage.edit
+
+    def ch(self, key, inv=None):
+        import channels
+        C = channels.build(inv or INV)
+        return C, C.ch[key]
+
+    def test_rest_nginx_semicolon_and_outside_host(self):
+        C, c = self.ch("rest")
+        names = {s.name for s in c.sites}
+        # gateway/nginx/render.sh:117 proxy_pass http://gateway/api/auth/check;  — 끝 ; 는 nginx 문법
+        self.assertIn(("/auth/check", "take", "gateway/nginx/render.sh"), {(s.name, s.role, s.path) for s in c.sites})
+        self.assertFalse([n for n in names if n.endswith(";")])
+        # render.sh:148 위성 타일 https://server.arcgisonline.com/ArcGIS/... — 바깥 서버, 게이트웨이 REST 아님
+        self.assertFalse([n for n in names if "ArcGIS" in n])
+        self.assertIn(("gateway/nginx/render.sh", 148), {(p, ln) for p, ln, _ in c.generic["sh.바깥서버주소"]})
+        self.edit("gateway/nginx/render.sh", "proxy_pass http://gateway/api/auth/check;", "proxy_pass http://gateway/api/auth/checkq;")
+        self.edit("gateway/nginx/render.sh", "https://server.arcgisonline.com/ArcGIS", "https://10.1.2.3/ArcGIS")
+        names = {s.name for s in self.ch("rest", inventory.Inventory(self.root))[1].sites}
+        self.assertIn("/auth/checkq", names)      # 이름을 바꾸면 따라온다(; 없이)
+        self.assertTrue([n for n in names if "ArcGIS" in n])  # 주소 숫자면(바깥 도메인 아님) 다시 REST 쪽 글
+
+    def test_rest_prefix_literal(self):
+        c = self.ch("rest")[1]
+        # ui/web/shell.js:250 fetch("/api/remote/" + name + "?" …) — 그 아래 경로 전부
+        self.assertIn(("/api/remote/*", "take", "ui/web/shell.js"), {(s.name, s.role, s.path) for s in c.sites})
+        self.assertNotIn("/api/remote", {s.name for s in c.sites})
+        self.edit("ui/web/shell.js", 'fetch("/api/remote/" + name', 'fetch("/api/remote/" , name')
+        names = {(s.name, s.path) for s in self.ch("rest", inventory.Inventory(self.root))[1].sites}
+        self.assertNotIn(("/api/remote/*", "ui/web/shell.js"), names)  # 뒤에 붙이는 + 가 없으면 머리 경로 아님
+
+    def test_route_segment_wildcard(self):
+        import channels
+        m = channels._route_match
+        self.assertTrue(m("/lang/ko.json", "/lang/:x.json"))
+        self.assertTrue(m("/panels/board/lang/en.json", "/panels/:x/lang/:x.json"))
+        self.assertTrue(m("/workers/e_busy/start", "/workers/e_:x/start"))
+        self.assertFalse(m("/lang/ko.txt", "/lang/:x.json"))
+        self.assertFalse(m("/workers/x_busy/start", "/workers/e_:x/start"))
+        self.assertFalse(m("/lang/a/ko.json", "/lang/:x.json"))  # 마디 수가 다르면 아님
+
+    def test_path_rest_tail_is_not_a_file(self):
+        names = {s.name for s in self.ch("path")[1].sites}
+        # gateway/core/ui_rules.cpp:151 path = "/logs/service" — REST /logs/service, ui/web/kit.js:876 `${base}/config/apply` — REST
+        for n in ("logs/service", "records/commands", "config/apply"):
+            self.assertNotIn(n, names)
+        self.assertIn("run/tegrastats.line", names)  # 데이터 폴더 파일은 그대로(monitor/lib/sysmon/src/module.cpp:106)
+        self.edit("gateway/core/ui_rules.cpp", 'path = "/logs/service";', 'path = "/logs/servicez";')
+        names = {s.name for s in self.ch("path", inventory.Inventory(self.root))[1].sites}
+        self.assertIn("logs/servicez", names)  # 게이트웨이 경로에 없는 글이면 파일 경로로 남는다(규칙이 REST 표를 본다)
+
+    def test_cmd_prefix_name(self):
+        import chan_cmp
+        self.assertTrue(chan_cmp._match("cmd", {"err_"}, None, "err_busy"))
+        self.assertFalse(chan_cmp._match("cmd", {"err_busy"}, None, "err_"))  # 실행 쪽 이름은 머리로 보지 않는다
+        self.assertFalse(chan_cmp._match("cmd", {"err_"}, None, "erx_busy"))
+        self.assertFalse(chan_cmp._match("cmd", {"stream.stop"}, None, "stream.stopx"))  # _ 로 끝나지 않으면 그대로
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·LD_PRELOAD·bash·g++ 가 있는 리눅스 컨테이너 필요")
+    def test_chan_hook_paths_without_open(self):
+        # 셸 [[ -e ]](stat)·mkdir -p·ln -sfn + mv -T(symlink·rename)·Python bind·os.path.exists(stat64)·listdir(opendir)·
+        # C++ ifstream/ofstream(fopen64)·execv 가 path·launch 줄을 남긴다. "."·빈 이름은 남기지 않는다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+gcc -shared -fPIC -O1 -o /tmp/chk8.so /src/dev/map/trace/chan_hook.c -ldl || exit 1
+w=$(mktemp -d); d=$(mktemp -d); cd $w
+printf '#include <fstream>
+#include <unistd.h>
+int main(){std::ifstream f("run/tegrastats.line");std::ofstream o("q8/meta.json");char*a[]={(char*)"true",0};execv("/bin/true",a);}' > m.cpp
+mkdir q8; g++ m.cpp -o m || exit 1
+export DWMAP_CHAN=$d LD_PRELOAD=/tmp/chk8.so
+bash -c '[[ -e state/workers.json.bak ]]; mkdir -p backups; ln -sfn rel current.new && mv -T current.new current'
+python3 -c 'import socket,os; s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM); s.bind("run_notify.sock"); os.path.exists("config/x8.json"); os.listdir("q8")'
+./m
+cat $d/k-* | sort -u; cd /; rm -rf $w $d
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        for v in ("state/workers.json.bak", "backups", "current.new", "current", "run_notify.sock", "config/x8.json", "q8",
+                  "run/tegrastats.line", "q8/meta.json"):
+            self.assertIn("open\tfile\t" + v + "\n", out, out)
+        self.assertIn("exec\trun\ttrue\n", out, out)
+        self.assertNotIn("open\tfile\t\n", out)
+        self.assertNotIn("open\tfile\t.\n", out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "bash·python3 가 있는 리눅스 컨테이너 필요")
+    def test_bash_env_does_not_change_start_shell(self):
+        # 셸 기록기를 붙여도 시작 셸의 재시작 시간이 그대로다(기록기가 글 전체 패턴을 명령마다 대던 판은 이 시험을 깼다:
+        # 이름 하나에 1~3 s 멈춘 사이 죽은 게이트웨이를 trap 안에서 알림 처리해 wait -n 이 못 깼다). 그리고 bash 스스로 두는
+        # SECONDS 는 cfg(바깥 설정 값)가 아니다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+d=$(mktemp -d); w=$(mktemp -d); cp -a /src/. $w/
+cd $w && DWMAP_CHAN=$d BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh timeout 200 python3 dev/test_workers.py StartShellRestarts 2>&1 | tail -1
+echo REC; cat $d/k-*sh:* 2>/dev/null; cd /; rm -rf $d $w
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertTrue(out.startswith("OK"), out)
+        rec = out.partition("REC\n")[2]
+        self.assertIn("env\tget\tWORKSPACE_GATEWAY_BIN", rec, out)
+        self.assertNotIn("SECONDS", rec)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "python3 가 있는 리눅스 컨테이너 필요(1번이 좀비를 안 거두는 컨테이너)")
+    def test_reaper_reaps_orphans(self):
+        # 컨테이너 1번(sleep infinity)은 고아 좀비를 안 거둬 kill -0 이 '산다'로 읽는다 → e2e 고장 행렬 F09 가 거짓 실패.
+        # reaper.py 아래에서는 setsid 로 띄우고 끝난 셸이 거둬져 kill -0 이 실패해야 한다(감싸개 없이는 그대로 산다 = 사보타주)
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+cat > /tmp/probe8r.sh <<'P'
+p=$(bash -c 'setsid sleep 0.3 >/dev/null 2>&1 & echo $!'); sleep 1.5; kill -0 $p 2>/dev/null && echo ALIVE || echo GONE
+P
+echo "with: $(python3 /src/dev/map/linux/reaper.py bash /tmp/probe8r.sh)"
+echo "without: $(bash /tmp/probe8r.sh)"; rm -f /tmp/probe8r.sh
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertIn("without: ALIVE", out, out)  # 감싸개 없이는 좀비가 산다고 읽힘(이 시험이 그 상황을 만든다는 확인)
+        self.assertIn("with: GONE", out, out)
+
 if __name__ == "__main__":
     unittest.main()

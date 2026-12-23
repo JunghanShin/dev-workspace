@@ -37,6 +37,21 @@ step power_set bash install/bin/workspace-power-mode 25W
 step network_apply bash install/bin/workspace-network-apply install/config/network.conf
 # 3) 제품: 묶음 → install.sh → 서비스 → 되돌리기(저장소의 e2e), 그 뒤 install.sh 나머지 명령
 step e2e_product bash dev/e2e-product.sh
+# 저장소 실행 파일(workers/replay/workspace/bin)이 libworker 0.24.0 빌드라 MANIFEST(소스 0.24.1)와 달라 e2e 가 3)에서 멈춘다
+# (결함 후보 18). 갱신·되돌리기·고장 난 갱신 길(4~6)을 지나려고 사본 셸에서만 그 판 검사를 기록으로 돌린다 — 저장소는 그대로
+# 앞 e2e 가 중간에 멈추면 /opt/e2e·e2eb·e2ec(설치·고정 키 release.pub·떠 있는 서비스)가 남는다 — 사본은 새 키로 묶음을 만들어
+# "signed by a different key" 로 거절되므로 앞 판의 자리를 걷고 간다(e2e 는 깨끗한 장비를 전제한다)
+pkill -f '/opt/e2e' 2>/dev/null; sleep 3; pkill -9 -f '/opt/e2e' 2>/dev/null; rm -rf /opt/e2e /opt/e2eb /opt/e2ec /etc/systemd/system/e2e*.service
+mkdir -p /root/e2e8 && rm -rf /root/e2e8/ws && cp -a /root/ws /root/e2e8/ws
+python3 - /root/e2e8/ws/dev/e2e-product.sh <<'PY'
+import sys
+p = sys.argv[1]; t = open(p).read()
+old = 'lw_ok || { fail "MANIFEST worker libworker version differs from the running worker"; }'
+assert old in t
+open(p, "w").write(t.replace(old, 'lw_ok || echo "e2e(dwmap): libworker version check skipped (defect candidate 18)"'))
+PY
+# 1번이 sleep infinity 라 끝난 서비스 셸이 좀비로 남아 가짜 systemctl 이 살아 있다고 읽는다(F09) → 거두미 아래서
+(cd /root/e2e8/ws && step e2e_product_past_lw python3 /src/dev/map/linux/reaper.py bash dev/e2e-product.sh)
 P=/opt/dwmap-prod; B=$(ls -d /tmp/e2e-*/dist/e2e-*.tar.gz 2>/dev/null | head -1)
 if [[ -n "$B" ]]; then
   mkdir -p /tmp/bx && tar xzf "$B" -C /tmp/bx; D=$(ls -d /tmp/bx/*/ | head -1)

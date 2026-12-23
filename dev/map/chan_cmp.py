@@ -40,7 +40,7 @@ def load(trace_dir, ours_exe=None):
         with open(f, errors="replace") as fh:
             for ln in fh:
                 p = ln.rstrip("\n").split("\t")
-                if len(p) == 3:
+                if len(p) == 3 and p[2]:  # 빈 값(끝이 / 인 경로 "dir/" 에서 기록기가 남긴 빈 이름)은 뺀다
                     rows[(p[0], p[1])].add(p[2])
     return rows, procs
 
@@ -165,6 +165,8 @@ def _match(key, static, ch, name):
         return False
     if key == "data":
         return any(s in name for s in static)
+    if key == "cmd":  # "err_" + code 처럼 머리만 글인 명령 이름
+        return name in static or any(s.endswith("_") and name.startswith(s) and len(name) > len(s) for s in static)
     return name in static
 
 

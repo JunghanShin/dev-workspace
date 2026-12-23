@@ -307,7 +307,16 @@ def ch_path(inv, C):
     c = C.add("path", "데이터 폴더 파일·소켓 경로", "channels.ch_path")
     langs = {"cpp", "py", "js", "sh", "conf", "cmake"}
     c.notes.append("시험 파일(test/·test_*.py·rest/)은 뺀다 — 가짜 파일 이름이 섞여서")
-    for f in files(inv, langs, lambda p: not is_test(p)):
+    c.notes.append("브라우저 화면 글(ui/web)은 파일을 못 연다 — `${base}/config/apply` 는 REST 주소. 다른 글의 \"/logs/service\" 처럼 "
+                   "/ 로 시작하는 글이 게이트웨이 REST 경로의 끝과 같으면 REST 주소(파일 경로 아님)")
+    rest = C.ch.get("rest")
+    rest_names = {s.name for s in rest.sites} if rest else set()
+
+    def is_route(p):
+        q = p.replace("*", ":x")
+        return any(r == "/" + q or r.endswith("/" + q) for r in rest_names)
+
+    for f in files(inv, langs, lambda p: not is_test(p) and not p.startswith("ui/web/")):
         raw = inv.read(f.path)
         t = {"cpp": strip_cpp, "py": strip_py, "js": strip_js, "sh": strip_sh}.get(f.lang, lambda x: x)(raw)
         for m in PATH_RE.finditer(t):
@@ -316,6 +325,8 @@ def ch_path(inv, C):
                 p = "*" + p  # worker_id + ".stream.sock"
             if p in ("*", "config/*", "run/*") or p.endswith(".json") and "/" not in p and p in ("package.json",):
                 continue
+            if m.group(0).startswith("/") and t[m.start() - 1:m.start()] in ('"', "'", "`") and is_route(p):
+                continue  # "/records/commands" — REST 주소
             c.take(p, f.module, f.path, _mln(t, m))
         if f.lang == "sh":
             sh_var_paths(c, f, t)
