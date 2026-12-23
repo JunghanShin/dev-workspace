@@ -12,10 +12,12 @@
   data         경로 통로에서 둘 이상 모듈이 다루는 데이터 경로 가운데, 저장소의 주인 장부(dev/test_workers.py StateOwners.OWNERS)에
                없는 것 = 주인이 적히지 않은 공유 데이터
   closed       닫힌 목록 후보: 같은 무리(매니저·워커·틀 조각)의 식구 이름을 무리 밖 파일이 둘 이상 적은 자리 — 식구를 더하면 고칠 곳
+               나머지 축: 화면 식구(패널·탭, family_lists) · 통로 이름(name_lists) · 설정 항목(setting_lists) — 위반이 아니라 같이 고칠 자리
 이 도구는 '주인이 누구여야 하나'·'어느 것이 공개여야 하나'를 정하지 않는다. 지금 그런 것을 잰다.
 """
 import ast
 import collections
+import json
 import os
 import re
 
@@ -228,7 +230,138 @@ def closed_lists(inv, groups=GROUPS):
             text = STRIP.get(f.lang, lambda x: x)(text)  # 주석에 적힌 이름(문서 가리키기)은 목록이 아니다
             hit = sorted(m for m, p in pats.items() if p.search(text))
             if len(hit) >= 2:
-                out.append((gname, f.path, len(hit), len(members), hit, is_test(f.path) or f.module == "ci" or os.path.basename(f.path).startswith("e2e")))
+                out.append((gname, f.path, len(hit), len(members), hit, _is_test_file(f)))
+    return sorted(out)
+
+
+def _is_test_file(f):
+    return is_test(f.path) or f.module == "ci" or os.path.basename(f.path).startswith("e2e")
+
+
+NAME_KINDS = ("op", "sub", "cmd", "topic", "metric", "event", "rest", "errcode")
+
+
+def name_lists(U, roles, kinds=NAME_KINDS, min_names=3):
+    """통로 이름 축의 닫힌 목록 후보: 파일 하나가 '다른 모듈 하나만 주는' 이름을 받는 쪽으로 적은 자리.
+    → [(종류←주인, 파일, 적은 이름 수, 주인이 주는 이름 수, 이름들, 시험)]. 한 파일이 그 종류의 남의 이름을 모두 합쳐 min_names 개
+    이상 적었으면 주인마다 한 줄씩 싣는다. 여럿이 주는 이름(공통 어휘)은 주인을 못 정하므로 뺀다. 받는 쪽이 쓰는 이름을 적는 것은
+    정상이므로 이것은 '이름을 더하거나 바꾸면 같이 고칠 자리'의 목록이지 위반 목록이 아니다(적은 수/주인 전체로 베낀 정도를 본다)"""
+    owner, total = {}, collections.Counter()
+    for (key, name), r in roles.items():
+        g = r["give"] | r["decl"]
+        if key in kinds and len(g) == 1:
+            owner[(key, name)] = next(iter(g))
+            total[(key, next(iter(g)))] += 1
+    per = collections.defaultdict(lambda: collections.defaultdict(set))
+    for c in U.channels.ch.values():
+        if c.key not in kinds:
+            continue
+        for s in c.sites:
+            o = owner.get((c.key, s.name))
+            m = inventory.module_of(s.path)
+            if s.role != "take" or not o or o == m or is_test(s.path) or m in ("map", "docs"):
+                continue
+            per[(c.key, s.path)][o].add(s.name)
+    out = []
+    for (key, path), d in per.items():
+        for o, names in d.items():
+            if sum(len(v) for v in d.values()) >= min_names:
+                out.append((f"{key}←{o}", path, len(names), total[(key, o)], sorted(names), False))
+    return sorted(out)
+
+
+def _siblings(inv, prefix, files):
+    """prefix 바로 아래 식구 이름 → 식구 자리(폴더는 '/'로 끝남). files=True 면 .js 파일이 식구, 아니면 폴더가 식구"""
+    out = {}
+    for f in inv.ours():
+        if not f.path.startswith(prefix):
+            continue
+        rest = f.path[len(prefix):]
+        if files and "/" not in rest and rest.endswith(".js"):
+            out[rest[:-3]] = f.path
+        elif not files and "/" in rest:
+            out[rest.split("/")[0]] = prefix + rest.split("/")[0] + "/"
+    return out
+
+
+# 화면 식구: 이름이 흔한 낱말(logs·settings…)이라 화면 폴더 안에서 따옴표 친 글자로 적힌 것만 본다
+UI_FAMILIES = {"panels": ("ui/web/", "ui/web/panels/", False), "tabs": ("ui/web/", "ui/web/panels/workspace/tabs/", True)}
+
+
+def family_lists(inv, families=UI_FAMILIES):
+    """화면 식구(패널·탭) 이름을 식구 밖 파일이 둘 이상 적은 자리 → closed_lists 와 같은 모양"""
+    out = []
+    for gname, (scope, prefix, files) in families.items():
+        members = _siblings(inv, prefix, files)
+        pats = {n: re.compile(r"[\"'`]" + re.escape(n) + r"[\"'`]") for n in members}
+        for f in inv.ours():
+            if not f.path.startswith(scope) or any(f.path.startswith(p) for p in members.values()) or f.lang in ("md", "svg", "json"):
+                continue
+            try:
+                text = STRIP.get(f.lang, lambda x: x)(inv.read(f.path))
+            except (OSError, UnicodeDecodeError):
+                continue
+            hit = sorted(n for n, p in pats.items() if p.search(text))
+            if len(hit) >= 2:
+                out.append((gname, f.path, len(hit), len(members), hit, _is_test_file(f)))
+    return sorted(out)
+
+
+def _field_keys(doc):
+    """설정 폼 선언({"groups": [{"fields": [{"key": …}]}]})의 항목 이름. 다른 것 안에 든 선언(worker-types.json 의 config_schema)도 찾는다"""
+    out = []
+    if isinstance(doc, dict):
+        for g in doc.get("groups") or [] if isinstance(doc.get("groups"), list) else []:
+            if isinstance(g, dict) and isinstance(g.get("fields"), list):
+                out += [f["key"] for f in g["fields"] if isinstance(f, dict) and isinstance(f.get("key"), str)]
+        for v in doc.values():
+            out += _field_keys(v)
+    elif isinstance(doc, list):
+        for v in doc:
+            out += _field_keys(v)
+    return list(dict.fromkeys(out))
+
+
+def setting_lists(inv, min_names=3):
+    """설정 항목 축: 설정 폼 선언 파일의 항목 이름을 다른 파일이 min_names 개 이상(항목이 그보다 적으면 전부) 적은 자리 —
+    항목을 더하거나 이름을 바꾸면 같이 고칠 곳. → closed_lists 와 같은 모양, 무리 이름은 'set:<선언 파일>'(코드가 적음) 또는
+    'setcopy:<선언 파일>'(다른 선언 파일이 같은 항목을 또 듦 = 사본).
+    코드 파일은 제 모듈이 선언한 항목 이름을 빼고 센다(두 모듈이 같은 이름의 설정을 따로 가진 것은 목록이 아니다)"""
+    decl = {}
+    for f in inv.ours():
+        if f.lang != "json" or f.module in ("map", "docs"):
+            continue
+        try:
+            keys = _field_keys(json.loads(inv.read(f.path)))
+        except (OSError, ValueError):
+            continue
+        if len(keys) >= 2:
+            decl[f.path] = (f.module, keys)
+    own = collections.defaultdict(set)
+    for mod, keys in decl.values():
+        own[mod] |= set(keys)
+    texts = {}
+    for f in inv.ours():
+        if f.path in decl or f.module in ("map", "docs") or f.lang in ("md", "svg") or "/lang/" in f.path:
+            continue
+        try:
+            texts[f.path] = (f, STRIP.get(f.lang, lambda x: x)(inv.read(f.path)))
+        except (OSError, UnicodeDecodeError):
+            continue
+    out = []
+    for src, (smod, keys) in decl.items():
+        need = min(min_names, len(keys))
+        for other, (omod, okeys) in decl.items():
+            hit = sorted(set(keys) & set(okeys))
+            if other > src and len(hit) >= min(need, len(okeys)):  # 쌍마다 한 번, 작은 쪽 항목 수에 맞춘다
+                out.append((f"setcopy:{src}", other, len(hit), len(keys), hit, False))
+        pats = {k: re.compile(r"(?<![\w-])" + re.escape(k) + r"(?![\w-])") if k.isupper()  # 환경 변수 꼴은 맨글자로, 그 밖은 따옴표 친 글자로
+                else re.compile(r"[\"'`]" + re.escape(k) + r"[\"'`]") for k in keys}
+        for path, (f, text) in texts.items():
+            mine = own[f.module] if f.module != smod else set()
+            hit = sorted(k for k, p in pats.items() if k not in mine and p.search(text))
+            if len(hit) >= need:
+                out.append((f"set:{src}", path, len(hit), len(keys), hit, _is_test_file(f)))
     return sorted(out)
 
 
@@ -242,7 +375,8 @@ def measure(U=None, inv=None):
     return {"U": U, "edges": edges, "entries": entries(U, edges), "internal": internal_uses(U, edges), "cycles": cycles(edges),
             "deps": deps(edges), "seams": sm, "seam_hows": sm_hows,
             "upward": upward(edges), "roles": roles, "multi_give": mg, "multi_give_count": mg_count,
-            "data": shared_data(roles, owners_ledger(inv.root)), "closed": closed_lists(inv)}
+            "data": shared_data(roles, owners_ledger(inv.root)), "closed": closed_lists(inv),
+            "names": name_lists(U, roles), "families": family_lists(inv), "settings": setting_lists(inv)}
 
 
 def module_rows(m):
@@ -324,6 +458,18 @@ def report(verbose=False):
     out.append(f"닫힌 목록 후보(무리 밖 파일이 식구 이름을 둘 이상 적음) {len(cl)} — 제품 코드 {len(prod)} · 시험·CI {len(cl) - len(prod)}")
     for gname, path, n, total, hit, test in cl:
         out.append(f"   {'시험' if test else '제품'} {gname:9s} {n}/{total}  {path}" + (f"  ({' '.join(hit)})" if verbose else ""))
+    for title, key, note in (("화면 식구(패널·탭) 이름을 식구 밖 화면 파일이 둘 이상 적음", "families", ""),
+                             ("통로 이름(op·sub·cmd·topic·metric·event·rest·errcode)을 다른 모듈 파일이 적음", "names", " — 한 파일이 그 종류의 남의 이름을 3개 이상(주인마다 한 줄, 적은 수/주인 전체)"),
+                             ("설정 항목 이름을 선언 파일 밖에서 3개 이상 적음", "settings", " — 선언 파일은 groups·fields·key 꼴만, set=코드가 적음 · setcopy=선언 사본")):
+        rows_ = m[key]
+        prod_ = [c for c in rows_ if not c[5]]
+        out.append(f"닫힌 목록 후보 — {title} {len(rows_)}{note} (제품 {len(prod_)} · 시험 {len(rows_) - len(prod_)})")
+        for gname, path, n, total, hit, test in rows_:
+            if verbose or not test:
+                where = ""
+                if gname.startswith("set"):
+                    where = " [같은 모듈]" if inventory.module_of(gname.split(":", 1)[1]) == inventory.module_of(path) else " [다른 모듈]"
+                out.append(f"   {'시험' if test else '제품'} {gname}  {n}/{total}  {path}{where}" + (f"  ({' '.join(hit)})" if verbose else ""))
     if verbose:
         out.append("")
         out.append("모듈마다 밖에서 쓰는 입구 파일:")

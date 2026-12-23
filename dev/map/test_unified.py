@@ -1816,6 +1816,69 @@ class Stage1(unittest.TestCase):
             self.assertEqual(got, [("managers", "dev/test_all.py", 2, True), ("managers", "ui/web/over.js", 2, False)])
             self.assertEqual(contract.owners_ledger(d), {"users.json", "peers.json"})
 
+    def test_contract_name_lists(self):
+        # 통로 이름 축: 한 파일이 '다른 모듈 하나만 주는' 이름을 그 종류로 3개 이상 적으면 주인마다 한 줄
+        import contract
+        gw, gw2, mgr, ui = "gateway/core/routes.cpp", "gateway/src/x.cpp", "manager/src/app.cpp", "ui/web/o.js"
+        flt, lw = "managers/fault/lib/fault/src/module.cpp", "workers/_template/lib/libworker/src/host.cpp"
+        sites = [("op", n, "give", mgr) for n in "abcd"] + [("op", n, "take", gw) for n in "abc"] + [("op", n, "take", gw2) for n in "ab"]
+        sites += [("op", n, "take", mgr) for n in "abc"]  # 제 이름을 제가 받는 것
+        sites += [("op", n, "take", "gateway/test/test_core.cpp") for n in "abcd"]  # 시험
+        sites += [("cmd", "f1", "give", flt), ("cmd", "f2", "decl", flt), ("cmd", "g1", "give", lw)] + [("cmd", n, "take", ui) for n in ("f1", "f2", "g1")]
+        sites += [("errcode", "bad", "give", mgr), ("errcode", "bad", "give", gw), ("errcode", "e1", "give", gw), ("errcode", "e2", "give", gw)]
+        sites += [("errcode", n, "take", ui) for n in ("bad", "e1", "e2")]  # 여럿이 주는 bad 는 주인이 없어 2개뿐
+        sites += [("env", n, "give", mgr) for n in "xyz"] + [("env", n, "take", ui) for n in "xyz"]  # 이 축이 아닌 종류
+        U = self._u({}, [], sites)
+        got = contract.name_lists(U, contract.chan_roles(U))
+        self.assertEqual(got, [("cmd←libworker", ui, 1, 1, ["g1"], False), ("cmd←m.fault", ui, 2, 2, ["f1", "f2"], False),
+                               ("op←manager", gw, 3, 4, ["a", "b", "c"], False)])
+
+    def test_contract_family_and_setting_lists(self):
+        import contract
+        form = lambda *keys: json.dumps({"groups": [{"fields": [{"key": k} for k in keys]}]})
+        with tempfile.TemporaryDirectory() as d:
+            files = {
+                "ui/web/panels/board/panel.js": 'go("auto"); go("workspace");\n',  # 식구 자신
+                "ui/web/panels/auto/panel.js": "x;\n",
+                "ui/web/panels/workspace/panel.js": 'const TABS = [["overview", 1], ["logs", 2]];\n',
+                "ui/web/panels/workspace/tabs/overview.js": 'open("logs"); open("overview");\n',  # 식구 자신
+                "ui/web/panels/workspace/tabs/logs.js": "x;\n",
+                "ui/web/shell.js": 'if (p.id === "auto") x(); // "board"\ngo("workspace");\n',  # board 는 주석
+                "ui/web/kit.js": 'x("board"); logs; overview;\n',  # 하나뿐, 따옴표 없는 낱말
+                "gateway/src/s.cpp": 'const char* a = "board"; const char* b = "auto"; const char* c = "logs"; const char* e = "overview";\n',  # 화면 밖
+                "install/config/workspace-settings.json": form("WORKSPACE_A", "WORKSPACE_B", "WORKSPACE_C"),
+                "install/config/workspace.env": "WORKSPACE_A=1\nWORKSPACE_B=2\nWORKSPACE_C=3\n",
+                "gateway/src/server.cpp": 'getenv("WORKSPACE_A"); getenv("WORKSPACE_B"); getenv("WORKSPACE_C");\n',
+                "gateway/src/one.cpp": 'getenv("WORKSPACE_A"); getenv("WORKSPACE_B"); // WORKSPACE_C\n',
+                "gateway/test/test_s.cpp": 'getenv("WORKSPACE_A"); getenv("WORKSPACE_B"); getenv("WORKSPACE_C");\n',
+                "workers/replay/lib/replay/schema.json": form("dir", "keep_days"),
+                "workers/replay/workspace/worker-types.json": json.dumps({"types": [{"config_schema": json.loads(form("dir", "keep_days", "extra"))}]}),
+                "workers/replay/lib/replay/src/module.cpp": 'read(c, "dir"); read(c, "keep_days"); int extra; int dir;\n',
+                "managers/mission/worker-types.json": json.dumps([{"config_schema": json.loads(form("dir", "keep_days", "max_mb"))}]),
+                "managers/mission/lib/mission/src/module.cpp": 'read(cfg, "dir"); read(cfg, "keep_days"); int mission;\n',  # 제 모듈이 선언한 같은 이름
+                "managers/fault/lib/fault/src/module.cpp": 'read(c, "dir"); read(c, "keep_days");\n',  # 선언 없이 남의 항목 이름을 적음
+                "managers/fault/one.json": json.dumps({"groups": [{"fields": [{"key": "only"}]}]}),  # 항목 하나는 선언으로 안 봄
+            }
+            for rel, text in files.items():
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                open(os.path.join(d, rel), "w").write(text)
+            subprocess.run(["git", "init", "-q", d], check=True)
+            subprocess.run(["git", "-C", d, "add", "-A"], check=True)
+            inv = inventory.Inventory(root=d)
+            self.assertEqual([c[:5] for c in contract.family_lists(inv)],
+                             [("panels", "ui/web/shell.js", 2, 3, ["auto", "workspace"]),
+                              ("tabs", "ui/web/panels/workspace/panel.js", 2, 2, ["logs", "overview"])])
+            got = [(g, p, n, t, test) for g, p, n, t, _h, test in contract.setting_lists(inv)]
+            ws, sch, wt, rec = ("install/config/workspace-settings.json", "workers/replay/lib/replay/schema.json",
+                                "workers/replay/workspace/worker-types.json", "managers/mission/worker-types.json")
+            self.assertEqual(got, [
+                ("set:" + ws, "gateway/src/server.cpp", 3, 3, False), ("set:" + ws, "gateway/test/test_s.cpp", 3, 3, True),
+                ("set:" + ws, "install/config/workspace.env", 3, 3, False),  # 둘만 적은 one.cpp(셋째는 주석)는 빠진다
+                ("set:" + sch, "managers/fault/lib/fault/src/module.cpp", 2, 2, False),  # mission 은 제 선언의 이름이라 빠진다
+                ("set:" + sch, "workers/replay/lib/replay/src/module.cpp", 2, 2, False),  # worker-types 의 3개 중 2개(따옴표 없는 extra)는 모자람
+                ("setcopy:" + rec, sch, 2, 3, False),  # 같은 이름을 든 선언끼리(사본인지 동명인지는 사람이 본다). 3개짜리끼리 2개 겹침은 모자람
+                ("setcopy:" + sch, wt, 2, 2, False)])
+
     def test_contract_on_this_repo(self):
         # 이 저장소: 공개 자리 밖 끌어 쓰기·순환·위로 기댐 0, 끼우는 자리는 틀 라이브러리·화면 셸에서만, 주인 장부 8
         import contract
@@ -1827,6 +1890,16 @@ class Stage1(unittest.TestCase):
         self.assertEqual(sum(1 for d in state if d[2]), 8)
         self.assertEqual(len(contract.owners_ledger(ROOT)), 8)
         self.assertEqual([c[1] for c in m["closed"] if not c[5]], ["ui/web/panels/workspace/tabs/overview.js", "workers/_template/CMakeLists.txt"])
+        self.assertEqual([(c[0], c[1], c[2], c[3]) for c in m["families"]],
+                         [("panels", "ui/web/shell.js", 2, 3), ("tabs", "ui/web/panels/workspace/panel.js", 6, 6)])
+        names = {(c[0], c[1]): (c[2], c[3]) for c in m["names"]}
+        self.assertEqual(names[("op←manager", "gateway/core/routes.cpp")], (17, 21))
+        self.assertEqual(names[("sub←manager", "managers/record/lib/record/core/src/platform.cpp")], (3, 3))
+        self.assertEqual(collections.Counter(c[0].split("←")[0] for c in m["names"]), {"rest": 6, "op": 3, "cmd": 2, "errcode": 2, "sub": 1})
+        ws = "set:install/config/workspace-settings.json"
+        self.assertEqual(sorted(c[1] for c in m["settings"] if c[0] == ws and c[2] == 9),
+                         ["gateway/src/server.cpp", "install/config/workspace.env", "workspace-start.sh"])
+        self.assertEqual(sum(1 for c in m["settings"] if c[0].startswith("setcopy:")), 4)
         rows = {r["module"]: r for r in contract.module_rows(m)}
         self.assertEqual(len(rows["libworker"]["users"]), 15)
         self.assertEqual(rows["gateway"]["uses"], ["libworker"])
