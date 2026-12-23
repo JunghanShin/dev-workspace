@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 SRC_PREFIXES = ("/src/",)  # 컨테이너 마운트 경로 — 저장소 상대 경로로 바꾼다
+TOOL_PREFIX = "dev/map/"  # 지도 도구 자체(정적 지도에 넣지 않는 폴더)
 
 
 _REPO_FILES = None
@@ -224,7 +225,12 @@ class NodeIndex:
                 continue
             self.by[n["file"]].append((n["line"], n["end"], nid))
             if n.get("mangled"):
-                self.mangled[n["mangled"]] = nid
+                self.mangled[n["mangled"]] = (n["file"], nid)
+
+    def by_mangled(self, path, mangled):
+        """줄로 못 찾을 때 링크 이름으로 — 같은 파일의 노드일 때만(다른 파일의 같은 이름 `main` 에 붙이지 않는다)"""
+        hit = self.mangled.get(mangled)
+        return hit[1] if hit and hit[0] == path else None
 
     def at(self, path, line):
         best = None
@@ -299,8 +305,10 @@ def compare_cpp(g, sym, canon=lambda p: p):
             return None, "outside"  # 표준 라이브러리 헤더·libc 안(std::thread·std::function 불러주기 등)
         if _static_init(s):
             return None, "static_init"  # 전역 객체 초기화(시험 등록 매크로 등) — 정적은 함수 밖 초기화를 노드로 안 둠
+        if rel.startswith(TOOL_PREFIX):
+            return None, "tool"  # 판 도구 코드(dev/map 탐침 워커 등) — 지도 밖, 그 안에서 부른 저장소 함수는 callee 로만 센다
         rel = canon(rel)
-        nid = idx.at(rel, s[3]) or idx.mangled.get(s[0])
+        nid = idx.at(rel, s[3]) or idx.by_mangled(rel, s[0])
         if nid is None:
             mk = _member_kind(s[1])
             if mk in ("ctor", "dtor", "assign"):

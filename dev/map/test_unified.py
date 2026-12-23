@@ -9,9 +9,11 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -950,6 +952,25 @@ class Round9(unittest.TestCase):
         s = trace_cmp.compare_cpp(g, rows(False))
         self.assertEqual(s["run_only"], 1)
 
+    def test_tool_site_is_not_a_repo_node(self):
+        # 판 도구 코드(dev/map 탐침 워커)의 main 이 링크 이름만 같은 저장소 다른 파일의 main 에 붙지 않는다 — 부른 저장소 함수는 돈 것으로
+        import callgraph
+        import trace_cmp
+        g = callgraph.Graph()
+        g.node("M", name="main", file="workers/replay/test/test_worker.cpp", line=1, end=9, module="m", lang="cpp", mangled="main",
+               kind="FUNCTION_DECL")
+        g.node("R", name="run", file="x/host.cpp", line=20, end=30, module="m", lang="cpp", mangled="_ZR", kind="FUNCTION_DECL")
+        rows = {"rows": [{"callee": ["_ZR", "run()", "/src/x/host.cpp", 21],
+                          "site": ["main", "main", "/src/dev/map/linux/probe_worker/main.cpp", 42], "procs": 1}], "procs": {"t": 1}}
+        s = trace_cmp.compare_cpp(g, rows)
+        self.assertEqual((s["run_only"], s["shapes"].get("site.tool")), (0, 1), s)
+        self.assertNotIn("R", s["unran"])
+        self.assertIn("M", s["unran"])
+        # 같은 파일이면 링크 이름으로 찾는다(줄이 범위 밖인 정의)
+        rows["rows"][0]["site"] = ["main", "main", "/src/workers/replay/test/test_worker.cpp", 99]
+        s = trace_cmp.compare_cpp(g, rows)
+        self.assertEqual(s["run_only"], 1, s)
+
     @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·readelf 가 있는 리눅스 컨테이너 필요")
     def test_inlined_build_detected(self):
         # -O2 계측은 인라인 빌드로, 기록 판의 -fno-inline 을 더하면(func_env.sh 의 NOINL) 아니게, -O0 도 아니게
@@ -1059,6 +1080,87 @@ pgrep -f 'sleep 333' >/dev/null && echo LEFT || echo CLEAN; rm -f /tmp/r9r.sh
         out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
         self.assertIn("rc=0", out, out)
         self.assertIn("CLEAN", out, out)
+
+
+class Round10(unittest.TestCase):
+    """10차: 부르는 곳은 있는데 안 지나던 길을 지나게 하는 판 도구(고장 넣기·sh 감싸개·알림 받기·탐침 워커)"""
+
+    def test_notify_sink_prints_first_watchdog_only(self):
+        d = tempfile.mkdtemp(prefix="r10n", dir="/tmp")
+        sock = os.path.join(d, "n.sock")
+        p = subprocess.Popen([sys.executable, os.path.join(HERE, "linux", "notify_sink.py"), sock, "2"], stdout=subprocess.PIPE, text=True)
+        try:
+            for _ in range(50):
+                if os.path.exists(sock):
+                    break
+                time.sleep(0.05)
+            c = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            for m in (b"READY=1 id=x", b"WATCHDOG=1 id=x a_q=1", b"WATCHDOG=1 id=x a_q=2"):
+                c.sendto(m, sock)
+            c.close()
+            out = p.communicate(timeout=10)[0]
+        finally:
+            p.kill() if p.poll() is None else None
+            shutil.rmtree(d, ignore_errors=True)
+        self.assertEqual(out.strip().splitlines(), ["WATCHDOG=1 id=x a_q=1"], out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·LD_PRELOAD 가 있는 리눅스 컨테이너 필요")
+    def test_fault_poll_fails_only_named_thread(self):
+        # 이름이 맞는 스레드의 poll 만 정한 시간 뒤 -1·ENOMEM, 다른 스레드는 그대로
+        box = os.environ["DWMAP_DOCKER"]
+        prog = r"""
+#include <errno.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <unistd.h>
+static void* run(void* name) {
+    pthread_setname_np(pthread_self(), (const char*)name);
+    int fails = 0;
+    for (int i = 0; i < 30; ++i) if (poll(NULL, 0, 10) < 0 && errno == ENOMEM) ++fails;
+    printf("%s fails=%d\n", (const char*)name, fails > 0);
+    return NULL;
+}
+int main(void) {
+    pthread_t a, b;
+    pthread_create(&a, NULL, run, "victim"); pthread_join(a, NULL);
+    pthread_create(&b, NULL, run, "other"); pthread_join(b, NULL);
+    return 0;
+}
+"""
+        sh = """T=$(mktemp -d); cat > $T/p.c
+gcc -O1 -o $T/p $T/p.c -lpthread && gcc -shared -fPIC -O1 -o $T/f.so /src/dev/map/trace/fault_poll.c -ldl -lpthread || exit 1
+LD_PRELOAD=$T/f.so DWMAP_FAULT_THREAD=victim DWMAP_FAULT_AFTER_MS=50 $T/p; rm -rf $T"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-c", sh], input=prog, capture_output=True, text=True).stdout
+        self.assertIn("victim fails=1", out, out)
+        self.assertIn("other fails=0", out, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·bash 가 있는 리눅스 컨테이너 필요")
+    def test_sh_wrapper_runs_bash_that_reads_bash_env(self):
+        # /bin/sh 자리 감싸개로 띄운 스크립트는 bash(POSIX 판 아님)라 BASH_ENV 를 읽는다 — 셸 기록기가 dash 시험을 본다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""T=$(mktemp -d); gcc -O1 -o $T/sh /src/dev/map/trace/sh_as_bash.c || exit 1
+echo 'echo envread' > $T/env.sh; printf '#!%s\necho "v=${BASH_VERSION:+bash} p=$(set -o | grep -c "posix *on")"\n' $T/sh > $T/s; chmod +x $T/s
+BASH_ENV=$T/env.sh $T/s; rm -rf $T"""
+        out = subprocess.run(["docker", "exec", box, "bash", "-c", sh], capture_output=True, text=True).stdout
+        self.assertIn("envread", out, out)
+        self.assertIn("v=bash p=0", out, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "g++·cmake 가 있는 리눅스 컨테이너 필요")
+    def test_probe_worker_takes_base_defaults(self):
+        # 탐침 워커: 덮어쓰지 않은 모듈의 reconfigure 기본(거절)·출력 단계 지표가 heartbeat 에 실린다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""T=$(mktemp -d); B=$T/b
+cmake -S /src/dev/map/linux/probe_worker -B $B -DCMAKE_BUILD_TYPE=Debug >/dev/null 2>&1 && cmake --build $B -j4 >/dev/null 2>&1 || { echo build-failed; exit 1; }
+python3 /src/dev/map/linux/notify_sink.py $T/n.sock 6 > $T/n.out & k=$!; sleep 0.5
+printf '{"id": "probet", "config": {"plain": {}, "probe": {}}}\n' > $T/c.json
+env -u WORKSPACE_DATA WORKSPACE_NOTIFY_SOCKET=$T/n.sock $B/probe-worker --config $T/c.json > $T/o 2>&1 & p=$!; sleep 2.5
+printf '{"id": "probet", "config_version": 1, "config": {"plain": {"x": 1}, "probe": {}}}\n' > $T/c.json; kill -HUP $p; sleep 1
+kill -TERM $p; wait $p; echo "rc=$?"; wait $k; cat $T/o $T/n.out; rm -rf $T"""
+        out = subprocess.run(["docker", "exec", box, "bash", "-c", sh], capture_output=True, text=True, timeout=900).stdout
+        self.assertIn("rc=0", out, out)
+        self.assertIn("plain: cannot apply without restart", out, out)
+        self.assertRegex(out, r"probe_tx_q_max=\d", out)
 
 if __name__ == "__main__":
     unittest.main()
