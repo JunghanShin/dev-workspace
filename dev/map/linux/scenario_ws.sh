@@ -6,6 +6,7 @@
 # autow 가 받는 example 주제 정의에 없는 필드를 요구(input_mismatch), autow 의 uses 명령을 source.reset 만 두어 표에는 올라가되
 # peer.set_rate 가 넘기는 source.set_rate 는 mission 이 거부(command_forbidden), 실행 파일 없는 워커 noexe(payload 켜기 실패 module_power_failed).
 set -u
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 판 안 빌드도 계측판으로(아래 통로 기록기 뒤에 한 번 더)
 RUN=$1; MODE=${2:-development}
 C=/out/chan-$RUN; D=/home/tester/wsdata-$RUN
 rm -rf "$C" "$D"; mkdir -p "$C"
@@ -39,12 +40,14 @@ p = "/out/ws/manager/bin/BUILD"; t = open(p).read()
 m = re.search(r"[0-9a-f]{64}", t)
 open(p, "w").write(t[:m.start()] + ("0" if t[m.start()] != "0" else "1") + t[m.start() + 1:])
 PY
-# io 는 실행 파일에 박힌다: 바꾼 uses 로 따로 빌드한 autow(/out/build/autow-mis, 계측 없음)가 있으면 그것으로(input_mismatch)
-# 바꾼 io 로 다시 빌드(바뀐 것만)
-cmake --build /out/build/autow-mis -j4 --target example-worker > /out/build/autow-mis.build.log 2>&1 || echo "autow-mis build failed" >&2
-if [[ -x /out/build/autow-mis/example-worker ]]; then
-  ln -sf /out/build/autow-mis/example-worker $W/build/example-worker
-  ln -sf /out/build/autow-mis/example-worker $W/build/native/install/bin/example-worker
+# io 는 실행 파일에 박힌다: 바꾼 uses 로 따로 빌드한 autow(${DWMAP_BUILD:-/out/build}/autow-mis)가 있으면 그것으로(input_mismatch)
+# 바꾼 io 로 다시 빌드(바뀐 것만). 빌드 폴더가 없으면(계측 판 DWMAP_BUILD 처음) 사본 autow 로 설정부터
+[[ -f ${DWMAP_BUILD:-/out/build}/autow-mis/CMakeCache.txt ]] || cmake -S /out/ws/workers/autow -B ${DWMAP_BUILD:-/out/build}/autow-mis \
+  -DWORKER_WORKSPACE=ON -DCMAKE_BUILD_TYPE=Debug > ${DWMAP_BUILD:-/out/build}/autow-mis.cfg.log 2>&1
+cmake --build ${DWMAP_BUILD:-/out/build}/autow-mis -j4 --target example-worker > ${DWMAP_BUILD:-/out/build}/autow-mis.build.log 2>&1 || echo "autow-mis build failed" >&2
+if [[ -x ${DWMAP_BUILD:-/out/build}/autow-mis/example-worker ]]; then
+  ln -sf ${DWMAP_BUILD:-/out/build}/autow-mis/example-worker $W/build/example-worker
+  ln -sf ${DWMAP_BUILD:-/out/build}/autow-mis/example-worker $W/build/native/install/bin/example-worker
 fi
 gcc -shared -fPIC -O1 -o /tmp/chan_hook.so /src/dev/map/trace/chan_hook.c -ldl
 mkdir -p "$D/config/tls"
@@ -56,21 +59,22 @@ WORKSPACE_MAPS=on
 WORKSPACE_MAPS_ONLINE=off
 EOF
 export DWMAP_CHAN=$C LD_PRELOAD=/tmp/chan_hook.so PYTHONPATH=/src/dev/map/trace/chanpy BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh \
-       WORKSPACE_MANAGER_BIN=/out/build/manager/process-manager WORKSPACE_GATEWAY_BIN=/out/build/gateway/gateway WORKSPACE_DATA=$D \
+       WORKSPACE_MANAGER_BIN=${DWMAP_BUILD:-/out/build}/manager/process-manager WORKSPACE_GATEWAY_BIN=${DWMAP_BUILD:-/out/build}/gateway/gateway WORKSPACE_DATA=$D \
        WORKSPACE_LOG_FORMAT=json WORKSPACE_REST_CONNECT_TIMEOUT=3 WORKSPACE_REST_RESPONSE_TIMEOUT=30 \
        WORKSPACE_UI_REFRESH_MS=1500 WORKSPACE_UI_MEDIA_URL=/media/{path}/ WORKSPACE_ALLOWED_HOSTS=127.0.0.1,localhost \
        WORKSPACE_AUTH=on
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 함수 실행 기록 판
 # 로그인 켠 판: 시험 계정 하나(maintainer)와 토큰 하나를 이 판 데이터 폴더에만(값은 파일로만, 찍지 않음)
 umask 077
 pw=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
-printf '%s\n%s\n' "$pw" "$pw" | /out/build/gateway/gateway user add dwmap maintainer >/dev/null 2>&1
+printf '%s\n%s\n' "$pw" "$pw" | ${DWMAP_BUILD:-/out/build}/gateway/gateway user add dwmap maintainer >/dev/null 2>&1
 printf '%s' "$pw" > "$D/.dwmap_pw"; unset pw
 # 두 번째 계정은 인증 앱(TOTP)을 켜 둔다 → 비밀번호만으로 로그인하면 otp_required
 pw=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
-printf '%s\n%s\n' "$pw" "$pw" | /out/build/gateway/gateway user add dwmapotp viewer >/dev/null 2>&1
-/out/build/gateway/gateway user totp dwmapotp >/dev/null 2>&1
+printf '%s\n%s\n' "$pw" "$pw" | ${DWMAP_BUILD:-/out/build}/gateway/gateway user add dwmapotp viewer >/dev/null 2>&1
+${DWMAP_BUILD:-/out/build}/gateway/gateway user totp dwmapotp >/dev/null 2>&1
 printf '%s' "$pw" > "$D/.dwmap_pw2"; unset pw
-/out/build/gateway/gateway token add dwmap dwmapremote 2>/dev/null > "$D/.dwmap_tok"
+${DWMAP_BUILD:-/out/build}/gateway/gateway token add dwmap dwmapremote 2>/dev/null > "$D/.dwmap_tok"
 umask 022
 # 컨테이너에 curl 이 없다 — 작은 Python(토큰으로)
 http() { python3 - "$D/.dwmap_tok" "$@" <<'PY'

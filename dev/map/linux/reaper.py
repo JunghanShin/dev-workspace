@@ -6,6 +6,7 @@
 
     python3 reaper.py <명령> [인자…]   → 명령의 종료 코드
 자식 거두미(PR_SET_CHILD_SUBREAPER)로 서서 명령 아래에서 고아가 된 프로세스를 모두 거둔다.
+명령이 끝난 뒤 남은 고아는 TERM(10 s) → KILL 로 내리고 거둔 다음 명령의 종료 코드로 끝난다.
 """
 import ctypes
 import os
@@ -25,15 +26,54 @@ def main(argv):
     if main_pid == 0:
         os.execvp(argv[0], argv)
     rc = None
-    while True:
+    while rc is None:
         try:
             pid, status = os.wait()
         except ChildProcessError:
             break
         if pid == main_pid:
             rc = os.waitstatus_to_exitcode(status)
-            # 남은 자식(서비스로 띄운 것)은 계속 거둔다 — 더 없으면 끝
+    # 명령이 끝났는데 남은 것(중간에 실패한 e2e 가 띄워 둔 서비스 등)은 이 아래로 넘어온 고아 — 내리고 거둔다.
+    # 남겨 두면 다음 판의 pgrep·포트·고정 키를 흐린다(이 감싸개 아래 판은 깨끗한 장비를 전제한다)
+    import signal
+    import time
+    for sig, wait_s in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        left = _children()
+        if not left:
+            break
+        for p in left:
+            try:
+                os.kill(p, sig)
+            except ProcessLookupError:
+                pass
+        t0 = time.time()
+        while _children() and time.time() - t0 < wait_s:
+            try:
+                os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            time.sleep(0.1)
+    while True:
+        try:
+            os.wait()
+        except ChildProcessError:
+            break
     return 0 if rc is None else (rc if rc >= 0 else 128 - rc)
+
+
+def _children():
+    me = os.getpid()
+    out = []
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                with open(f"/proc/{d}/stat") as fh:
+                    st = fh.read().rsplit(")", 1)[1].split()
+                if int(st[1]) == me and st[0] != "Z":
+                    out.append(int(d))
+            except (OSError, IndexError, ValueError):
+                pass
+    return out
 
 
 if __name__ == "__main__":

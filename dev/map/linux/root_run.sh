@@ -4,11 +4,13 @@
 #   보드 팬(가짜 hwmon 을 /sys/class/hwmon 에 bind — 그 뒤 round8_run.sh 의 sysmon 이 fan_pct·fan_rpm 을 낸다).
 #   docker exec dwmap-r8 bash /src/dev/map/linux/root_run.sh      → /out/chan-root, 결과 줄은 /out/root_run.log
 set -u
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 판 안 빌드도 계측판으로(아래 통로 기록기 뒤에 한 번 더)
 C=/out/chan-root; LOG=/out/root_run.log
 rm -rf "$C"; mkdir -p "$C"; chmod 777 "$C"; : > "$LOG"
 gcc -shared -fPIC -O1 -o /tmp/chan_hook8.so /src/dev/map/trace/chan_hook.c -ldl
 export DWMAP_CHAN=$C LD_PRELOAD=/tmp/chan_hook8.so PYTHONPATH=/src/dev/map/trace/chanpy PYTHONDONTWRITEBYTECODE=1 \
        BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 함수 실행 기록 판
 say() { echo "$*" | tee -a "$LOG"; }
 rm -rf /root/cg && cp -a /src /root/cg && cd /root/cg || exit 2
 (timeout 900 bash dev/cgroup-check.sh > /out/cgroup-check.log 2>&1; say "cgroup-check rc=$? $(tail -1 /out/cgroup-check.log | cut -c1-160)")

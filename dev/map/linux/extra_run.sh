@@ -3,6 +3,7 @@
 # 컨테이너 dwmap 안 일반 계정으로, 저장소 사본(/tmp/wsx)에서. 기록은 /out/chan-extra, 결과 줄은 표준 출력.
 #   docker exec -u tester dwmap bash /src/dev/map/linux/extra_run.sh
 set -u
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 판 안 빌드도 계측판으로(아래 통로 기록기 뒤에 한 번 더)
 C=/out/chan-extra; X=/tmp/wsx
 rm -rf $C $X /tmp/wsx-d1 /tmp/wsx-d2; mkdir -p $C
 cp -a /src $X && cd $X || exit 2
@@ -10,6 +11,7 @@ git config --global --add safe.directory '*'
 gcc -shared -fPIC -O1 -o /tmp/chx.so /src/dev/map/trace/chan_hook.c -ldl || exit 2
 export DWMAP_CHAN=$C LD_PRELOAD=/tmp/chx.so PYTHONPATH=/src/dev/map/trace/chanpy PYTHONDONTWRITEBYTECODE=1 \
        BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 함수 실행 기록 판
 step() { n=$1; shift; timeout 300 "$@" >/tmp/wsx-$n.log 2>&1; echo "$n rc=$? $(tail -1 /tmp/wsx-$n.log | cut -c1-140)"; }
 
 # 1) HTTPS 켬(인증서는 make-cert.sh 가 만듦)·HTTP→HTTPS 넘김·지도 끔

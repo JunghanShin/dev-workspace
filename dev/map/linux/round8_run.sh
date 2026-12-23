@@ -9,6 +9,7 @@
 #   keep 이면 워크스페이스를 띄운 채 끝낸다(이어서 브라우저로 화면 판 — 화면 JS 기록은 /out/jsi 계측 사본)
 # 작업 사본(/out/ws, ui_run.sh 가 만듦)만 바꾼다.
 set -u
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 판 안 빌드도 계측판으로(아래 통로 기록기 뒤에 한 번 더)
 KEEP=${1:-}
 C=/out/chan-r8; D=/home/tester/wsdata-r8; LOG=/out/round8.log
 rm -rf "$C" "$D"; mkdir -p "$C"; : > "$LOG"
@@ -34,13 +35,13 @@ p = w + "/io/self.json"; d = json.load(open(p))
 d["include"] = ["lib/libvideo/io/stream.json", "lib/libvideo/io/tap.json"]
 json.dump(d, open(p, "w"), ensure_ascii=False, indent=1)
 PY
-cmake -S "$W" -B /out/build/vidw8 -DWORKER_WORKSPACE=ON -DCMAKE_BUILD_TYPE=Debug > /out/build/vidw8.cfg.log 2>&1 &&
-  cmake --build /out/build/vidw8 -j4 --target vidw-worker > /out/build/vidw8.build.log 2>&1 || { say "vidw build failed"; exit 3; }
+cmake -S "$W" -B ${DWMAP_BUILD:-/out/build}/vidw8 -DWORKER_WORKSPACE=ON -DCMAKE_BUILD_TYPE=Debug > ${DWMAP_BUILD:-/out/build}/vidw8.cfg.log 2>&1 &&
+  cmake --build ${DWMAP_BUILD:-/out/build}/vidw8 -j4 --target vidw-worker > ${DWMAP_BUILD:-/out/build}/vidw8.build.log 2>&1 || { say "vidw build failed"; exit 3; }
 mkdir -p "$W/build/native/install/bin"
-ln -sf /out/build/vidw8/vidw-worker "$W/build/vidw-worker"
-ln -sf /out/build/vidw8/vidw-worker "$W/build/native/install/bin/vidw-worker"
+ln -sf ${DWMAP_BUILD:-/out/build}/vidw8/vidw-worker "$W/build/vidw-worker"
+ln -sf ${DWMAP_BUILD:-/out/build}/vidw8/vidw-worker "$W/build/native/install/bin/vidw-worker"
 
-# 설정 매니저 판본 어긋남: 사본의 게이트웨이 BUILD 기록 sha 한 글자를 바꾼다(실행은 /out/build 의 게이트웨이라 영향 없음)
+# 설정 매니저 판본 어긋남: 사본의 게이트웨이 BUILD 기록 sha 한 글자를 바꾼다(실행은 미리 빌드한 게이트웨이라 영향 없음)
 python3 - <<'PY'
 import re
 p = "gateway/bin/BUILD"; t = open(p).read()
@@ -72,7 +73,8 @@ chmod +x $F/ffmpeg $F/gst-launch-1.0
 gcc -shared -fPIC -O1 -o /tmp/chan_hook8t.so /src/dev/map/trace/chan_hook.c -ldl
 export PATH=$F:$PATH DWMAP_CHAN=$C LD_PRELOAD=/tmp/chan_hook8t.so PYTHONPATH=/src/dev/map/trace/chanpy \
        BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh \
-       WORKSPACE_MANAGER_BIN=/out/build/manager/process-manager WORKSPACE_GATEWAY_BIN=/out/build/gateway/gateway WORKSPACE_DATA=$D
+       WORKSPACE_MANAGER_BIN=${DWMAP_BUILD:-/out/build}/manager/process-manager WORKSPACE_GATEWAY_BIN=${DWMAP_BUILD:-/out/build}/gateway/gateway WORKSPACE_DATA=$D
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 함수 실행 기록 판
 http() {  # http <방법> <경로> [본문] → 상태와 본문 앞부분
   python3 - "$@" <<'PY'
 import sys, urllib.request, urllib.error
@@ -128,19 +130,26 @@ if [[ -n "$R" ]]; then
 import json, os, sys, threading, time, urllib.error, urllib.request
 big = sys.argv[1]
 line = json.dumps({"t": "2026-12-23T01:00:00Z", "type": "topic", "topic": "x", "pad": "y" * 200}) + "\n"
-with open(big, "w") as f:
-    f.write(line * 300000)
-def call():
-    r = urllib.request.Request("http://127.0.0.1:8080/workers/record-manager/command", method="POST",
-                               data=json.dumps({"cmd": "record.find", "args": {"src": "dwmap-none", "limit": 10}}).encode(),
-                               headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(r, timeout=60) as x:
-            print("record find(shrunk):", x.status, x.read()[:160])
-    except urllib.error.HTTPError as e:
-        print("record find(shrunk):", e.code, e.read()[:160])
-t = threading.Thread(target=call); t.start(); time.sleep(0.15)
-os.truncate(big, 1000); t.join(); os.remove(big)
+# 줄이는 때가 이르면(조각 나누기 전) 작은 파일로 끝나고, 늦으면 다 읽어 버린다 — failed 가 날 때까지 때를 바꿔 다시
+for delay in (0.15, 0.05, 0.3, 0.02, 0.6, 1.0):
+    with open(big, "w") as f:
+        f.write(line * 300000)
+    got = []
+    def call():
+        r = urllib.request.Request("http://127.0.0.1:8080/workers/record-manager/command", method="POST",
+                                   data=json.dumps({"cmd": "record.find", "args": {"src": "dwmap-none", "limit": 10}}).encode(),
+                                   headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(r, timeout=60) as x:
+                got.append((x.status, x.read()[:160]))
+        except urllib.error.HTTPError as e:
+            got.append((e.code, e.read()[:160]))
+    t = threading.Thread(target=call); t.start(); time.sleep(delay)
+    os.truncate(big, 1000); t.join()
+    if got and b'"failed"' in got[0][1]:
+        break
+os.remove(big)
+print("record find(shrunk):", *got[0])
 PY
   say "$(tail -1 "$LOG")"
 else
@@ -150,6 +159,11 @@ say "config versions: $(http POST /workers/config-manager/command '{"cmd": "conf
 # 6) 지난 지표 명령줄(monitor/README 의 사용법 그대로): 시스템 모니터 기록에서 팬 지표를 기간별로
 #    이 셸 자신은 기록기를 싣지 않았다(LD_PRELOAD 는 자식부터) — $(…) 안 exec 는 안 남으므로 bash -c 가 띄운다
 say "history: $(bash -c 'python3 logger/workspace_history.py --dir "$1/records" --id system-monitor --minutes 60 --points 5 --keys fan_pct,fan_rpm' _ "$D" 2>&1 | tail -1 | cut -c1-160)"
+# 7) 워커 자체 상태(get_status → Host::status → 모듈마다 status()): 영상 워커(스트림·탭)·시스템 모니터. 게이트웨이의
+#    GET /workers/<id> 는 process-manager 가 아는 상태라 모듈 status() 를 안 부른다
+for w in vidw system-monitor example; do
+  say "get_status $w: $(http POST /workers/$w/command '{"cmd": "get_status", "args": {}}' | cut -c1-160)"
+done
 
 if [[ "$KEEP" == keep ]]; then
   say "workspace kept running (stop: pkill -u tester -f workspace-dev.sh …)"

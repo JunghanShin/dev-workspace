@@ -4,6 +4,7 @@
 # 일반 사용자(tester)로: docker exec -u tester dwmap bash /src/dev/map/linux/video_run.sh [판 이름]
 # 작업 사본(/out/ws, ui_run.sh 가 만듦)만 바꾼다. 가짜 ffmpeg·gst(/tmp/vfake)는 libvideo 시험의 가짜와 같은 모양
 set -u
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 판 안 빌드도 계측판으로(아래 통로 기록기 뒤에 한 번 더)
 RUN=${1:-video}
 C=/out/chan-$RUN; D=/home/tester/wsdata-$RUN; LOG=/out/video-$RUN.log
 rm -rf "$C" "$D"; mkdir -p "$C"; : > "$LOG"
@@ -35,11 +36,11 @@ for v in d.values():
         v.pop("kind", None); v.pop("manager_api", None)
 json.dump(d, open(p, "w"), ensure_ascii=False, indent=1)
 PY
-cmake -S "$W" -B /out/build/vidw -DWORKER_WORKSPACE=ON -DCMAKE_BUILD_TYPE=Debug > /out/build/vidw.cfg.log 2>&1 &&
-  cmake --build /out/build/vidw -j4 --target vidw-worker > /out/build/vidw.build.log 2>&1 || { say "vidw build failed"; exit 3; }
+cmake -S "$W" -B ${DWMAP_BUILD:-/out/build}/vidw -DWORKER_WORKSPACE=ON -DCMAKE_BUILD_TYPE=Debug > ${DWMAP_BUILD:-/out/build}/vidw.cfg.log 2>&1 &&
+  cmake --build ${DWMAP_BUILD:-/out/build}/vidw -j4 --target vidw-worker > ${DWMAP_BUILD:-/out/build}/vidw.build.log 2>&1 || { say "vidw build failed"; exit 3; }
 mkdir -p "$W/build/native/install/bin"
-ln -sf /out/build/vidw/vidw-worker "$W/build/vidw-worker"
-ln -sf /out/build/vidw/vidw-worker "$W/build/native/install/bin/vidw-worker"
+ln -sf ${DWMAP_BUILD:-/out/build}/vidw/vidw-worker "$W/build/vidw-worker"
+ln -sf ${DWMAP_BUILD:-/out/build}/vidw/vidw-worker "$W/build/native/install/bin/vidw-worker"
 
 mkdir -p /tmp/vfake; rm -f /tmp/vfake/fexit /tmp/vfake/gexit
 cat > /tmp/vfake/ffmpeg <<'SH'
@@ -61,7 +62,8 @@ chmod +x /tmp/vfake/ffmpeg /tmp/vfake/gst
 
 gcc -shared -fPIC -O1 -o /tmp/chan_hook.so /src/dev/map/trace/chan_hook.c -ldl
 export DWMAP_CHAN=$C LD_PRELOAD=/tmp/chan_hook.so PYTHONPATH=/src/dev/map/trace/chanpy BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh \
-       WORKSPACE_MANAGER_BIN=/out/build/manager/process-manager WORKSPACE_GATEWAY_BIN=/out/build/gateway/gateway WORKSPACE_DATA=$D
+       WORKSPACE_MANAGER_BIN=${DWMAP_BUILD:-/out/build}/manager/process-manager WORKSPACE_GATEWAY_BIN=${DWMAP_BUILD:-/out/build}/gateway/gateway WORKSPACE_DATA=$D
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 함수 실행 기록 판
 B=http://127.0.0.1:8080
 http() {  # http <방법> <경로> [본문] → 상태 줄과 본문 앞부분
   python3 - "$@" <<'PY'

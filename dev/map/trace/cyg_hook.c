@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define NI __attribute__((no_instrument_function))
@@ -20,6 +21,7 @@ static uintptr_t seen_a[SLOTS], seen_b[SLOTS];
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static int fd = -2;
 static __thread int busy;
+static char self_exe[256] = "?";  /* 실행 파일 절대 경로 — dladdr 는 실행 파일을 argv 그대로(./b/t) 돌려준다 */
 
 NI static void open_out(void) {
     const char* d = getenv("DWMAP_TRACE");
@@ -27,9 +29,47 @@ NI static void open_out(void) {
     char exe[256] = "?", path[512];
     ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n > 0) exe[n] = 0;
+    memcpy(self_exe, exe, sizeof self_exe);
     const char* b = strrchr(exe, '/');
     snprintf(path, sizeof path, "%s/c-%d-%s.txt", d, (int)getpid(), b ? b + 1 : exe);
     fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    /* 판이 지우는 실행 파일(임시 폴더 빌드, e2e 가 깔았다 지우는 /opt 제품 등)은 심볼화를 못 한다 → 경로마다 한 번
+     * <기록>/objs/ 에 복사(trace_cmp.symbolize 가 씀). 남는 자리(/out 빌드 폴더·/src·/usr)만 빼고 다 */
+    if (fd >= 0 && exe[0] == '/' && strncmp(exe, "/out/", 5) != 0 && strncmp(exe, "/src/", 5) != 0 &&
+        strncmp(exe, "/usr/", 5) != 0) {
+        char dst[700], tmp[720];
+        int k = snprintf(dst, sizeof dst, "%s/objs/", d);
+        mkdir(dst, 0777);
+        for (const char* p = exe; *p && k < (int)sizeof dst - 1; ++p) dst[k++] = *p == '/' ? '_' : *p;
+        dst[k] = 0;
+        if (access(dst, F_OK) != 0) {
+            snprintf(tmp, sizeof tmp, "%s.%d", dst, (int)getpid());
+            int in = open(exe, O_RDONLY | O_CLOEXEC), out = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+            if (in >= 0 && out >= 0) {
+                char buf[65536];
+                ssize_t r;
+                while ((r = read(in, buf, sizeof buf)) > 0) (void)!write(out, buf, (size_t)r);
+                rename(tmp, dst);
+            } else if (out >= 0) unlink(tmp);
+            if (in >= 0) close(in);
+            if (out >= 0) close(out);
+        }
+    }
+}
+
+/* 오브젝트 이름 → 실제 경로. 실행 파일은 dladdr 가 argv 그대로(./b/t, 판이 나중에 지우는 심볼릭 링크 /out/ws/…/build/x)
+ * 주므로 /proc/self/exe, 나머지는 realpath. 같은 이름 글자(dli_fname 포인터)는 스레드마다 조금 기억 */
+static __thread const char* rp_in[8];
+static __thread char rp_out[8][512];
+static __thread unsigned rp_next;
+NI static const char* real_obj(const char* f) {
+    if (f[0] != '/') return self_exe;
+    for (unsigned i = 0; i < 8; ++i)
+        if (rp_in[i] == f) return rp_out[i];
+    unsigned k = rp_next++ & 7;
+    if (!realpath(f, rp_out[k])) snprintf(rp_out[k], sizeof rp_out[k], "%s", f);
+    rp_in[k] = f;
+    return rp_out[k];
 }
 
 NI void __cyg_profile_func_enter(void* fn, void* site) {
@@ -53,7 +93,8 @@ NI void __cyg_profile_func_enter(void* fn, void* site) {
         char line[1200];
         if (dladdr(fn, &ia) && dladdr(site, &ib)) {
             int n = snprintf(line, sizeof line, "%lx %lx %s %s\n", (unsigned long)(a - (uintptr_t)ia.dli_fbase),
-                             (unsigned long)(b - (uintptr_t)ib.dli_fbase), ia.dli_fname, ib.dli_fname);
+                             (unsigned long)(b - (uintptr_t)ib.dli_fbase), real_obj(ia.dli_fname),
+                             real_obj(ib.dli_fname));
             if (n > 0) (void)!write(fd, line, (size_t)n);
         }
     }

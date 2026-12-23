@@ -6,6 +6,8 @@ JS 사보타주는 acorn 이 있는 node 가 필요하다: 맥에 없으면 리�
 """
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -857,6 +859,206 @@ echo "without: $(bash /tmp/probe8r.sh)"; rm -f /tmp/probe8r.sh
         out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
         self.assertIn("without: ALIVE", out, out)  # 감싸개 없이는 좀비가 산다고 읽힘(이 시험이 그 상황을 만든다는 확인)
         self.assertIn("with: GONE", out, out)
+
+
+class Round9(unittest.TestCase):
+    """9차: 함수 실행 기록을 시험 밖 판(작업 사본·임시 폴더 사본·판이 지우는 임시 빌드)까지"""
+
+    def test_rel_maps_copies_by_suffix(self):
+        import trace_cmp
+        self.assertEqual(trace_cmp._rel("/src/gateway/src/server.cpp"), "gateway/src/server.cpp")
+        self.assertEqual(trace_cmp._rel("/root/ws/gateway/src/server.cpp"), "gateway/src/server.cpp")
+        self.assertEqual(trace_cmp._rel("/tmp/tmpab12/logger/workspace_history.py"), "logger/workspace_history.py")
+        # new-worker.sh 가 틀을 복사한 워커 → 틀
+        self.assertEqual(trace_cmp._rel("/out/ws/workers/vidw/lib/libvideo/src/module.cpp"),
+                         "workers/_template/lib/libvideo/src/module.cpp")
+        # 저장소에 있는 워커는 그 워커 그대로(틀로 돌리지 않음)
+        self.assertEqual(trace_cmp._rel("/root/ws/workers/replay/src/main.cpp"), "workers/replay/src/main.cpp")
+        self.assertIsNone(trace_cmp._rel("/usr/include/c++/11/bits/stl_vector.h"))
+        self.assertIsNone(trace_cmp._rel("<frozen importlib._bootstrap>"))
+
+    def test_py_rows_absolute_paths(self):
+        import trace_cmp
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "p-1-x.txt"), "w") as fh:
+            fh.write("-\t0\t-\t/tmp/q/logger/workspace_history.py\t1\t<module>\tv\n")
+            fh.write("/tmp/q/logger/workspace_history.py\t1\t<module>\t/tmp/q/logger/workspace_history.py\t85\tmain\td\n")
+            fh.write("/tmp/q/logger/workspace_history.py\t85\tmain\t/usr/lib/python3.10/json/x.py\t1\tf\td\n")  # 밖 → 버림
+        rows, n = trace_cmp.load_py_rows(d)
+        self.assertEqual(n, 1)
+        self.assertIn(("logger/workspace_history.py", 1, "<module>", "logger/workspace_history.py", 85, "main", "d"), rows)
+        self.assertEqual(len(rows), 2, rows)
+
+    def test_py_copy_by_unique_name_checks_line(self):
+        # 다른 이름 폴더로 복사된 워커 틀은 저장소에 하나뿐인 이름으로 맞추되, 그 줄에 그 함수가 있을 때만. C++ 은 이 길 없음
+        import trace_cmp
+        w = "/tmp/ws-x/ws/workers/dev/workspace/workspace_worker.py"
+        line = next(i for i, t in enumerate(open(os.path.join(HERE, "..", "..", "workers", "_template", "python",
+                                                             "workspace_worker.py")), 1) if "class Heartbeat" in t)
+        self.assertEqual(trace_cmp._py_path(w, line, "Heartbeat"), "workers/_template/python/workspace_worker.py")
+        self.assertIsNone(trace_cmp._py_path(w, line + 1, "Heartbeat"))   # 줄이 다르면(이름만 같은 다른 파일) 버림
+        self.assertIsNone(trace_cmp._py_path("/tmp/q/main.py", 1, "<module>"))  # 이름이 여럿인 파일
+        self.assertIsNone(trace_cmp._rel(w))
+
+    def test_copy_rel_drops_edited_copies(self):
+        # 판이 고친 사본(differs)·지워진 새 워커의 고쳐 쓴 파일(gone + new-worker.sh 가 고치는 이름)은 저장소 노드에 안 붙인다
+        import trace_cmp
+        v = "/out/ws/workers/vidw/src/main.cpp"
+        lib = "/tmp/nw-x/b/workers/probe/lib/libworker/src/host.cpp"
+        main = "/tmp/nw-x/b/workers/probe/src/main.cpp"
+        self.assertEqual(trace_cmp.copy_rel(v, {}), "workers/_template/src/main.cpp")  # 확인 기록이 없으면(옛 기록) 그대로
+        self.assertIsNone(trace_cmp.copy_rel(v, {v: "differs"}))
+        self.assertEqual(trace_cmp.copy_rel(v, {v: "same"}), "workers/_template/src/main.cpp")
+        self.assertIsNone(trace_cmp.copy_rel(main, {main: "gone"}))
+        self.assertEqual(trace_cmp.copy_rel(lib, {lib: "gone"}), "workers/_template/lib/libworker/src/host.cpp")
+        self.assertEqual(trace_cmp.copy_rel("/src/gateway/src/main.cpp", {}), "gateway/src/main.cpp")
+
+    def test_merge_dirs(self):
+        import trace_cmp
+        a, b, out = tempfile.mkdtemp(), tempfile.mkdtemp(), tempfile.mkdtemp()
+        for x in (a, b, out):
+            self.addCleanup(shutil.rmtree, x, True)
+        json.dump({"rows": [{"callee": None, "site": None, "callee_obj": "x", "site_obj": "y", "procs": 1}],
+                   "procs": {"gateway": 2}}, open(os.path.join(a, "sym.json"), "w"))
+        json.dump({"rows": [{"callee": None, "site": None, "callee_obj": "z", "site_obj": "y", "procs": 1}],
+                   "procs": {"gateway": 1, "sysmon": 1}}, open(os.path.join(b, "sym.json"), "w"))
+        for d in (a, b):
+            open(os.path.join(d, "p-7-t.txt"), "w").write("-\t0\t-\tdev/x.py\t1\tf\tv\n")  # 같은 pid 이름
+        trace_cmp.merge(out, [a, b])
+        m = json.load(open(os.path.join(out, "sym.json")))
+        self.assertEqual(len(m["rows"]), 2)
+        self.assertEqual(m["procs"], {"gateway": 3, "sysmon": 1})
+        self.assertEqual(sorted(os.listdir(out)), ["p-0-7-t.txt", "p-1-7-t.txt", "sym.json"])
+
+    def test_inlined_build_rows_count_nodes_not_edges(self):
+        # 인라인 허용 최적화 빌드의 짝은 '돈 함수'로만 세고 선(정적에 없는 실행에만)으로는 안 센다. 표시를 지우면 실행에만이 는다
+        import callgraph
+        import trace_cmp
+        g = callgraph.Graph()
+        for n, (a, b) in {"A": (1, 10), "B": (20, 30), "C": (40, 50)}.items():
+            g.node(n, name=n, file="x/y.cpp", line=a, end=b, module="m", lang="cpp", mangled="_Z" + n, kind="FUNCTION_DECL")
+        g.edges[("A", "B", "direct")] += 1
+
+        def rows(inl):
+            return {"rows": [{"callee": ["_ZC", "C()", "/src/x/y.cpp", 41], "site": ["_ZA", "A()", "/src/x/y.cpp", 5],
+                              "procs": 1, "inlined": inl}], "procs": {"t": 1}}
+        s = trace_cmp.compare_cpp(g, rows(True))
+        self.assertEqual((s["run_only"], s["shapes"].get("inlined_build.nodes_only")), (0, 1), s)
+        self.assertNotIn("C", s["unran"])
+        self.assertNotIn("A", s["unran"])
+        s = trace_cmp.compare_cpp(g, rows(False))
+        self.assertEqual(s["run_only"], 1)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·readelf 가 있는 리눅스 컨테이너 필요")
+    def test_inlined_build_detected(self):
+        # -O2 계측은 인라인 빌드로, 기록 판의 -fno-inline 을 더하면(func_env.sh 의 NOINL) 아니게, -O0 도 아니게
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+source /src/dev/map/linux/func_env.sh >/dev/null 2>&1
+d=$(mktemp -d); cd $d; printf 'int f(int x){return x+1;}\nint main(){return f(0)-1;}\n' > t.cpp
+for o in "-O2" "-O2 $NOINL" "-O0" "-O3 -O0"; do
+  g++ $o -g -finstrument-functions t.cpp -o t 2>/dev/null -Wl,--unresolved-symbols=ignore-all
+  echo "[$o] $(python3 -c 'import sys; sys.path.insert(0, "/src/dev/map"); import trace_cmp; print(trace_cmp._inlined_build("t"))')"
+done; cd /; rm -rf $d
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertIn("[-O2] True", out, out)
+        self.assertRegex(out, r"\[-O2 -fno-inline[^\]]*\] False", out)
+        self.assertIn("[-O0] False", out, out)
+        self.assertIn("[-O3 -O0] False", out, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·cmake·addr2line 가 있는 리눅스 컨테이너 필요")
+    def test_cyg_hook_temp_exe_symbolized_after_delete(self):
+        # 판이 지운 /tmp 실행 파일도 기록기가 objs/ 에 둔 복사본으로 파일:줄까지 풀린다. 실행 파일은 실제 절대 경로로 남는다
+        # (dladdr 은 ./lt 처럼 argv 그대로 — 판이 나중에 지우는 심볼릭 링크일 수 있다). 복사본을 지우면 못 푼다(사보타주)
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+T=$(mktemp -d /tmp/r9t-XXXXXX); export DWMAP_TRACE=$T/tr; mkdir -p $DWMAP_TRACE
+gcc -O1 -fPIC -c /src/dev/map/trace/cyg_hook.c -o $T/h.o || exit 1
+d=$(mktemp -d); cd $d; printf 'static int f(){return 1;}\nint main(){return f()-1;}\n' > t.cpp
+g++ -g -finstrument-functions t.cpp $T/h.o -ldl -rdynamic -o t && ln -s t lt && ./lt; cd /; rm -rf $d
+echo EXE; cut -d' ' -f3 $DWMAP_TRACE/c-* | sort -u
+python3 /src/dev/map/trace_cmp.py symbolize $DWMAP_TRACE >/dev/null
+echo SYM; python3 -c "import json,sys; print([r['callee'][1] for r in json.load(open(sys.argv[1]))['rows'] if r['callee'] and r['callee'][3]])" $DWMAP_TRACE/sym.json
+rm -rf $DWMAP_TRACE/objs; python3 /src/dev/map/trace_cmp.py symbolize $DWMAP_TRACE >/dev/null
+echo NOOBJ; python3 -c "import json,sys; print([r['callee'][1] for r in json.load(open(sys.argv[1]))['rows'] if r['callee'] and r['callee'][3]])" $DWMAP_TRACE/sym.json
+rm -rf $T
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        exe = out.partition("EXE\n")[2].partition("SYM")[0]
+        self.assertTrue(all(x.startswith("/") for x in exe.split()), out)
+        self.assertTrue(any(x.endswith("/t") for x in exe.split()) and not any(x.endswith("/lt") for x in exe.split()), out)  # 링크가 아니라 실제 파일
+        sym = out.partition("SYM\n")[2].partition("NOOBJ")[0]
+        self.assertIn("f()", sym, out)
+        self.assertNotIn("f()", out.partition("NOOBJ\n")[2], out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "gcc·addr2line 가 있는 리눅스 컨테이너 필요")
+    def test_symbolize_prefers_recorded_copy(self):
+        # 돈 뒤 같은 자리가 다른 실행 파일로 바뀌어도(판을 중간부터 다시 돌리며 사본을 새로 복사) 기록기가 둔 복사본으로 푼다
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+T=$(mktemp -d /tmp/r9s-XXXXXX); export DWMAP_TRACE=$T/tr; mkdir -p $DWMAP_TRACE
+gcc -O1 -fPIC -c /src/dev/map/trace/cyg_hook.c -o $T/h.o
+cd $T; printf 'static int dwmap_ran(){return 1;}\nint main(){return dwmap_ran()-1;}\n' > t.cpp
+g++ -g -finstrument-functions t.cpp $T/h.o -ldl -rdynamic -o t && ./t
+printf 'int other_a(){return 2;}\nint main(){return other_a()-2;}\n' > u.cpp; g++ -g u.cpp -o t   # 같은 자리, 다른 파일
+python3 /src/dev/map/trace_cmp.py symbolize $DWMAP_TRACE >/dev/null
+python3 -c "import json,sys; print('NAMES', sorted({r['callee'][1] for r in json.load(open(sys.argv[1]))['rows'] if r['callee']}))" $DWMAP_TRACE/sym.json
+cd /; rm -rf $T
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertIn("dwmap_ran()", out, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "python3 가 있는 리눅스 컨테이너 필요")
+    def test_py_recorder_copies(self):
+        # DWMAP_COPIES=1 이면 /src 밖 사본(시험이 임시 폴더에 복사한 logger)도 절대 경로로, 없으면 안 남는다(사보타주 짝)
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+for c in 1 0; do
+  T=$(mktemp -d /tmp/r9p-XXXXXX); mkdir $T/tr; cp -a /src/logger $T/
+  (cd $T && env DWMAP_TRACE=$T/tr PYTHONPATH=/src/dev/map/trace/py DWMAP_COPIES=$c python3 logger/workspace_history.py --dir /nonexist --id x --minutes 1 >/dev/null 2>&1)
+  echo "copies=$c $(cat $T/tr/p-* 2>/dev/null | grep -c 'logger/workspace_history.py')"; rm -rf $T
+done
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertRegex(out, r"copies=1 [1-9]", out)
+        self.assertIn("copies=0 0", out, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "python3 가 있는 리눅스 컨테이너 필요")
+    def test_py_recorder_pth_once(self):
+        # PYTHONPATH 를 덮어 띄운 자식도 func_all.sh 의 .pth 줄로 기록되고, PYTHONPATH 와 .pth 두 길이 겹쳐도 한 번만 건다
+        box = os.environ["DWMAP_DOCKER"]
+        with open(os.path.join(HERE, "linux", "func_all.sh")) as fh:
+            pth = re.search(r"^PTH='(.*)'$", fh.read(), re.M).group(1)
+        sh = r"""
+T=$(mktemp -d /tmp/r9pth-XXXXXX); mkdir $T/site $T/tr; cat > $T/site/zz.pth
+printf 'def f():\n    return 1\nf()\n' > $T/w.py
+printf 'import site, sys\nsite.addsitedir(sys.argv[1])\nexec(compile(open(sys.argv[2]).read(), sys.argv[2], "exec"))\n' > $T/d.py
+run() { env DWMAP_TRACE=$T/tr DWMAP_COPIES=1 "$@" python3 $T/d.py $T/site $T/w.py; }
+run PYTHONPATH=/nonexistent; echo "child $(ls $T/tr | wc -l)"; rm -f $T/tr/*
+run PYTHONPATH=/src/dev/map/trace/py; echo "both $(ls $T/tr | wc -l) $(cat $T/tr/* | sort | uniq -d | wc -l)"; rm -f $T/tr/*
+env -u DWMAP_TRACE python3 -c "import site; site.addsitedir('$T/site')"; echo "off $(ls $T/tr | wc -l)"
+rm -rf $T
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-c", sh.replace("cat > $T/site/zz.pth", "printf '%s\\n' " + shlex.quote(pth) + " > $T/site/zz.pth")],
+                             capture_output=True, text=True).stdout
+        self.assertIn("child 1", out, out)
+        self.assertIn("both 1 0", out, out)  # 파일 하나, 겹친 줄 없음
+        self.assertIn("off 0", out, out)
+
+    @unittest.skipUnless(os.environ.get("DWMAP_DOCKER"), "python3 가 있는 리눅스 컨테이너 필요")
+    def test_reaper_stops_leftovers(self):
+        # 명령이 끝난 뒤 남은 고아(중간에 멈춘 e2e 의 서비스)는 내리고 끝난다 — 다음 판의 pgrep·포트를 흐리지 않게
+        box = os.environ["DWMAP_DOCKER"]
+        sh = r"""
+printf 'setsid sleep 333 >/dev/null 2>&1 &\n' > /tmp/r9r.sh
+python3 /src/dev/map/linux/reaper.py bash /tmp/r9r.sh; echo "rc=$?"
+pgrep -f 'sleep 333' >/dev/null && echo LEFT || echo CLEAN; rm -f /tmp/r9r.sh
+"""
+        out = subprocess.run(["docker", "exec", "-i", box, "bash", "-s"], input=sh, capture_output=True, text=True).stdout
+        self.assertIn("rc=0", out, out)
+        self.assertIn("CLEAN", out, out)
 
 if __name__ == "__main__":
     unittest.main()

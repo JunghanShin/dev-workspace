@@ -3,6 +3,7 @@
 #   docker run -d --name dwmap-inst -v <리포>:/src:ro -v <scratch>/linux:/out dwmap:inst sleep infinity
 #   docker exec dwmap-inst bash /src/dev/map/linux/install_run.sh      → /out/chan-inst, 결과 줄은 /out/install_run.log
 set -u
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 판 안 빌드도 계측판으로(아래 통로 기록기 뒤에 한 번 더)
 C=/out/chan-inst; L=/out/inst-logs
 # DWMAP_FROM=<단계 이름> 이면 앞 판의 기록을 두고 그 단계부터 다시(저장소 사본은 새로)
 [[ -z "${DWMAP_FROM:-}" ]] && rm -rf $C $L; rm -rf /root/ws; mkdir -p $C $L; chmod 777 $C
@@ -18,6 +19,7 @@ printf 'POWER_MODEL ID=0 NAME=MAXN_SUPER\nPOWER_MODEL ID=1 NAME=25W\n' > /etc/nv
 chmod +x $F/*
 export PATH=$F:$PATH DWMAP_CHAN=$C LD_PRELOAD=/out/chan_hook.so PYTHONPATH=/src/dev/map/trace/chanpy PYTHONDONTWRITEBYTECODE=1 \
        BASH_ENV=/src/dev/map/trace/chansh/bash_env.sh DEBIAN_FRONTEND=noninteractive
+[[ "${DWMAP_MODE:-}" == func ]] && source /src/dev/map/linux/func_env.sh  # 함수 실행 기록 판
 FROM=${DWMAP_FROM:-}
 step() { n=$1; shift; if [[ -n "$FROM" ]]; then [[ $n == "$FROM" ]] && FROM= || return 0; fi; timeout 1800 "$@" >$L/$n.log 2>&1; echo "$n rc=$? $(tail -1 $L/$n.log | cut -c1-120)"; }
 
@@ -36,7 +38,11 @@ step power_set bash install/bin/workspace-power-mode 25W
 (timeout 4 bash install/bin/workspace-tegrastats-collect /tmp/teg.line 500 >$L/tegrastats.log 2>&1; echo "tegrastats rc=$? $(cat /tmp/teg.line 2>/dev/null | cut -c1-60)")
 step network_apply bash install/bin/workspace-network-apply install/config/network.conf
 # 3) 제품: 묶음 → install.sh → 서비스 → 되돌리기(저장소의 e2e), 그 뒤 install.sh 나머지 명령
-step e2e_product bash dev/e2e-product.sh
+# 같은 컨테이너에서 판을 다시 돌리면 앞 판이 깐 /opt/e2e*(고정 키 release.pub)·/opt/dwmap-prod 가 남아 첫 e2e 부터
+# "signed by a different key" 로 거절된다(9차에 한 번 — e2e 의 제품 프로세스 기록이 통째로 빠짐). 깨끗한 장비로 시작
+rm -rf /opt/e2e /opt/e2eb /opt/e2ec /opt/dwmap-prod /etc/systemd/system/e2e*.service /etc/systemd/system/dwmap-prod*.service
+[[ -z "${DWMAP_FROM:-}" ]] && rm -rf /tmp/e2e-*   # 앞 판의 묶음(/tmp 는 컨테이너를 다시 띄워도 남는다) — 아래 제품 판이 그것을 집었다
+step e2e_product python3 /src/dev/map/linux/reaper.py bash dev/e2e-product.sh  # 아래 사본 e2e 와 같은 까닭으로 거두미 아래
 # 저장소 실행 파일(workers/replay/workspace/bin)이 libworker 0.24.0 빌드라 MANIFEST(소스 0.24.1)와 달라 e2e 가 3)에서 멈춘다
 # (결함 후보 18). 갱신·되돌리기·고장 난 갱신 길(4~6)을 지나려고 사본 셸에서만 그 판 검사를 기록으로 돌린다 — 저장소는 그대로
 # 앞 e2e 가 중간에 멈추면 /opt/e2e·e2eb·e2ec(설치·고정 키 release.pub·떠 있는 서비스)가 남는다 — 사본은 새 키로 묶음을 만들어
@@ -52,9 +58,9 @@ open(p, "w").write(t.replace(old, 'lw_ok || echo "e2e(dwmap): libworker version 
 PY
 # 1번이 sleep infinity 라 끝난 서비스 셸이 좀비로 남아 가짜 systemctl 이 살아 있다고 읽는다(F09) → 거두미 아래서
 (cd /root/e2e8/ws && step e2e_product_past_lw python3 /src/dev/map/linux/reaper.py bash dev/e2e-product.sh)
-P=/opt/dwmap-prod; B=$(ls -d /tmp/e2e-*/dist/e2e-*.tar.gz 2>/dev/null | head -1)
+P=/opt/dwmap-prod; B=$(ls -td /tmp/e2e-*/dist/e2e-*.tar.gz 2>/dev/null | head -1)  # 가장 새 묶음
 if [[ -n "$B" ]]; then
-  mkdir -p /tmp/bx && tar xzf "$B" -C /tmp/bx; D=$(ls -d /tmp/bx/*/ | head -1)
+  rm -rf /tmp/bx; mkdir -p /tmp/bx && tar xzf "$B" -C /tmp/bx; D=$(ls -d /tmp/bx/*/ | head -1)
   step verify_bundle bash "$D/verify-bundle.sh" "$D" /nonexistent.pub
   step prod_install bash "$D/install.sh" --prefix $P --no-start --owner tester
   step prod_status bash "$D/install.sh" --status --prefix $P
