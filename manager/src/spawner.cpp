@@ -49,6 +49,24 @@ void write_errno(int fd, int err) {
     [[maybe_unused]] ssize_t n = ::write(fd, &err, sizeof err);
 }
 
+// fork 뒤 자식에서 워커 로그에 한 줄: "<what>: errno <n>\n". write() 만 쓴다(메모리를 잡지 않고 형식 함수도 쓰지 않는다)
+void write_failure(int fd, const char* what, int err) {
+    char line[160];
+    size_t n = 0;
+    for (const char* p = what; *p && n < sizeof line - 24; ++p) line[n++] = *p;
+    for (const char* p = ": errno "; *p; ++p) line[n++] = *p;
+    char digits[12];
+    size_t d = 0;
+    unsigned v = err < 0 ? 0u : static_cast<unsigned>(err);
+    do {
+        digits[d++] = static_cast<char>('0' + v % 10);
+        v /= 10;
+    } while (v != 0 && d < sizeof digits);
+    while (d > 0) line[n++] = digits[--d];
+    line[n++] = '\n';
+    [[maybe_unused]] ssize_t w = ::write(fd, line, n);
+}
+
 }  // namespace
 
 int PosixSpawner::spawn(const SpawnSpec& spec, std::string& err) {
@@ -110,9 +128,11 @@ int PosixSpawner::spawn(const SpawnSpec& spec, std::string& err) {
         // Manager가 systemd 밖에서 죽어도 워커가 고아로 남지 않게. 이미 죽었으면 바로 끝낸다
         ::prctl(PR_SET_PDEATHSIG, SIGTERM);
         if (::getppid() != parent) ::_exit(127);
-        // 우선순위·CPU: exec 전에 정해 워커의 모든 스레드가 물려받음. 실패해도 띄운다
-        if (has_nice) ::setpriority(PRIO_PROCESS, 0, nice);
-        if (has_cpus) ::sched_setaffinity(0, sizeof cpus, &cpus);
+        // 우선순위·CPU: exec 전에 정해 워커의 모든 스레드가 물려받음. 실패해도 띄우고, 까닭은 워커 로그에 한 줄
+        if (has_nice && ::setpriority(PRIO_PROCESS, 0, nice) != 0)
+            write_failure(logfd, "manager: process nice not applied (running with the inherited priority)", errno);
+        if (has_cpus && ::sched_setaffinity(0, sizeof cpus, &cpus) != 0)
+            write_failure(logfd, "manager: process cpu affinity not applied (running on the inherited cpus)", errno);
         if (!procs.empty()) {  // 워커 칸으로(exec 전 — 워커의 모든 스레드·자식이 그 칸)
             const int cfd = ::open(procs.c_str(), O_WRONLY | O_CLOEXEC);
             if (cfd >= 0) {

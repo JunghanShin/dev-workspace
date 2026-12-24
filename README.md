@@ -272,7 +272,7 @@ sudo bash ~/dev-workspace/install/install_workspace.sh --profile myproj --reset-
 
 | 경로 | 내용 |
 |---|---|
-| `config/workspace.env` | REST 포트, 화면 제목·영상 주소, 로그 레벨, 기록 주기·용량 |
+| `config/workspace.env` | REST 받는 주소·포트·명령 시간 제한·토큰, 화면 켬·제목·영상 주소, 로그 레벨, 접근 방식·허용 호스트, HTTPS(포트·인증서·키·HTTP 넘김), 게이트웨이 캐시. 기록 보관 기간·용량은 여기가 아니라 record-manager 설정(`managers/record/design.md`의 `keep_days`·`max_total_mb` 등) |
 | `config/network.conf` | 고정 IP |
 | `config/mediamtx.yml` | 미디어 서버 설정 |
 | `config/<그 밖>` | 프로필이 넣은 워커용 설정 등 |
@@ -289,7 +289,7 @@ sudo bash ~/dev-workspace/install/install_workspace.sh --profile myproj --reset-
 
 워크스페이스는 개발 작업대입니다. 장비에는 같은 코드에서 **개발 부품을 걷어낸 묶음 하나**를 올립니다(design.md 11.4).
 
-- **화면:** 설정 > 워크스페이스 > [제품 빌드]. 프로필과 전원 모드를 고르고 점검(깃, 워커 확정본, 컴파일 도구, 빈 공간)을 통과하면 시작합니다. 진행 막대·로그를 보고, 끝나면 [내려받기]. 약 2분, 보드가 스스로 컴파일합니다
+- **화면:** 설정 > 워크스페이스 > [제품 빌드]. 프로필과 전원 모드를 고르고 점검(깃, 플랫폼·워커 확정본, 선택 구성요소, 심볼 제거 도구(`strip`), 빈 공간)을 통과하면 시작합니다. 진행 막대·로그를 보고, 끝나면 [내려받기]. 보드에서 새로 컴파일하지 않고 커밋된 확정 실행 파일을 묶습니다
 - **PC 명령:** `dev/build-product.sh <프로필>`(결과는 `dist/`, `--check`는 점검만)
 - **정의:** 프로필의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`
 - **묶음:** 확정 워커 실행 파일(심볼 제거), Manager·REST·시스템 모니터·매니저의 확정 실행 파일(C++, 소스 없음), 워커마다 고른 프리셋 하나(설정 잠금), 기본 화면(시스템 모니터 + 워커 패널), 설치 스크립트
@@ -449,7 +449,7 @@ C/C++ 코드는 PC에서 Jetson용으로 크로스 컴파일합니다. 빌드 �
 
 | 항목 | 상태 |
 |---|---|
-| Manager, REST, logger, sysmon | Jetson 실기 확인 |
+| Manager, REST, sysmon | Jetson 실기 확인 |
 | 공용 영상 송출 모듈(libvideo), 데이터 버스(libframebus) | Jetson 실기 확인(장치 워커로) |
 | 보드 화면 제공(REST), 로컬 MediaMTX·원격 중계 | Jetson 실기 확인 |
 | 워커 간 통신(명령·스트림·데이터 버스), Manager API를 쓰는 워커, 템플릿 단계별 시험 | PC 시험 통과(템플릿) |

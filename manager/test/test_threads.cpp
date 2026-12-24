@@ -4,15 +4,19 @@
 //   - pm.res: 자기 프로세스 그룹을 재면 프로세스 1개 이상
 #include <fcntl.h>
 #include <poll.h>
+#include <sched.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -251,10 +255,48 @@ void test_spawner_clock_contract() {
     });
 }
 
+// 프로세스 단위 CPU 지정이 걸리지 않으면 워커는 그대로 뜨고, 까닭이 워커 로그에 한 줄 남는다
+void test_spawner_affinity_failure_logged() {
+    const std::string log = "/tmp/pm-affinity-" + std::to_string(::getpid()) + ".log";
+    ::unlink(log.c_str());
+    pm::PosixSpawner sp;
+    pm::SpawnSpec spec;
+    spec.argv = {"/bin/sh", "-c", "exit 0"};
+    spec.log_path = log;
+    spec.cpus = {CPU_SETSIZE - 1};  // 이 장비에 없는 CPU 하나뿐 — sched_setaffinity 가 EINVAL
+    std::string err;
+    const int pid = sp.spawn(spec, err);
+    CHECK(pid > 0);  // 실패해도 띄운다
+    if (pid <= 0) return;
+    int st = 0;
+    bool reaped = false;
+    for (const double until = now() + 5.0; now() < until;) {
+        const pid_t r = ::waitpid(pid, &st, WNOHANG);
+        if (r == pid) {
+            reaped = true;
+            break;
+        }
+        if (r < 0 && errno != EINTR) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (!reaped) {
+        ::kill(pid, SIGKILL);
+        reaped = ::waitpid(pid, &st, 0) == pid;  // SIGKILL 뒤라 곧 돌아온다
+    }
+    CHECK(reaped && WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    std::ifstream in(log);
+    std::stringstream text;
+    text << in.rdbuf();
+    CHECK(text.str().find("process cpu affinity not applied") != std::string::npos);
+    CHECK(text.str().find(": errno " + std::to_string(EINVAL) + "\n") != std::string::npos);
+    ::unlink(log.c_str());
+}
+
 int main() {
     test_store();
     test_store_contract();
     test_spawner_clock_contract();
+    test_spawner_affinity_failure_logged();
     std::cout << "store done\n";
     test_publisher();
     std::cout << "publisher done\n";
