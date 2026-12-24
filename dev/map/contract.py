@@ -207,7 +207,7 @@ def shared_data(roles, ledger):
         if key != "path":
             continue
         mods = r["give"] | r["take"]
-        led = any(k in name for k in ledger)
+        led = any(k.strip('"') in name for k in ledger)  # 장부 이름이 코드 글자("records")일 때는 따옴표를 떼고 맞댄다
         kind = "state" if led or RUNTIME_DATA.search(name) else "decl" if DECL_FILE.match(name) else ""
         if len(mods) < 2 or not kind:
             continue
