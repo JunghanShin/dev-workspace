@@ -1933,8 +1933,8 @@ class Stage1(unittest.TestCase):
             if meth:
                 self.assertIn("    def %s(self" % meth, src, test)
         rules = sorted({c[0] for c in rs.CASES})
-        self.assertEqual(len(rules), 40, rules)  # C1·C4 는 리눅스 root 에서만(맥에서는 건너뜀)
-        self.assertEqual(len(rs.CASES), 48)
+        self.assertEqual(len(rules), 41, rules)  # C1·C4 는 리눅스 root 에서만(맥에서는 건너뜀)
+        self.assertEqual(len(rs.CASES), 49)
         self.assertFalse(rs.is_clone(ROOT))
         self.assertFalse(rs.is_clone(""))
         with tempfile.TemporaryDirectory() as d:
