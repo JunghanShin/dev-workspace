@@ -509,3 +509,81 @@ def report(verbose=False):
             for f, who in sorted(e["files"].items()):
                 out.append(f"      {f}  ← {' '.join(sorted(who))}")
     return "\n".join(out)
+
+
+DRAFT_KINDS = ("op", "sub", "rest", "cmd", "topic", "data", "event")  # 받는 곳이 있어야 뜻이 있는 통로(metric 은 화면이 통째로 읽어 뺀다)
+
+
+def draft(m, inv=None):
+    """모듈 규약 초안의 잰 칸 → {모듈: {"public": [공개 자리 헤더], "used": {헤더: {쓰는 모듈}}, "test_only": [시험만 쓰는 헤더],
+    "unused": [아무 모듈도 안 쓰는 공개 헤더], "funcs": 밖에서 부르는 함수 수, "no_taker": [(종류, 이름)] 주는데 받는 모듈이 없는 통로 이름,
+    "give": {종류: 수}, "take": {종류: 수}}}. 공개 자리 = C++ 의 include/ 아래 헤더(다른 언어는 공개 자리 표시가 없어 재지 않는다)"""
+    inv = inv or inventory.Inventory()
+    out = collections.defaultdict(lambda: {"public": [], "used": {}, "test_only": [], "unused": [], "funcs": 0, "no_taker": [],
+                                           "give": collections.Counter(), "take": collections.Counter()})
+    for f in inv.ours(("cpp",)):
+        mod = inventory.module_of(f.path)
+        if mod in ("map", "docs") or not public_file(f.path, "cpp") or not f.path.endswith((".hpp", ".h")):
+            continue
+        d = out[mod]
+        d["public"].append(f.path)
+        e = m["entries"].get(mod)
+        who = e["files"].get(f.path) if e else None
+        if who:
+            d["used"][f.path] = set(who)
+        elif e and e["test_files"].get(f.path):
+            d["test_only"].append(f.path)
+        else:
+            d["unused"].append(f.path)
+    for mod, e in m["entries"].items():
+        out[mod]["funcs"] = len(e["funcs"])
+    for (key, name), r in sorted(m["roles"].items()):
+        givers = r["give"] | r["decl"]
+        for mod in givers:
+            out[mod]["give"][key] += 1
+            if key in DRAFT_KINDS and not (r["take"] - {mod}):
+                out[mod]["no_taker"].append((key, name))
+        for mod in r["take"]:
+            out[mod]["take"][key] += 1
+    return out
+
+
+def draft_report(m=None, inv=None):
+    m = m or measure()
+    d = draft(m, inv)
+    rows = module_rows(m)
+    out = ["모듈 규약 초안의 잰 칸 — 공개 자리(C++ include/ 헤더)가 실제로 쓰이나, 주는 통로를 받는 모듈이 있나",
+           "| 모듈 | 공개 헤더 | 다른 모듈이 씀 | 시험만 씀 | 아무도 안 씀 | 밖에서 부르는 함수 | 주는 통로 이름(이름을 적어 받는 모듈 없음/전체) |", "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        x = d.get(r["module"])
+        if x is None:
+            out.append(f"| {r['module']} | — | — | — | — | {r['entry_funcs']} | — |")
+            continue
+        tot = sum(x["give"][k] for k in DRAFT_KINDS)
+        out.append(f"| {r['module']} | {len(x['public']) or '—'} | {len(x['used']) or '—'} | {len(x['test_only']) or '—'} | {len(x['unused']) or '—'} "
+                   f"| {r['entry_funcs']} | {(str(len(x['no_taker'])) + '/' + str(tot)) if tot else '—'} |")
+    tot = [sum(len(x[k]) for x in d.values()) for k in ("public", "used", "test_only", "unused", "no_taker")]
+    out.append(f"합: 공개 헤더 {tot[0]} — 다른 모듈이 씀 {tot[1]} · 시험만 씀 {tot[2]} · 아무도 안 씀 {tot[3]} / 이름을 적어 받는 모듈이 없는 통로 이름 {tot[4]}")
+    out.append("(통로 이름을 적어 받는 모듈이 없다 = 죽었다가 아니다: 화면·게이트웨이는 계약(GET /io)을 읽어 이름 없이 보내고, rest 는 브라우저·바깥이 부른다)")
+    out.append("")
+    for r in rows:
+        x = d.get(r["module"])
+        if not x or not (x["unused"] or x["test_only"] or x["no_taker"]):
+            continue
+        out.append(f"  {r['module']}")
+        for f in x["unused"]:
+            out.append(f"      공개인데 아무 모듈도 안 씀  {f}")
+        for f in x["test_only"]:
+            out.append(f"      공개인데 시험만 씀          {f}")
+        by = collections.defaultdict(list)
+        for k, n in x["no_taker"]:
+            by[k].append(n)
+        for k in DRAFT_KINDS:
+            if by[k]:
+                out.append(f"      이름을 적어 받는 모듈 없음 {k} {len(by[k])}: {' '.join(sorted(by[k]))}")
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    import sys
+    print(draft_report() if sys.argv[1:] == ["draft"] else report("-v" in sys.argv))

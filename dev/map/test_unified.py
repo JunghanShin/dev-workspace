@@ -1941,6 +1941,24 @@ class Stage1(unittest.TestCase):
             os.mkdir(os.path.join(d, ".git"))
             self.assertTrue(rs.is_clone(d))
 
+    def test_contract_draft_on_this_repo(self):
+        # 모듈 규약 초안의 잰 칸: 공개 자리(include/) 헤더 60 가운데 다른 모듈의 제품 코드가 쓰는 것 23, 아무 모듈도 안 쓰는 것 37.
+        # 손 대조(git grep): libworker 의 8개는 libworker 안과 시험만 쓴다. 받는 모듈이 이름을 적지 않는 Manager 통로는 topic:commands 하나
+        import contract
+        m = self.contract_measure() if hasattr(self, "contract_measure") else contract.measure()
+        d = contract.draft(m)
+        tot = tuple(sum(len(x[k]) for x in d.values()) for k in ("public", "used", "test_only", "unused"))
+        self.assertEqual(tot, (60, 23, 0, 37))
+        self.assertEqual(sorted(os.path.basename(f) for f in d["libworker"]["unused"]),
+                         ["command_server.hpp", "guard.hpp", "input_check.hpp", "inputs.hpp", "io.hpp", "schema.hpp", "split_merge.hpp", "stage.hpp"])
+        self.assertEqual(d["libframebus"]["used"]["workers/_template/lib/libframebus/include/framebus/framebus.hpp"],
+                         {"libvideo", "replay", "tpl.peer", "tpl.source"})
+        self.assertEqual(d["manager"]["no_taker"], [("topic", "commands")])
+        self.assertEqual(d["tpl.peer"]["no_taker"], [])  # 틀 워커(template)가 이름을 적어 받는다 — 자기 자신은 받는 곳으로 치지 않는다
+        self.assertEqual(sum(len(x["no_taker"]) for x in d.values()), 106)  # 자기만 받는 이름·선언만 한 이름도 센다
+        self.assertNotIn(("op", "list"), d["manager"]["no_taker"])
+        self.assertFalse(any(k == "metric" for x in d.values() for k, _ in x["no_taker"]))  # 지표는 화면이 통째로 읽어 뺀다
+
     def test_rule_sabotage_box_and_e2e_cases_point_at_real_code(self):
         # 컨테이너 쪽 깨 보기(rule_sabotage_box·_e2e): 경우마다 바꿀 글이 저장소 그 파일에 실제로 있다(없으면 '못찾음'으로 새는 것을 여기서 막는다).
         # 세 도구가 덮는 원칙을 합치면 검사·표 짝이 있는 84개 전부(기준 문서가 곁에 있으면 그 목록과 대조)
