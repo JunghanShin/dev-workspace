@@ -196,15 +196,15 @@ class Sabotage(unittest.TestCase):
         self.assertEqual(after, before - 1)
 
     def test_export_many_and_awk_environ(self):
-        # gateway/nginx/render.sh:221 export UILOC="$uiloc" ZONE="$zone" … / :223 awk ENVIRON["ZONE"]
-        r = sites(channels.build(INV).ch["env"], "ZONE", "give"), sites(channels.build(INV).ch["env"], "ZONE", "take")
+        # gateway/nginx/render.sh:222 export RENDER_PART_UILOC="$uiloc" RENDER_PART_ZONE="$zone" … / :224 awk ENVIRON["RENDER_PART_ZONE"]
+        r = sites(channels.build(INV).ch["env"], "RENDER_PART_ZONE", "give"), sites(channels.build(INV).ch["env"], "RENDER_PART_ZONE", "take")
         self.assertEqual(r, ({("gateway", "gateway/nginx/render.sh")}, {("gateway", "gateway/nginx/render.sh")}))
-        self.edit("gateway/nginx/render.sh", 'zone = ENVIRON["ZONE"]', 'zone = ENVIRON["ZONEX"]')
-        self.edit("gateway/nginx/render.sh", ' ZONE="$zone"', ' ZONEQ="$zone"')
+        self.edit("gateway/nginx/render.sh", 'zone = ENVIRON["RENDER_PART_ZONE"]', 'zone = ENVIRON["RENDER_PART_ZONEX"]')
+        self.edit("gateway/nginx/render.sh", ' RENDER_PART_ZONE="$zone"', ' RENDER_PART_ZONEQ="$zone"')
         after = channels.build(self.inv()).ch["env"]
-        self.assertFalse(sites(after, "ZONE", "give") | sites(after, "ZONE", "take"))
-        self.assertTrue(sites(after, "ZONEX", "take"))  # 받는 이름만 바뀌면 받기만 남는다
-        self.assertTrue(sites(after, "ZONEQ", "give"))
+        self.assertFalse(sites(after, "RENDER_PART_ZONE", "give") | sites(after, "RENDER_PART_ZONE", "take"))
+        self.assertTrue(sites(after, "RENDER_PART_ZONEX", "take"))  # 받는 이름만 바뀌면 받기만 남는다
+        self.assertTrue(sites(after, "RENDER_PART_ZONEQ", "give"))
 
     def test_add_env_and_cross_module_call(self):
         before = channels.build(self.inv()).ch["env"]

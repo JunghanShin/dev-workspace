@@ -217,12 +217,13 @@ if [[ -n "${RENDER_DIST:-}" ]]; then
             add_header Cache-Control \"no-store\" always;$(hl 12)
         }"
 fi
-export BUNDLEHDR="$bundlehdr" BUNDLELOC="$bundleloc"
-export UILOC="$uiloc" ZONE="$zone" CONN="$conn" TLS="$tls" MEDILOC="$mediloc" MAPSLOC="$mapsloc" MAPSCACHE="$mapscache" MCHECK="$mcheck"
+# awk 로 넘기는 조각 이름은 RENDER_PART_ 머리 — 바깥 환경의 같은 이름(TLS·ZONE 같은 짧은 이름)과 섞이지 않게
+export RENDER_PART_BUNDLEHDR="$bundlehdr" RENDER_PART_BUNDLELOC="$bundleloc"
+export RENDER_PART_UILOC="$uiloc" RENDER_PART_ZONE="$zone" RENDER_PART_CONN="$conn" RENDER_PART_TLS="$tls" RENDER_PART_MEDILOC="$mediloc" RENDER_PART_MAPSLOC="$mapsloc" RENDER_PART_MAPSCACHE="$mapscache" RENDER_PART_MCHECK="$mcheck"
 awk -v prefix="$prefix" -v sock="$sock" -v listen="$listen" -v mime="$mime" '
-  BEGIN { uiloc = ENVIRON["UILOC"]; zone = ENVIRON["ZONE"]; conn = ENVIRON["CONN"]; tls = ENVIRON["TLS"]; mediloc = ENVIRON["MEDILOC"]
-          mapsloc = ENVIRON["MAPSLOC"]; mapscache = ENVIRON["MAPSCACHE"]; mcheck = ENVIRON["MCHECK"]
-          bundlehdr = ENVIRON["BUNDLEHDR"]; bundleloc = ENVIRON["BUNDLELOC"] }
+  BEGIN { uiloc = ENVIRON["RENDER_PART_UILOC"]; zone = ENVIRON["RENDER_PART_ZONE"]; conn = ENVIRON["RENDER_PART_CONN"]; tls = ENVIRON["RENDER_PART_TLS"]; mediloc = ENVIRON["RENDER_PART_MEDILOC"]
+          mapsloc = ENVIRON["RENDER_PART_MAPSLOC"]; mapscache = ENVIRON["RENDER_PART_MAPSCACHE"]; mcheck = ENVIRON["RENDER_PART_MCHECK"]
+          bundlehdr = ENVIRON["RENDER_PART_BUNDLEHDR"]; bundleloc = ENVIRON["RENDER_PART_BUNDLELOC"] }
   { gsub(/@PREFIX@/, prefix); gsub(/@SOCK@/, sock); gsub(/@LISTEN@/, listen); gsub(/@MIME@/, mime)
     if ($0 == "@UI_LOCATION@") print uiloc
     else if ($0 == "@LIMIT_ZONE@") print zone

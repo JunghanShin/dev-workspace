@@ -66,7 +66,10 @@ health_ok() {
 }
 
 backup_to() {  # backup_to <파일>: 설정·상태만, root 만 읽게
-  ( umask 077; tar -C "$DATA" -czf "$1" config state )
+  # state/ 는 첫 기동이 만든다: --no-start 로 깔고 아직 안 띄운 장비에는 이 폴더가 없다 → 있는 것만 묶는다(빈 state 를 설치가 만들어 두는 쪽은 이미 깔린 장비를 못 고친다)
+  local parts=(config)
+  [[ ! -d "$DATA/state" ]] || parts+=(state)
+  ( umask 077; tar -C "$DATA" -czf "$1" "${parts[@]}" )
 }
 
 case "$ACTION" in
@@ -99,7 +102,9 @@ case "$ACTION" in
     stamp="$(date +%Y%m%d-%H%M%S)"
     for d in config state; do [[ -e "$DATA/$d" ]] && mv "$DATA/$d" "$DATA/$d.before-restore-$stamp"; done
     tar -C "$DATA" -xzf "$ARCHIVE"
-    chown -R "$(stat -c %u "$DATA"):$(stat -c %g "$DATA")" "$DATA/config" "$DATA/state"
+    for d in config state; do  # 첫 기동 전에 뜬 백업에는 state 가 없다 — 풀린 것만 소유자를 맞춘다(state 는 다음 기동이 만든다)
+      [[ ! -e "$DATA/$d" ]] || chown -R "$(stat -c %u "$DATA"):$(stat -c %g "$DATA")" "$DATA/$d"
+    done
     systemctl start "$UNIT"
     if health_ok; then log "restored from $ARCHIVE (health ok; the replaced files are *.before-restore-$stamp)"; exit 0; fi
     log "error: not healthy after restore; the replaced files are $DATA/*.before-restore-$stamp"
