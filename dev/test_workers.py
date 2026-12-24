@@ -1028,7 +1028,10 @@ class Secrets(unittest.TestCase):
 
 class RunUnits(unittest.TestCase):
     """설계서 4장 실행 단위 표(띄우는 쪽 = 시작 셸)와 시작 셸이 실제로 띄우는 것이 같다(아키텍처 기준 B11).
-    시작 셸이 뒤로 띄우는 명령(`… &`)은 아래 표의 것뿐 — 새로 띄우면 설계서 표와 여기에 같이 적는다"""
+    시작 셸이 뒤로 띄우는 명령(`… &`)은 아래 표의 것뿐 — 새로 띄우면 설계서 표와 여기에 같이 적는다.
+    장애 영향 표(아키텍처 기준 B1)는 실행 단위마다 수명·최대·소유자 칸이 차 있고 소유자가 표의 다른 실행 단위(또는 systemd)이며,
+    소스에서 알 수 있는 실행 단위 — systemd 서비스 파일, 시작 셸이 띄우는 것, 매니저 폴더 — 를 빠짐없이 덮는다.
+    덮는 곳: 표 ↔ 소스에서 읽히는 실행 단위까지. 띄운 뒤의 실제 프로세스 목록과 상한에서의 거절은 수락 시험·실기동 e2e 가 본다"""
     LAUNCHES = {  # 설계서 표 이름 → 시작 셸에서 그것을 띄우는 줄에 있는 글자
         "Manager": '"$MGR_BIN" --data "$DATA"',  # cgroup 칸에 넣고 exec 하는 하위 셸 `( … ) &` 안
         "게이트웨이(REST)": '--init-groups "$GW_BIN" &',
@@ -1051,6 +1054,423 @@ class RunUnits(unittest.TestCase):
         unknown = [l for l in bg if self.TIMER not in l and l != self.SUBSHELL and not any(m in l for m in self.LAUNCHES.values())]
         self.assertEqual(shell.count("\n" + self.SUBSHELL + "\n"), 1, "하위 셸로 띄우는 것은 Manager 하나")
         self.assertEqual(unknown, [], "시작 셸이 표에 없는 것을 뒤로 띄운다")
+
+    # 실행 단위 표(기준 B1)에서 systemd 가 소유자인 행 ↔ 저장소의 서비스 파일
+    SERVICES = {"workspace.service": "시작 셸", "workspace-mediamtx.service": "MediaMTX"}
+
+    @staticmethod
+    def unit_rows(design):
+        """설계서 4장 장애 영향 표 → {실행 단위: (수명, 최대, 소유자)}"""
+        m = re.search(r"^\| 실행 단위 \| 수명 \| 최대 \| 소유자[^\n]*\n\|[-|]+\|\n((?:\|[^\n]*\n)+)", design, re.M)
+        rows = {}
+        for line in (m.group(1).splitlines() if m else []):
+            c = [x.strip() for x in line.strip().strip("|").split("|")]
+            rows[c[0]] = tuple(c[1:4])
+        return rows
+
+    @staticmethod
+    def head(cell):
+        return re.split(r"[(]", cell)[0].strip()
+
+    @classmethod
+    def table_gaps(cls, rows, managers, services, launched):
+        """rows: unit_rows 결과. managers: 매니저 폴더 이름, services: {서비스 파일: 표 이름}, launched: 시작 셸이 띄우는 이름.
+        돌려주는 것: 표가 덮지 못한 것·빈 칸·없는 소유자"""
+        bad = []
+        heads = {cls.head(n): n for n in rows}
+        for name, cells in rows.items():
+            for label, v in zip(("수명", "최대", "소유자"), cells):
+                if v in ("", "—", "-"):
+                    bad.append("%s: %s 칸이 비었다" % (name, label))
+            owner = cls.head(cells[2])
+            if owner != "systemd" and not any(owner.startswith(h) for h in heads if h != cls.head(name)):
+                bad.append("%s: 소유자 '%s' 가 표의 실행 단위가 아니다" % (name, owner))
+        by_systemd = sorted(cls.head(n) for n, c in rows.items() if cls.head(c[2]) == "systemd")
+        if by_systemd != sorted(services.values()):
+            bad.append("systemd 가 띄우는 행 %s ≠ 서비스 파일 %s" % (by_systemd, sorted(services.values())))
+        by_shell = sorted(cls.head(n) for n, c in rows.items() if cls.head(c[2]) == "시작 셸")
+        if by_shell != sorted(cls.head(n) for n in launched):
+            bad.append("시작 셸이 띄우는 행 %s ≠ 시작 셸 표 %s" % (by_shell, sorted(cls.head(n) for n in launched)))
+        listed = [m for n in rows for m in re.findall(r"^매니저 (\d+)개\(([^)]*)\)$", n)]
+        if len(listed) != 1 or sorted(listed[0][1].split("·")) != sorted(managers) or int(listed[0][0]) != len(managers):
+            bad.append("매니저 행 %s ≠ managers/ 폴더 %s" % (listed, sorted(managers)))
+        return bad
+
+    def test_fault_table_covers_the_known_units(self):
+        rows = self.unit_rows(read(os.path.join(ROOT, "design.md")))
+        self.assertGreater(len(rows), 8, "설계서 4장 장애 영향 표를 못 읽었다")
+        services = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "install", "systemd", "*.service")))
+        self.assertEqual(services, sorted(self.SERVICES), "서비스 파일이 늘거나 줄었다 — 실행 단위 표와 SERVICES 에")
+        managers = [os.path.basename(d).replace("-manager", "") for d in PLATFORM_WORKERS if "/managers/" in d]
+        self.assertEqual(self.table_gaps(rows, managers, self.SERVICES, self.LAUNCHES), [], "실행 단위 표(design.md 4장)")
+
+    def test_the_rule_sees_a_missing_unit(self):
+        ok = {"시작 셸": ("상시", "1", "systemd(서비스)"), "Manager": ("상시", "1", "시작 셸"),
+              "매니저 2개(config·fault)": ("상시", "각 1", "Manager(기본 탑재)"), "워커 자식(ffmpeg)": ("필요할 때", "워커가 정함", "워커 호스트"),
+              "워커": ("상시", "보드 자원", "Manager")}
+        args = (["config", "fault"], {"a.service": "시작 셸"}, ["Manager"])
+        self.assertEqual(self.table_gaps(ok, *args), [])
+        self.assertEqual(len(self.table_gaps(ok, ["config", "fault", "mission"], *args[1:])), 1)        # 새 매니저가 표에 없다
+        self.assertEqual(len(self.table_gaps(ok, args[0], {"a.service": "시작 셸", "b.service": "MediaMTX"}, args[2])), 1)  # 새 서비스
+        self.assertEqual(len(self.table_gaps(ok, args[0], args[1], ["Manager", "nginx"])), 1)            # 시작 셸이 더 띄운다
+        self.assertEqual(len(self.table_gaps(dict(ok, 수집기=("상시", "—", "크론")), *args)), 2)          # 빈 칸 + 없는 소유자
+
+
+def product_files(*suffixes):
+    """제품 소스(시험·서드파티·측정 도구·틀 밖 사본 라이브러리 뺌) → 저장소 기준 경로"""
+    import subprocess
+    out = []
+    for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard"],
+                              capture_output=True, text=True).stdout.split("\n"):
+        b = os.path.basename(rel)
+        if not rel.endswith(suffixes) or "third_party/" in rel or "/test/" in rel or b.startswith("test_") or rel.startswith(("dev/", "rest/")) \
+                or re.match(r"(managers/[a-z]+|monitor|workers/(?!_template/)[a-z_]+|gateway|manager)/lib/lib(worker|video|framebus)/", rel) \
+                or not os.path.isfile(os.path.join(ROOT, rel)):
+            continue
+        out.append(rel)
+    return out
+
+
+class CommandGate(unittest.TestCase):
+    """장치 명령의 관문은 mission 하나(아키텍처 기준 A20): 플랫폼 코드(게이트웨이·Manager·매니저·모니터)에서 워커 명령 소켓에 보내는
+    자리는 아래 장부의 것뿐이고, 매니저 계약(io.json `uses`)이 명령을 쓰는 상대는 mission 뿐이다 — 새 매니저가 워커에 바로 명령하면
+    판정·우선순위·임대를 비켜 간다. 덮는 곳: 명령이라는 관심사 하나에서 '관문 밖에서 명령 소켓에 보내는 자리 0'을 소스에서 세는
+    것까지. 장부의 자리가 실제로 관문을 거치는지와 재시도·실패 길에서의 판정은 수락 시험(`test_role_matrix`·`guard_table`)이,
+    워커끼리는 `command_guard` 가 본다. 권한·바깥 호출 관문은 저마다의 검사가 있고, 실행 기록으로 세는 것은 하지 않는다"""
+    SENDERS = {  # 파일 → (보내는 자리 수, 이유)
+        "managers/mission/lib/mission/src/module.cpp": (2, "관문 자신 — 판정한 명령을 대상 워커에(역할 길·대상 길)"),
+        "managers/fault/lib/fault/src/module.cpp": (1, "비상 대응을 mission 입구로(계약 uses.mission, 아래 시험)"),
+        "gateway/src/server.cpp": (2, "읽기가 아닌 명령은 mission 입구로, 읽기(`read`)만 워커에 바로"),
+        "gateway/src/sys.cpp": (1, "게이트웨이 보내기 함수 worker_command 의 정의"),
+        "gateway/src/sys.hpp": (1, "그 선언"),
+    }
+    SEND = re.compile(r"\bCommandClient>?\s*\(|\bsend_command\s*\(|\bworker_command\s*\(")
+
+    @classmethod
+    def sends(cls, text):
+        return sum(len(cls.SEND.findall(l.split("//", 1)[0])) for l in text.split("\n"))
+
+    @staticmethod
+    def direct_commands(io, gate="mission"):
+        """계약의 `uses` 가운데 명령을 쓰는데 상대가 관문이 아닌 입력 이름"""
+        return sorted(k for k, u in (io.get("uses") or {}).items() if u.get("commands") and u.get("from") != gate)
+
+    def test_command_senders_are_ledgered(self):
+        got = {}
+        for rel in product_files(".cpp", ".hpp"):
+            if rel.startswith(("gateway/", "manager/", "managers/", "monitor/")):
+                n = self.sends(read(os.path.join(ROOT, rel)))
+                if n:
+                    got[rel] = n
+        self.assertEqual(got, {k: v[0] for k, v in self.SENDERS.items()},
+                         "플랫폼 코드가 워커 명령 소켓에 새로 보낸다 — mission 을 거치게 하거나, 거치는 길이면 이유와 함께 장부에")
+
+    def test_managers_command_only_through_mission(self):
+        bad = []
+        for top in PLATFORM_WORKERS:
+            path = os.path.join(top, "io.json")
+            if os.path.exists(path):
+                bad += ["%s: uses.%s" % (os.path.relpath(path, ROOT), k) for k in self.direct_commands(load_json(path))]
+        self.assertEqual(bad, [], "매니저·모니터가 mission 이 아닌 곳에 명령을 쓴다고 선언했다")
+
+    def test_the_rule_sees_a_direct_sender(self):
+        self.assertEqual(self.sends("auto c = std::make_unique<worker::CommandClient>(host.watch(), \"cam1\", o);"), 1)
+        self.assertEqual(self.sends("const Json r = worker::send_command(path, \"gimbal.move\", args);"), 1)
+        self.assertEqual(self.sends("std::unique_ptr<worker::CommandClient> mission_;  // CommandClient(…) 는 start 에서"), 0)
+        self.assertEqual(self.direct_commands({"uses": {"cam": {"from": "camera", "commands": ["camera.zoom"]},
+                                                        "m": {"from": "mission", "commands": ["mission.send"]},
+                                                        "s": {"from": "system", "topics": ["system"]}}}), ["cam"])
+
+
+class ChannelPromises(unittest.TestCase):
+    """통로마다 전달 보장·순서가 적혀 있다(아키텍처 기준 B9): 제품 코드가 만드는 Unix 소켓 종류마다 docs/managers.md 「통로마다 약속」
+    표에 행이 있고(코드에 새 소켓이 생기면 실패, 장부의 종류가 코드에서 없어져도 실패), 행마다 보장·순서 칸이 차 있으며, 같은 문서
+    3장 흐름 표의 통로 칸이 약속 표의 행으로 읽힌다. 덮는 곳: 통로 목록 ↔ 약속 표까지. 적힌 약속을 코드가 지키는지
+    (같은 요청 한 번·최신 우선·버전 겹침)는 저마다의 시험(`host_request_once`·`queue_drop_oldest`·`test_if_version_conflict`)이 본다"""
+    KINDS = {  # 소켓 종류(코드) → 약속 표의 행
+        "cmd": ["워커 명령 소켓"],
+        "stream": ["워커 스트림 소켓", "게이트웨이 스트림 허브"],
+        "manager": ["Manager API", "Manager 구독"],
+        "notify": ["heartbeat 소켓"],
+    }
+    ELSEWHERE = {  # 이 표가 아닌 곳이 약속을 적는 종류(이유)
+        "frames": "프레임 버스 — 표 아래 줄이 libframebus 설명으로 넘긴다(Latest·InOrder, 아래에서 그 설명이 있는지 본다)",
+        "gateway": "nginx → 게이트웨이 HTTP 받는 소켓 — 요청·응답 약속은 docs/gateway.md, 프로세스끼리의 통로 표 밖",
+    }
+    FLOW = (("Manager API 구독", "Manager 구독"), ("Manager API", "Manager API"), ("명령 소켓", "워커 명령 소켓"), ("스트림 소켓", "워커 스트림 소켓"))
+
+    @staticmethod
+    def socket_kinds(text):
+        code = "\n".join(l for l in text.split("\n") if not l.lstrip().startswith(("//", "#")))
+        kinds = set(re.findall(r'["/]([a-z]+)(?:-[a-z]+)?\.sock\b', code))
+        kinds |= set(re.findall(r'\bdefault_socket\([^,()]+,\s*"(\w+)"\)', code))
+        kinds |= set(re.findall(r'\bsocket_path\([^()]*"(\w+)",\s*\w+\)', code))
+        if "default_command_socket(" in code:
+            kinds.add("cmd")
+        if "default_stream_socket(" in code:
+            kinds.add("stream")
+        return kinds
+
+    @staticmethod
+    def promise_rows(doc):
+        """약속 표 → {통로: (보장, 순서)}"""
+        m = re.search(r"^\| 통로 \| 모양 \| 보장 \| 순서 \|[^\n]*\n\|[-|]+\|\n((?:\|[^\n]*\n)+)", doc, re.M)
+        rows = {}
+        for line in (m.group(1).splitlines() if m else []):
+            c = [x.strip() for x in line.strip().strip("|").split("|")]
+            rows[c[0]] = (c[2], c[3])
+        return rows
+
+    @classmethod
+    def gaps(cls, kinds, rows, flow_cells):
+        bad = sorted("소켓 종류 %s: 약속 표에 짝이 없다" % k for k in kinds - set(cls.KINDS) - set(cls.ELSEWHERE))
+        bad += sorted("장부의 종류 %s: 코드에 없다" % k for k in (set(cls.KINDS) | set(cls.ELSEWHERE)) - kinds)
+        named = {r for rs in cls.KINDS.values() for r in rs}
+        bad += sorted("행 '%s': 표에 없다" % r for r in named - set(rows))
+        bad += sorted("행 '%s': 어느 소켓 종류의 것인지 장부에 없다" % r for r in set(rows) - named)
+        bad += sorted("행 '%s': 보장·순서 칸이 비었다" % r for r, cells in rows.items() if any(v in ("", "—", "-") for v in cells))
+        for cell in flow_cells:
+            if next((row for key, row in cls.FLOW if key in cell), None) not in rows:
+                bad.append("흐름 표의 통로 '%s': 약속 표의 행으로 읽히지 않는다" % cell)
+        return bad
+
+    def test_every_socket_kind_has_a_promise_row(self):
+        kinds = set()
+        for rel in product_files(".cpp", ".hpp", ".py", ".sh"):
+            kinds |= self.socket_kinds(read(os.path.join(ROOT, rel)))
+        doc = read(os.path.join(ROOT, "docs", "managers.md"))
+        flow = re.search(r"^\| # \| 출발 → 도착 \| 무엇 \| 통로 \|\n\|[-|]+\|\n((?:\|[^\n]*\n)+)", doc, re.M)
+        cells = [l.strip().strip("|").split("|")[3].strip() for l in flow.group(1).splitlines()]
+        self.assertGreater(len(cells), 5)
+        self.assertEqual(self.gaps(kinds, self.promise_rows(doc), cells), [], "통로 ↔ 약속 표(docs/managers.md 3장)")
+        self.assertIn("workers/_template/lib/libframebus", doc)
+        bus = read(os.path.join(TEMPLATE, "lib", "libframebus", "README.md"))
+        self.assertTrue("Mode::Latest" in bus and "Mode::InOrder" in bus, "프레임 버스 설명에 전달 방식(최신만·순서대로)이 없다")
+
+    def test_the_rule_sees_a_new_socket(self):
+        self.assertEqual(self.socket_kinds('const std::string p = run_dir + "/alarm.sock";  // 새 통로'), {"alarm"})
+        self.assertEqual(self.socket_kinds('socks.emplace_back(cfg_.run_dir + "/manager-" + n + ".sock", n);\nGW_SOCK="$DATA/run/gateway.sock"'), {"gateway"})
+        self.assertEqual(self.socket_kinds('// <id>.stream.sock\nself.sock.close()\nauto p = default_socket(id, "frames");'), {"frames"})
+        rows = {r: ("많아야 한 번", "보낸 순서") for rs in self.KINDS.values() for r in rs}
+        kinds = set(self.KINDS) | set(self.ELSEWHERE)
+        self.assertEqual(self.gaps(kinds, rows, ["mission 명령 소켓(보낸 곳 그대로)", "Manager API 구독(읽기)"]), [])
+        self.assertEqual(len(self.gaps(kinds | {"alarm"}, rows, [])), 1)
+        self.assertEqual(len(self.gaps(kinds, dict(rows, **{"heartbeat 소켓": ("많아야 한 번", "—")}), [])), 1)
+        self.assertEqual(len(self.gaps(kinds, {k: v for k, v in rows.items() if k != "Manager 구독"}, ["Manager API 구독(읽기)"])), 2)
+        self.assertEqual(len(self.gaps(kinds, rows, ["공유 메모리"])), 1)
+
+
+class HostEntry(unittest.TestCase):
+    """공통 기반이 운영 기본을 준다 — 산출물이 몰래 빼지 못한다(아키텍처 기준 O6): 워커·매니저·모니터 실행 파일의 `main` 은 libworker
+    호스트를 만들어 `host.run(argc, argv)` 로 도는 것뿐이다(워치독·스레드 감시·안전 상태·로그 예산·종료 절차가 호스트 안에 있다).
+    호스트 없이 뜨는 `main` 은 이유와 함께 장부. 덮는 곳: 모든 산출물이 호스트로 뜬다까지 — 호스트가 주는 기본 하나하나가 도는지는
+    libworker 시험이, 사본이 틀과 같은지는 LibCopies 가 본다. 도구(tools/)와 Python 워커(지금 없음, 도우미만)는 보지 않는다"""
+    OWN_MAIN = {
+        "manager/src/main.cpp": "감독자 자신 — 호스트가 기대는 쪽. 멈추면 systemd 워치독(SystemdWatchdog)",
+        "gateway/src/main.cpp": "HTTP 서버 — libworker 를 쓰지 않는 플랫폼 실행 파일. 죽으면 시작 셸이 다시 띄우고 스레드는 WaitsAndThreads 장부",
+    }
+
+    @staticmethod
+    def runs_on_host(text):
+        m = re.search(r"\bworker::Host\s+(\w+)\s*\(", text)
+        return bool(m and re.search(r"\b%s\.run\(\s*argc\s*,\s*argv\s*\)\s*;" % m.group(1), text))
+
+    def test_every_main_runs_on_the_host(self):
+        own, bad = set(), []
+        for rel in product_files(".cpp"):
+            text = read(os.path.join(ROOT, rel))
+            if "/tools/" in rel or "/lib/lib" in rel or not re.search(r"^int main\s*\(", text, re.M):
+                continue
+            if rel in self.OWN_MAIN:
+                own.add(rel)
+            elif not self.runs_on_host(text):
+                bad.append(rel)
+        self.assertEqual(bad, [], "호스트 없이 뜨는 main — worker::Host 로 띄우거나 이유와 함께 장부에")
+        self.assertEqual(sorted(own), sorted(self.OWN_MAIN), "장부의 main 이 없어졌다")
+        for rel in self.OWN_MAIN:
+            self.assertFalse(self.runs_on_host(read(os.path.join(ROOT, rel))), rel + ": 이제 호스트로 뜬다 — 장부에서 뺀다")
+
+    def test_the_rule_sees_a_main_without_the_host(self):
+        self.assertTrue(self.runs_on_host('int main(int argc, char** argv) {\n    worker::Host host("x");\n    host.add<x::Module>();\n    return host.run(argc, argv);\n}'))
+        self.assertFalse(self.runs_on_host("int main(int argc, char** argv) {\n    x::Module m;\n    while (m.step()) {}\n    return 0;\n}"))
+        self.assertFalse(self.runs_on_host('int main(int argc, char** argv) {\n    worker::Host host("x");\n    return my_loop(host);\n}'))
+
+
+class AlertDocs(unittest.TestCase):
+    """경보마다 문서가 있다(아키텍처 기준 O9, 이 저장소의 줄인 모양은 docs/operations.md): fault 기본 프리셋의 규칙마다
+    docs/device-safety.md 3장에 행이 있고, 그 행의 심각도와 조건의 수(임계값·`for_s`)가 프리셋과 같다. 프리셋에 없는 행은 `(내장)`
+    표시가 있어야 한다. 덮는 곳: 경보 규칙 ↔ 문서 행(조건·심각도·운용 범위)까지. 규칙이 실제로 올라오는지는 fault 코어 시험
+    (`test_metric_event_system`)이 보고, 목표 파일·목표 소진 경보는 두지 않는다(이유는 operations.md 표)"""
+
+    @staticmethod
+    def numbers(v):
+        if isinstance(v, bool):
+            return []
+        if isinstance(v, (int, float)):
+            return ["%g" % v]
+        if isinstance(v, dict):
+            return [n for x in v.values() for n in AlertDocs.numbers(x)]
+        if isinstance(v, list):
+            return [n for x in v for n in AlertDocs.numbers(x)]
+        return []
+
+    @classmethod
+    def gaps(cls, rules, doc):
+        m = re.search(r"^\| 규칙 \| 조건 \| 심각도 \| 운용 범위 \|\n\|[-|]+\|\n((?:\|[^\n]*\n?)+)", doc, re.M)
+        rows = {}
+        for line in (m.group(1).splitlines() if m else []):
+            c = [x.strip() for x in line.strip().strip("|").split("|")]
+            rows[c[0]] = c[1:4]
+        bad = []
+        for r in rules:
+            row = rows.get("`%s`" % r["id"])
+            if row is None:
+                bad.append("%s: 문서에 행이 없다" % r["id"])
+                continue
+            if row[1] != r.get("severity"):
+                bad.append("%s: 심각도 %s ≠ 문서 %s" % (r["id"], r.get("severity"), row[1]))
+            for n in cls.numbers(r.get("when")) + cls.numbers(r.get("for_s")):
+                if not re.search(r"(?<![\d.])%s(?![\d.])" % re.escape(n), row[0]):
+                    bad.append("%s: 조건의 수 %s 가 문서 행에 없다" % (r["id"], n))
+            if row[2] in ("", "—", "-"):
+                bad.append("%s: 운용 범위 칸이 비었다" % r["id"])
+        ids = {"`%s`" % r["id"] for r in rules}
+        bad += sorted("%s: 프리셋에 없는 행((내장) 표시도 없다)" % n for n in rows if n not in ids and not n.endswith("(내장)"))
+        return bad
+
+    def test_default_rules_have_doc_rows(self):
+        rules = load_json(os.path.join(ROOT, "managers", "fault", "presets", "default.json"))["config"]["fault"]["rules"]
+        self.assertGreater(len(rules), 0)
+        self.assertEqual(self.gaps(rules, read(os.path.join(ROOT, "docs", "device-safety.md"))), [],
+                         "fault 기본 규칙 ↔ docs/device-safety.md 3장")
+
+    def test_the_rule_sees_a_drifted_row(self):
+        doc = ("| 규칙 | 조건 | 심각도 | 운용 범위 |\n|---|---|---|---|\n| `hot` | `temp_max_c` > 85 ℃ 10 s | warning | 85 ℃ 아래 |\n"
+               "| `lost`(내장) | 3 s 끊김 | warning | 1 s 마다 |\n")
+        hot = {"id": "hot", "when": {"metric": {"name": "temp_max_c", "above": 85}}, "for_s": 10, "severity": "warning"}
+        self.assertEqual(self.gaps([hot], doc), [])
+        self.assertEqual(len(self.gaps([dict(hot, for_s=30)], doc)), 1)
+        self.assertEqual(len(self.gaps([dict(hot, severity="error")], doc)), 1)
+        self.assertEqual(len(self.gaps([hot, {"id": "new", "when": {}, "severity": "error"}], doc)), 1)
+        self.assertEqual(len(self.gaps([], doc)), 1)
+
+
+class AdminCommands(unittest.TestCase):
+    """일회성 관리 작업은 같은 판의 산출물에 든 명령으로 한다(아키텍처 기준 O14): docs/operations.md 「관리 명령」 표와 설치 스크립트의
+    동작 옵션(`install.sh --status` 등), 게이트웨이의 `user`·`token` 하위 명령이 양쪽으로 같고, 설치 스크립트는 제품 묶음에 실린다
+    (dev/build_product.py). 덮는 곳: 관리 명령 목록 ↔ 코드, 묶음에 실림까지. 명령이 실제로 도는지는 실기동 e2e(백업·복원·되돌림·계정 삭제)"""
+
+    @staticmethod
+    def in_code(install_sh, users_cli):
+        got = {"install.sh " + o for o in re.findall(r"^\s*(--[a-z-]+)\)\s*ACTION=\w+", install_sh, re.M)}
+        got |= {"gateway %s %s" % p for p in re.findall(r'what == "(\w+)" && sub == "(\w+)"', users_cli)}
+        return got
+
+    @staticmethod
+    def in_doc(doc):
+        m = re.search(r"^## 관리 명령[^\n]*\n(.*?)(?=^## |\Z)", doc, re.M | re.S)
+        cells = re.findall(r"^\| ([^|\n]*) \|", m.group(1), re.M) if m else []
+        return {"%s %s" % (m2.group(1), m2.group(2).strip()) for c in cells
+                for m2 in re.finditer(r"`(install\.sh|gateway)((?: (?:--)?[a-z]+)+)", c)}
+
+    def test_table_matches_the_commands(self):
+        code = self.in_code(read(os.path.join(ROOT, "install", "product", "install.sh")), read(os.path.join(ROOT, "gateway", "src", "users_cli.cpp")))
+        self.assertGreater(len(code), 8, "관리 명령을 코드에서 못 읽었다")
+        self.assertEqual(sorted(self.in_doc(read(os.path.join(ROOT, "docs", "operations.md")))), sorted(code),
+                         "관리 명령 표(docs/operations.md) ≠ install.sh 옵션·gateway 하위 명령")
+        self.assertIn('cp("install/product/install.sh", "install.sh")', read(os.path.join(ROOT, "dev", "build_product.py")),
+                      "설치 스크립트가 제품 묶음에 실리지 않는다")
+
+    def test_the_rule_sees_an_unlisted_command(self):
+        sh = "    --status) ACTION=status ;;\n    --prefix) PREFIX=\"$2\"; shift ;;\n    --wipe) ACTION=wipe ;;\n"
+        cli = 'if (what == "user" && sub == "add" && argc == 5) {'
+        doc = "## 관리 명령 (O14)\n\n| 명령 | 하는 일 |\n|---|---|\n| `install.sh --status` | 판 |\n| `gateway user add <이름> <역할>` | 계정 |\n\n## 다음\n| `install.sh --wipe` | x |\n"
+        self.assertEqual(self.in_code(sh, cli), {"install.sh --status", "install.sh --wipe", "gateway user add"})
+        self.assertEqual(self.in_doc(doc), {"install.sh --status", "gateway user add"})
+
+
+class DesignChecklist(unittest.TestCase):
+    """설계 점검 목록이 있다(아키텍처 기준 Q5): design.md 「설계 점검 목록」 표가 기준이 든 아홉 갈래(지연·동시성·우선순위·예외·자원·
+    재시작·바깥 영향·데이터·보안)를 다 묻는다 — 갈래마다 행이 있고 그 행이 질문이다. 덮는 곳: 목록이 있고 갈래가 빠지지 않는 것까지.
+    워커 설계가 이 목록을 실제로 거쳤는지는 보지 않는다(권장 항목, 강제가 아니다)"""
+    TOPICS = ("지연", "동시성", "우선순위", "예외", "자원", "재시작", "바깥 영향", "데이터", "보안")
+
+    @classmethod
+    def missing(cls, design):
+        m = re.search(r"설계 점검 목록[^\n]*\n\n\| 위험 \| 돌아볼 질문 \|\n\|[-|]+\|\n((?:\|[^\n]*\n?)+)", design)
+        rows = dict(re.findall(r"^\| ([^|]+?) \| ([^|]+?) \|$", m.group(1), re.M)) if m else {}
+        return [t for t in cls.TOPICS if not any(t in name and "?" in q for name, q in rows.items())]
+
+    def test_checklist_asks_every_topic(self):
+        self.assertEqual(self.missing(read(os.path.join(ROOT, "design.md"))), [], "설계 점검 목록(design.md)에 빠진 갈래")
+
+    def test_the_rule_sees_a_missing_topic(self):
+        head = "**설계 점검 목록 (권장)**: 질문.\n\n| 위험 | 돌아볼 질문 |\n|---|---|\n"
+        rows = "".join("| %s | 괜찮은가? |\n" % t for t in self.TOPICS)
+        self.assertEqual(self.missing(head + rows), [])
+        self.assertEqual(self.missing(head + rows.replace("| 보안 | 괜찮은가? |\n", "")), ["보안"])
+        self.assertEqual(self.missing(head + rows.replace("| 데이터 | 괜찮은가? |", "| 데이터 | 나중에 적는다 |")), ["데이터"])
+        self.assertEqual(self.missing("목록 없음"), list(self.TOPICS))
+
+
+class DocsSayNow(unittest.TestCase):
+    """문서는 지금 상태를 말하고 결정은 따로 남긴다(아키텍처 기준 Q6): 설계 글에 날짜를 적지 않는다 — "언제 구현·언제 바꿈"이 섞이면
+    무엇이 지금 참인지 읽을 수 없다. 날짜가 있어도 되는 곳은 결정을 따로 남기는 자리(docs/decisions.md, 설계 글의 「함께 정한 것」·
+    「함께 정할 것」 절), 결과·검토 기록 파일, 시각 예시(`…T10:00:00`), 날짜가 든 파일 이름, 그리고 이유와 함께 장부에 올린 실측 줄.
+    덮는 곳: 날짜 표기까지 — 날짜 없이 쓴 이력("전에는 …")은 못 본다. 문서의 판 번호가 지금 판인지는 DocVersions"""
+    RECORDS = {  # 통째로 기록인 파일(이유)
+        "docs/decisions.md": "결정 기록 — 왜 그렇게 했는지를 따로 남기는 곳",
+        "docs/fault-matrix.md": "장애 행렬 결과 장부 — 언제 어디서 돌렸는지가 내용",
+    }
+    RECORD_PREFIXES = ("docs/review-", "docs/audit/")  # 검토·감사 기록(그날의 상태를 적는 글)
+    MEASURED = {  # 설계 글 안의 실측 줄: 파일 → (줄 수, 이유)
+        "docs/local-ui-media.md": (1, "보드 실측 기록 — 언제 어느 보드에서 확인했는지가 값의 일부"),
+        "docs/map-tiles.md": (2, "PC·보드 실측 기록(받기 시간·응답)"),
+        "managers/record/retention.md": (1, "보존 설계의 근거가 된 보드 실측(하루 기록량)"),
+        "docs/supply-chain.md": (1, "취약점 경보 대조 시점 — 대조는 그날 기준으로만 참"),
+    }
+    DATE = re.compile(r"(?<!\d)20\d\d-\d\d-\d\d(?!\d)")
+    FINE = re.compile(r"20\d\d-\d\d-\d\dT\d|[\w./-]*20\d\d-\d\d-\d\d[\w-]*\.(?:md|json|log|tar\.gz|jsonl)\b")
+    DECIDED = re.compile(r"^(#+) .*함께 정[한할] 것")
+
+    @classmethod
+    def dated_lines(cls, text):
+        out, skip = [], 0
+        for n, line in enumerate(text.split("\n"), 1):
+            h = re.match(r"^(#+) ", line)
+            if h:
+                d = cls.DECIDED.match(line)
+                if d:
+                    skip = len(d.group(1))
+                elif skip and len(h.group(1)) <= skip:
+                    skip = 0
+            if not skip and cls.DATE.search(cls.FINE.sub("", line)):
+                out.append(n)
+        return out
+
+    def test_design_docs_carry_no_dates(self):
+        import subprocess
+        got = {}
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
+                                  capture_output=True, text=True).stdout.split("\n"):
+            if not rel or "third_party/" in rel or rel in self.RECORDS or rel.startswith(self.RECORD_PREFIXES) \
+                    or not os.path.isfile(os.path.join(ROOT, rel)) or template_copy(rel):
+                continue
+            n = len(self.dated_lines(read(os.path.join(ROOT, rel))))
+            if n:
+                got[rel] = n
+        self.assertEqual(got, {k: v[0] for k, v in self.MEASURED.items()},
+                         "설계 글에 날짜 — 지금 상태만 적고, 결정이면 「함께 정한 것」·docs/decisions.md 로, 실측 기록이면 이유와 함께 장부에")
+        for rel in self.RECORDS:
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, rel)), rel + ": 장부의 기록 파일이 없다")
+
+    def test_the_rule_sees_a_dated_status(self):
+        day = "2026-" + "11-25"
+        self.assertEqual(self.dated_lines("| 상태 | 구현(%s). 9장은 초안 |" % day), [1])
+        self.assertEqual(self.dated_lines("| 4 | 개발 모드 | → %s 바꿈: 잡아 둔다 |" % day), [1])
+        self.assertEqual(self.dated_lines('{"t": "%sT10:00:00.123+09:00"}\n한계 4(`docs/review-%s.md` 6장)' % (day, day)), [])
+        self.assertEqual(self.dated_lines("## 8. 함께 정한 것 (%s)\n\n| 4 | %s 바꿈 |\n\n### 8.1 더\n%s\n\n## 9. 시험\n%s 에 돌림" % ((day,) * 4)), [9])
+
 
 
 class PythonDeadCode(unittest.TestCase):

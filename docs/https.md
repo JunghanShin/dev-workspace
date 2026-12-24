@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 상태 | 확정·구현(2026-11-24, 초안대로). render·인증서·HTTPS 앞단 시험(`rest/test_nginx_front.py` 13), 게이트웨이 수락 시험 55(쿠키 `Secure`). 보드는 `WORKSPACE_HTTPS=on`으로 켠 뒤 확인 |
+| 상태 | 확정·구현(초안대로). render·인증서·HTTPS 앞단 시험(`rest/test_nginx_front.py` 13), 게이트웨이 수락 시험 55(쿠키 `Secure`). 보드는 `WORKSPACE_HTTPS=on`으로 켠 뒤 확인 |
 | 대상 | 화면·REST를 HTTPS로 받기: 인증서(사용자 것 또는 보드 자체 서명), nginx 443류 포트, 평문 → HTTPS 넘김, 로그인 쿠키 |
 | 바탕 | `docs/gateway.md`(2장 nginx 앞단, 바깥에 열린 곳은 nginx 하나), `gateway/nginx/`(틀·`render.sh`), `workspace-start.sh` |
 | 기능 목록 | `docs/managers-next.md` 8번 |

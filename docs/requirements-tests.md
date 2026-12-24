@@ -74,3 +74,11 @@
 | O5 | 운영 형태에서 개발 전용 일이 막힌다 | `product_refuses_sim`, `test_product_mode`, `test_managers` |
 | Q4 | 모의는 표시되고 운영 형태에서 거부 | `product_refuses_sim`, `test_product_mode`, `stalled_no_heartbeat_and_metrics` |
 | U1 | 실패·거절이 종류·횟수로(기록에 남은 것까지) | `test_counts` |
+| A20 | 장치 명령의 관문은 mission 하나 — 플랫폼 코드가 워커 명령 소켓에 보내는 자리는 장부뿐(소스에서 세는 것까지) | `test_command_senders_are_ledgered`, `test_managers_command_only_through_mission` |
+| B1 | 실행 단위 표가 소스에서 읽히는 실행 단위(서비스 파일·시작 셸·매니저)를 덮고 수명·최대·소유자가 차 있다 | `test_fault_table_covers_the_known_units` |
+| B9 | 통로(소켓 종류)마다 전달 보장·순서가 표에(표 대조까지) | `test_every_socket_kind_has_a_promise_row` |
+| O6 | 워커·매니저·모니터는 libworker 호스트로 뜬다 | `test_every_main_runs_on_the_host` |
+| O9 | 경보 규칙마다 문서 행(조건·심각도·운용 범위) | `test_default_rules_have_doc_rows` |
+| O14 | 관리 명령 목록 = 설치 스크립트 옵션·게이트웨이 하위 명령, 묶음에 실림 | `test_table_matches_the_commands` |
+| Q5 | 설계 점검 목록이 아홉 갈래를 다 묻는다 | `test_checklist_asks_every_topic` |
+| Q6 | 설계 글에 날짜 없음(결정·기록·실측은 따로) | `test_design_docs_carry_no_dates` |
