@@ -91,9 +91,6 @@ static void test_system() {
     r = g.evaluate(0);
     CHECK(r.system["workers"]["cam1"]["required"] == true && r.system["workers"]["other"]["required"] == false);
     CHECK(r.system["health"] == "fault");
-    // 빠짐
-    g.on_removed("cam1");
-    CHECK(!g.evaluate(0).system["workers"].contains("cam1"));
 }
 
 static void test_events() {

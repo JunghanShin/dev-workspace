@@ -74,9 +74,6 @@ static void test_platform() {
     // 상태 바뀜: 간격 안이라도 바로
     r = p.handle(worker_msg("cam1", "stopping", 3), 11.1);
     CHECK(r.size() == 1 && r[0]["changed"] == true);
-    // 빠짐
-    r = p.handle(Json::parse(R"({"event":"worker_removed","data":{"id":"cam1"}})"), 12);
-    CHECK(r.size() == 1 && r[0].dump() == R"({"type":"removed","id":"cam1"})");
     // 명령: 모두
     r = p.handle(Json::parse(R"({"event":"command","data":{"op":"start","id":"x","ok":true}})"), 12);
     CHECK(r.size() == 1 && r[0].dump() == R"({"type":"command","op":"start","id":"x","ok":true})");

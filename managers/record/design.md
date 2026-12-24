@@ -33,7 +33,6 @@
 | 종류(`type`) | 출처 | 언제 | 옛 logger와 |
 |---|---|---|---|
 | `worker` | process-manager `workers` | 상태가 바뀌면 바로, 아니면 실행 중 5 s·실행 중이 아니면 60 s(`retention.md`) | 간격만 다름 |
-| `removed` | process-manager | 워커가 빠질 때 | 같음 |
 | `command` | process-manager `commands` | 올 때마다 | 같음 |
 | `system` | process-manager `system` | 올 때마다 | 같음 |
 | `logger` | 자기 자신 | 시작·끝·다시 붙음 | 같음(이름 그대로, `/history`가 읽음) |
@@ -132,7 +131,7 @@
 
 ## 4. 구현과 확인
 
-- 기록 줄 `worker`·`removed`·`command`·`system`·`logger`는 옛 workspace-logger와 같은 모양(시각만 빼고 글자 그대로). `test_compare.py`가 저장한 정답 줄(`test/logger_expected.jsonl`)과 맞댄다. 단위·통합 시험·TSan
+- 기록 줄 `worker`·`command`·`system`·`logger`는 옛 workspace-logger와 같은 모양(시각만 빼고 글자 그대로). `test_compare.py`가 저장한 정답 줄(`test/logger_expected.jsonl`)과 맞댄다. 단위·통합 시험·TSan
 - 기본 탑재(`worker-types.json`, `kind: manager`, `stop_order: 2`), process-manager 수락 시험 `test_managers`. 게이트웨이 `/history` 그대로
 - `topic`·`event` 줄: `io.json` `uses.streams`(`from: "*"`, `many`), 구독 스레드 `rs.<id>`, 규칙 `topics`·`exclude`. 단위·통합 시험(가짜 워커 스트림, 목록에서 빠지면 구독 끊음)
 - 보드 확인: RSS 3.6 MB·스레드 4, 같은 파일에 이어 씀, 끌 때 `stop` 맨 끝(워커 → record), 주제 1 s 솎기, 이벤트 중복 없음, 데이터 폴더에 남은 `WORKSPACE_LOGGER_*`는 "ignored"만

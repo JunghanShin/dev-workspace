@@ -114,9 +114,6 @@ void Module::drain() {
             if (!mods_->known(d.value("id", ""))) ids_changed_ = true;
             mods_->on_worker(d);
             dirty_ = true;
-        } else if (e == "worker_removed" && ev->msg.contains("data")) {
-            mods_->on_removed(ev->msg["data"].value("id", ""));
-            dirty_ = true;
         }
     } catch (const nlohmann::json::exception& e) {
         pm_->malformed(e);  // 안쪽 칸의 형이 다른 사건은 버린다(세고 로그 한 줄) — 깨진 사건이 매니저를 죽이지 않게

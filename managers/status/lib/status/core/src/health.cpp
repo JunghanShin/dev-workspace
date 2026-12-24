@@ -96,11 +96,6 @@ void Health::on_worker(const Json& data, int64_t now_ns) {
     workers_[id] = Worker{data, now_ns};
 }
 
-void Health::on_removed(const std::string& id) {
-    workers_.erase(id);
-    last_worker_.erase(id);
-}
-
 bool Health::required(const std::string& id, const Worker& w) const {
     if (rules_.required.empty()) return truthy(w.data, "autostart");
     for (const auto& g : rules_.required)

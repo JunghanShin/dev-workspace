@@ -167,10 +167,6 @@ void Module::drain() {
                 else registry_[id] = integ;
                 rebuild_rules();
             }
-        } else if (e == "worker_removed" && ev->msg.contains("data")) {
-            const std::string id = ev->msg["data"].value("id", "");
-            engine_->remove_worker(id);
-            if (registry_.erase(id)) rebuild_rules();
         } else if (e == "manager_status" && ev->msg.contains("data") && ev->msg["data"].contains("access_mode")) {
             access_mode_ = ev->msg["data"].value("access_mode", "operation");
         }

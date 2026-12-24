@@ -25,7 +25,6 @@ public:
     explicit Modules(Groups groups = {}) : groups_(std::move(groups)) {}
 
     void on_worker(const Json& data);  // process-manager worker_status의 data
-    void on_removed(const std::string& id);
     void set_roles(const std::string& id, std::vector<std::string> roles);
     void set_health(const Json& system);  // status-manager 주제 system(null이면 건강을 모름)
 

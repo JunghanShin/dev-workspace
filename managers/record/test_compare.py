@@ -3,6 +3,7 @@
 가짜 process-manager 소켓에 record-manager를 붙이고 정해진 구독 메시지를 보낸 뒤, 기록 줄을 정답 파일
 test/logger_expected.jsonl과 맞댄다. 정답 파일은 Python workspace-logger를 지우기 전(2026-11-24, 4단계)에
 같은 메시지로 그 logger가 쓴 줄이다(t만 뺌).
+(`removed` 줄은 뺐다: C++ process-manager 는 워커 빠짐 사건을 내지 않아 그 갈래를 지웠다)
   - logger 종류(start·connected·stop)를 뺀 줄은 글자 그대로 같아야 한다(t·t_mono_ns만 뺌):
     게이트웨이 /history가 줄을 글자로 찾기 때문(예: "type":"worker")
   - 같은 개수·같은 순서
@@ -40,7 +41,6 @@ SCRIPT = [
     ({"event": "other", "data": {}}, 0.1),
     (dict(WORKER, data=dict(WORKER["data"], actual_state="stopping")), 0.6),  # 바뀜: 바로
     (dict(WORKER, data=dict(WORKER["data"], actual_state="stopping")), 0.1),  # 간격(0.3) 지남: 남김
-    ({"event": "worker_removed", "data": {"id": "cam1"}}, 0.1),
     ({"event": "command", "data": {"op": "set", "args": [1, 2.5, None, {"k": []}], "ok": False,
                                     "error": {"code": "bad_request", "message": "x"}}}, 0.2),
 ]

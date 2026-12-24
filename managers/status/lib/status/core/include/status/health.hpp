@@ -45,7 +45,6 @@ public:
     explicit Health(Rules rules = {}) : rules_(std::move(rules)) {}
 
     void on_worker(const Json& data, int64_t now_ns);  // worker_status의 data
-    void on_removed(const std::string& id);
     void set_pm_link(bool up) { pm_link_ = up; }
     void set_stream(const std::string& id, bool up) { stream_[id] = up; }
     void forget_stream(const std::string& id) { stream_.erase(id); }

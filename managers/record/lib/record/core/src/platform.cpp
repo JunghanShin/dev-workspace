@@ -52,15 +52,6 @@ std::vector<Json> PlatformRecorder::handle(const Json& msg, double now_s) {
             last_state_[wid] = std::move(state);
             last_written_[wid] = now_s;
         }
-    } else if (ev == "worker_removed") {
-        const Json wid_j = get_or_null(data, "id");
-        const std::string wid = wid_j.is_string() ? wid_j.get<std::string>() : wid_j.dump();
-        last_state_.erase(wid);
-        last_written_.erase(wid);
-        Json rec = Json::object();
-        rec["type"] = "removed";
-        rec["id"] = wid_j;
-        out.push_back(std::move(rec));
     } else if (ev == "command") {
         Json rec = Json::object();
         rec["type"] = "command";

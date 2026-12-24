@@ -227,8 +227,6 @@ void Engine::set_system(const Json& system, int64_t now_ns) {
 
 void Engine::set_metrics(const std::string& worker, const Json& metrics) { metrics_[worker] = metrics; }
 
-void Engine::remove_worker(const std::string& worker) { metrics_.erase(worker); }
-
 void Engine::note_event(const Rule& r, const Condition& c, const std::string& src, const std::string& code, int64_t now) {
     if (c.kind == Condition::All || c.kind == Condition::Any) {
         for (const auto& ch : c.children) note_event(r, ch, src, code, now);

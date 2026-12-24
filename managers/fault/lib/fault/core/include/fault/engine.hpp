@@ -85,7 +85,6 @@ public:
     // status 주제 system(null이면 끊김)
     void set_system(const Json& system, int64_t now_ns);
     void set_metrics(const std::string& worker, const Json& metrics);
-    void remove_worker(const std::string& worker);
     void on_event(const std::string& src, const Json& event, int64_t now_ns);
 
     struct Send {

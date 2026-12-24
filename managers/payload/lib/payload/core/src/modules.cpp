@@ -43,8 +43,6 @@ void Modules::on_worker(const Json& data) {
     workers_[id].data = data;
 }
 
-void Modules::on_removed(const std::string& id) { workers_.erase(id); }
-
 void Modules::set_roles(const std::string& id, std::vector<std::string> roles) {
     auto it = workers_.find(id);
     if (it != workers_.end()) it->second.roles = std::move(roles);

@@ -43,8 +43,6 @@ static void test_modules() {
     CHECK(m.has_group("cams") && !m.has_group("x"));
     m.set_health(Json());
     CHECK(m.snapshot()["modules"]["cam1"]["health"].is_null());
-    m.on_removed("cam2");
-    CHECK(m.members("cams") == std::vector<std::string>{"cam1"});
 }
 
 // 워커 등록부의 묶음(design.md 4.2): 설정을 고치지 않아도 선언한 워커가 묶음에 들어감, 설정 글롭과 합쳐짐
@@ -60,8 +58,6 @@ static void test_declared_groups() {
     CHECK(m.has_group("sensors") && !m.has_group("x"));
     const Json s = m.snapshot();
     CHECK(s["groups"]["sensors"] == Json::parse(R"(["lidar"])") && s["modules"]["cam2"]["groups"] == Json::parse(R"(["cams"])"));
-    m.on_removed("lidar");
-    CHECK(!m.has_group("sensors"));
 }
 
 static void test_rules() {

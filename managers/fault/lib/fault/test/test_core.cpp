@@ -135,7 +135,6 @@ static void test_metric_event_system() {
     e.set_system(sys("fault", "ok"), 11 * S);
     e.tick(11 * S, true);
     CHECK(e.active() == 1 && e.worst() == "critical");
-    e.remove_worker("sysmon");
 }
 
 static void test_status_lost() {

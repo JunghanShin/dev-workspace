@@ -165,13 +165,12 @@ void Module::on_poll(const std::vector<pollfd>& fds, worker::TimePoint now) {
 
 // 워커 등록부의 기록 주기(design.md 4.2): 워커 상태 integration.record. 바뀌었을 때만 규칙을 다시 짬
 void Module::note_declared(const Json& msg) {
-    const std::string ev = msg.value("event", "");
-    if ((ev != "worker_status" && ev != "worker_removed") || !msg.contains("data") || !msg["data"].is_object()) return;
+    if (msg.value("event", "") != "worker_status" || !msg.contains("data") || !msg["data"].is_object()) return;
     const auto& d = msg["data"];
     const std::string id = d.value("id", "");
     if (id.empty()) return;
     Json rec;
-    if (ev == "worker_status" && d.contains("integration") && d["integration"].is_object() && d["integration"].contains("record"))
+    if (d.contains("integration") && d["integration"].is_object() && d["integration"].contains("record"))
         rec = Json::parse(d["integration"]["record"].dump());
     const bool has = rec.is_array() && !rec.empty();
     auto it = declared_.find(id);

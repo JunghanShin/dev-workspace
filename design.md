@@ -1082,7 +1082,7 @@ Manager /proc 측정 ───────┘                                   
 | 용량 | 파일당 `max_file_mb`(64), 전체 `max_total_mb`(2048) 넘으면 오래된 것부터 삭제(record-manager 설정, `managers/record/design.md` 2.2) |
 | 주기 | 상태 값이 바뀌면 즉시, 아니면 워커마다 `interval_s`(1 s). 주제는 규칙 `topics`, 이벤트는 모두 |
 | 내구성 | 매 줄 flush, 5 s마다 fsync. Manager가 끊기면 기록 후 2 s 간격 재접속 |
-| 기록 종류 | `worker`(상태·`metrics`·`resources`), `removed`, `command`, `system`, `logger`. 시각 `t`(ms) |
+| 기록 종류 | `worker`(상태·`metrics`·`resources`), `command`, `system`, `logger`. 시각 `t`(ms) |
 
 문장형 로그(오류·디버그)는 워커 로그 파일과 journald(9.4).
 

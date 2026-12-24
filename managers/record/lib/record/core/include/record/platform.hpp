@@ -2,7 +2,6 @@
 // 예전 Python workspace-logger와 같은 규칙·같은 줄 모양(키 순서까지)이라 게이트웨이 /history가 그대로 읽는다.
 //
 //   worker   워커 상태·지표. 상태 키가 바뀌면 바로, 아니면 워커마다 interval에 한 번
-//   removed  워커가 빠짐
 //   command  쓰기 명령 이력
 //   system   Manager 클라이언트 접속 상태가 바뀔 때
 //   logger   기록기 자신(시작·끝·붙음·끊김). 이름은 예전 그대로(/history·기존 파일과 맞춤)

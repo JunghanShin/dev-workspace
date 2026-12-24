@@ -124,12 +124,6 @@ void Module::drain() {
             else world_.metrics.erase(id);
         } else if (e == "manager_status" && ev->msg.contains("data") && ev->msg["data"].is_object()) {
             world_.mode = ev->msg["data"].value("access_mode", world_.mode);
-        } else if (e == "worker_removed" && ev->msg.contains("data")) {
-            const std::string id = ev->msg["data"].value("id", "");
-            states_.erase(id);
-            world_.state.erase(id);
-            world_.metrics.erase(id);
-            ids_changed_ = true;
         }
     } catch (const nlohmann::json::exception& e) {
         pm_->malformed(e);  // 안쪽 칸의 형이 다른 사건은 버린다(세고 로그 한 줄) — 깨진 사건이 매니저를 죽이지 않게

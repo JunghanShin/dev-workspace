@@ -116,9 +116,6 @@ void Module::drain(worker::TimePoint now) {
             if (e == "worker_status" && ev->msg.contains("data")) {
                 health_->on_worker(Json::parse(ev->msg["data"].dump()), mono_ns());
                 dirty_ = true;
-            } else if (e == "worker_removed" && ev->msg.contains("data") && ev->msg["data"].contains("id")) {
-                health_->on_removed(ev->msg["data"]["id"].get<std::string>());
-                dirty_ = true;
             }
             break;
         }
