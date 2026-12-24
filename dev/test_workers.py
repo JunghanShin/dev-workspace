@@ -463,6 +463,18 @@ class StateOwners(unittest.TestCase):
         "records/framebus": {"workers/replay": "주인(녹화 폴더)"},
         "worker-types.d": {"manager": "읽는 쪽(형식 선언 모음)", "workers/_template": "틀의 prepare.sh(원본)",
                            "workers/*": "워커 준비(prepare.sh)가 자기 선언을 놓음(모든 워커)", "workspace-start.sh": "폴더를 만듦"},
+        # 실행 중 생기는 자리(run/)와 설치 기록 — 둘 이상 모듈이 다루는데 장부 밖이던 것
+        "manager.sock": {"manager": "주인(Manager API 소켓을 엶)", "workers/_template": "libworker 가 붙는 기본 경로(WORKSPACE_MANAGER_SOCKET 없을 때)",
+                         "workspace-start.sh": "옛 소켓을 지우고 뜰 때까지 기다림"},
+        ".stream.sock": {"workers/_template": "주인(워커 자신 — libworker·Python 도우미가 자기 스트림 소켓 기본 경로를 정함)"},
+        "profile.json": {"install": "주인(어느 프로필을 언제 넣었는지 기록)", "managers/config": "버전 상태에 실음(읽기만)",
+                         "gateway": "화면 워크스페이스 정보(읽기만)"},
+        "run/nginx": {"gateway": "주인(nginx/apply.sh 가 설정을 만들고 바꿈)", "workspace-start.sh": "그 설정으로 nginx 를 띄움"},
+        "tegrastats.line": {"workspace-start.sh": "주인(수집기를 띄우고 시작할 때 지움)", "monitor": "읽기만(없거나 낡으면 직접 실행)"},
+        "workers.json.moved": {"manager": "주인(옛 workers.json 을 워커 폴더로 옮긴 뒤 이름을 바꿔 둠)", "workspace-start.sh": "다음 시작 때 지움"},
+        # 더 이상 쓰지 않는 파일: 만드는 곳이 없고 시작 셸이 지우기만 한다(같은 목록이 dev/workspace-dev.sh 에도 — ObsoleteDataFiles 가 맞춘다)
+        "config/mode": {"workspace-start.sh": "폐기 — 지우기만"},
+        "workers.json.bak": {"workspace-start.sh": "폐기 — 지우기만"},
     }
 
     def test_data_files_have_one_owner(self):
@@ -487,6 +499,24 @@ class StateOwners(unittest.TestCase):
                         got[name].add(mod)
         self.assertEqual({k: sorted(v) for k, v in got.items()}, {k: sorted(v) for k, v in self.OWNERS.items()},
                          "데이터 파일을 장부 밖 모듈이 직접 다룬다(또는 장부가 남았다)")
+
+
+class ObsoleteDataFiles(unittest.TestCase):
+    """시작할 때 지우는 '더 이상 쓰지 않는 데이터 파일' 목록은 시작 셸과 개발 시작 셸 두 곳에 있다 — 같은 목록이어야 한다
+    (한쪽만 고치면 개발 판과 제품 판의 데이터 폴더가 달라진다)"""
+
+    def lists(self):
+        out = {}
+        for rel in ("workspace-start.sh", "dev/workspace-dev.sh"):
+            m = re.search(r"^for f in ((?:(?:config|state|run)/\S+ ?)+); do\n\s+if \[\[ -e \"\$DATA/\$f\" \]\]; then rm -f", read(os.path.join(ROOT, rel)), re.M)
+            self.assertIsNotNone(m, rel + ": 폐기 파일 정리 줄을 못 찾음")
+            out[rel] = m.group(1).split()
+        return out
+
+    def test_both_start_shells_remove_the_same_files(self):
+        got = self.lists()
+        self.assertEqual(got["workspace-start.sh"], got["dev/workspace-dev.sh"])
+        self.assertEqual(len(got["workspace-start.sh"]), 3)
 
 
 class EngineAndRules(unittest.TestCase):
