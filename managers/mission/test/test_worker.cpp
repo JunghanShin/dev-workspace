@@ -306,6 +306,7 @@ static void test_mission() {
 }
 
 
+// 기준 S2(실제 프로세스로): 허락 없는 명령은 from 을 꾸며도 forbidden
 // 외부 연동 워커(external-link.md): via 허락(시험 프로세스가 ext-ops), 허락 없는 명령은 forbidden, lease.renew는 큐를 안 기다림
 static Json send_as(const std::string& sock, const std::string& cmd, const Json& args) {
     const int fd = connect_unix(sock);

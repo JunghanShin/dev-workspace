@@ -53,10 +53,24 @@
 | A5 | 의존은 순환하지 않고, 선언과 실제가 같다 | `test_code_uses_only_declared_inputs`, `test_command_graph_has_no_cycle` |
 | A9 | 엔진과 규칙을 나눈다 | `test_device_values_are_not_constants` |
 | A12 | 상태·데이터는 주인 모듈 하나만 직접 쓴다 | `test_data_files_have_one_owner` |
-| A13 | 실린 코드는 쓰인다(C++ 공개 함수·셸 함수·화면 export·받는 사건·게이트웨이 주소) | `test_inline_bodies_and_overloads_are_seen`, `test_public_functions_are_called`, `test_shell_functions_are_called`, `test_exports_are_used_or_documented`, `test_handled_events_are_sent`, `test_every_route_has_a_request_in_the_accept_tests` |
+| A13 | 실린 코드는 쓰인다(C++ 공개 함수·셸 함수·Python 함수·화면 export·받는 사건·게이트웨이 주소) | `test_inline_bodies_and_overloads_are_seen`, `test_public_functions_are_called`, `test_shell_functions_are_called`, `test_python_functions_are_called`, `test_the_rule_sees_an_uncalled_python_function`, `test_exports_are_used_or_documented`, `test_handled_events_are_sent`, `test_every_route_has_a_request_in_the_accept_tests` |
 | A14 | 작은 단위를 좁은 입구로 만들어 조합한다 | `test_ports_stay_narrow` |
 | A16 | 의존은 더 안정적인 쪽으로만 향한다 | `test_dependencies_point_to_stability` |
 | I7 | 사람이 쓰는 화면은 접근성 기준 | `test_buttons_come_from_the_kit`, `test_form_rows_label_their_inputs`, `test_icon_buttons_have_names` |
 | O11 | 공급망 | `test_actions_pinned_by_commit`, `test_third_party_versions_agree` |
 | Q8 | 요구사항 추적 | `test_listed_tests_exist` |
 | S10 | 바깥으로 나가는 주소는 통제한다 | `test_no_outbound_client_in_platform`, `test_proxy_targets_are_fixed` |
+| A8 | 연동 층을 꺼도 돈다 | `dev/check.sh`(워커마다 WORKER_WORKSPACE=OFF 빌드·ctest), `dev/standalone-check.sh` |
+| R3 | 스레드 우선순위·CPU 는 설정에서, 요청·실제가 상태에(스레드까지) | `thread_options`, `stage_options_parse` |
+| F4 | 위험 상태는 경고로(엔진까지), 위험 목록은 docs/device-safety.md | `test_metric_event_system`, `test_fault_rules_name_contract_metrics` |
+| C2 | 목표·실제 상태, 흔들면 상한 안에 수렴 | `load_versions_runtime_temp`, `dev/e2e-product.sh`(5f 장애 행렬) |
+| C3 | 살아 있음과 준비를 따로, 의존이 끊겨도 재시작 반복 아님 | `test_exit_reasons`, `workers/_template/test/test_worker.cpp` |
+| C5 | 상대가 내려가도 살아서 기다리다 다시 붙는다 | `workers/_template/test/test_worker.cpp` |
+| C6 | 종료 상한·정리 순서 | `test_stop_timeout_kills_group`, `test_managers`, `dev/standalone-check.sh` |
+| S2 | 역할·명령 허락·제어 소유권을 요청마다 | `test_role_matrix`, `test_roles`, `test_access`, `test_hold`, `test_external` |
+| S7 | 로그인 무차별 대입 방어 | `test_rate_limit`, `test_limiter` |
+| S13 | 세션 수명·폐기 | `test_sessions`, `test_login_logout`, `test_users_file_reload` |
+| O3 | 설정 구역·검사·적용 판 | `schema_sections`, `live_keys_sighup_ack_and_timeout` |
+| O5 | 운영 형태에서 개발 전용 일이 막힌다 | `product_refuses_sim`, `test_product_mode`, `test_managers` |
+| Q4 | 모의는 표시되고 운영 형태에서 거부 | `product_refuses_sim`, `test_product_mode`, `stalled_no_heartbeat_and_metrics` |
+| U1 | 실패·거절이 종류·횟수로(기록에 남은 것까지) | `test_counts` |

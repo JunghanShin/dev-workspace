@@ -271,7 +271,8 @@ class SizeRatchet(unittest.TestCase):
             path = os.path.join(ROOT, rel)
             if not os.path.exists(path):
                 continue
-            n = sum(1 for _ in open(path, encoding="utf-8", errors="replace"))
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                n = sum(1 for _ in fh)
             cap = self.OVER.get(rel, self.LIMIT)
             if n > cap:
                 grown.append("%s: %d > %d" % (rel, n, cap))
@@ -1050,6 +1051,144 @@ class RunUnits(unittest.TestCase):
         unknown = [l for l in bg if self.TIMER not in l and l != self.SUBSHELL and not any(m in l for m in self.LAUNCHES.values())]
         self.assertEqual(shell.count("\n" + self.SUBSHELL + "\n"), 1, "하위 셸로 띄우는 것은 Manager 하나")
         self.assertEqual(unknown, [], "시작 셸이 표에 없는 것을 뒤로 띄운다")
+
+
+class PythonDeadCode(unittest.TestCase):
+    """실린 코드는 쓰인다(아키텍처 기준 A13, Python): 우리 Python 파일(third_party·dev/map 밖)의 함수·메서드마다 정의 밖에서 그 이름을
+    쓰는 자리를 센다 — 이름(`f`)·속성(`x.f`)·이름과 똑같은 문자열(`getattr(x, "f")`)·셸과 CI 글의 `모듈.f(`. 자기 몸 안에서만
+    부르는 것(되부르기)은 세지 않는다. 제품·도구 파일의 함수는 시험 밖에서 쓰여야 하고, 시험만 부르면 TEST_ONLY 장부에,
+    워커 작성자용 도우미(AUTHOR_DOCS)의 공개 이름은 그 문서나 도우미 맨 위 설명에 부르는 꼴(`f(`)이나 `f` 로 적혀 있으면 된다. 시험 파일과 시험 기준
+    코드(TEST_SUPPORT)의 함수는 어디서든 한 번은 쓰여야 한다. 규칙으로 빼는 것: `test_*`·던더·unittest 고리(HOOKS)·표준
+    라이브러리가 부르는 덮어쓰기(HOOKS)·등록 데코레이터가 붙은 것. 못 보는 것(이름으로 세는 한계): 다른 클래스·표준
+    라이브러리의 같은 이름(`close`·`stop`·`next` — 하나라도 쓰이면 모두 쓰인 것으로 센다), 죽은 함수끼리만 서로 부르는 묶음,
+    이름을 만들어 부르는 것(`getattr(x, "do_" + k)`), 함수 아닌 것(안 쓰는 클래스·상수·import)"""
+    HOOKS = {"setUp", "tearDown", "setUpClass", "tearDownClass", "setUpModule", "tearDownModule",  # unittest 가 부른다
+             "log_message", "handle"}  # http.server·socketserver 가 부르는 덮어쓰기
+    PLAIN_DECORATORS = {"staticmethod", "classmethod", "property", "contextlib.contextmanager", "contextmanager"}
+    # 워커 작성자가 복사해 쓰는 도우미: 저장소 안에 부르는 워커가 없어도 문서에 적힌 공개 이름은 입구다
+    AUTHOR_DOCS = {"workers/_template/python/workspace_worker.py": "workers/_template/README.md"}
+    # 시험 기준 코드(제품에 안 실린다): 시험만 import 한다 — 시험 파일처럼 센다
+    TEST_SUPPORT = {
+        "dev/io_contract.py": "계약 읽기·검사기 — 구조 시험(test_workers)·출력 대조(test_io_output·test_broken_replies)가 쓴다",
+        "manager/reference_schema.py": "옛 Python Manager 의 스키마 검사 — test_schema 의 정답 기준으로만 남겼다",
+        "rest/reference_profile.py": "옛 Python REST 의 워크스페이스 정보 — test_rest_accept 의 정답 기준으로만 남겼다",
+    }
+    TEST_ONLY = "시험만 부른다(제품 코드는 안 부른다)"
+    AUTHOR_API = "워커 작성자용 도우미의 공개 입구(이 저장소에는 Python 워커가 없다) — 문서에 이름이 없어 장부에"
+    WW = "workers/_template/python/workspace_worker.py: "
+    LEDGER = {
+        WW + "Watchdog.stop": AUTHOR_API + ". 끝낼 때 긴 정리 전에 자체 워치독을 끈다",
+        WW + "Subscriber.stop": AUTHOR_API + ". 구독 스레드를 끝낸다(start 의 짝)",
+        WW + "CommandClient.stop": AUTHOR_API + ". 명령 스레드를 끝낸다(start 의 짝)",
+        WW + "Publisher.subscribers": TEST_ONLY,
+    }
+
+    @staticmethod
+    def is_test(rel):
+        return os.path.basename(rel).startswith("test_")
+
+    @classmethod
+    def unused(cls, src, other="", docs=None, support=()):
+        """src: {경로: Python 글}, other: 셸·CI 글, docs: {도우미 경로: 작성자 문서 글}, support: 시험 기준 코드 경로.
+        돌려주는 것: (어디서도 안 쓰이는 것, 시험만 쓰는 것) — 둘 다 '경로: 클래스.이름'"""
+        import ast
+        import collections
+        docs = docs or {}
+        uses = collections.Counter()   # (이름, 시험인가) → 쓰는 자리 수
+        found = []                     # (경로, 줄, 붙인 이름, 이름, 자기 몸 안에서 쓴 수, 설명에 적혔나)
+
+        def names(node):
+            for n in ast.walk(node):
+                if isinstance(n, ast.Name):
+                    yield n.id
+                elif isinstance(n, ast.Attribute):
+                    yield n.attr
+                elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.isidentifier():
+                    yield n.value
+
+        def collect(node, rel, prefix, head):
+            for n in ast.iter_child_nodes(node):
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    deco = {ast.unparse(d.func if isinstance(d, ast.Call) else d) for d in n.decorator_list}
+                    if not (n.name.startswith("test_") or (n.name.startswith("__") and n.name.endswith("__"))
+                            or n.name in cls.HOOKS or deco - cls.PLAIN_DECORATORS):
+                        own = sum(1 for x in names(n) if x == n.name)
+                        told = not n.name.startswith("_") and re.search(r"\b%s\(|`%s`" % ((re.escape(n.name),) * 2), head) is not None
+                        found.append((rel, n.lineno, prefix + n.name, n.name, own, told))
+                    collect(n, rel, prefix, head)   # 함수 안 함수는 바깥 이름을 안 붙인다
+                elif isinstance(n, ast.ClassDef):
+                    collect(n, rel, prefix + n.name + ".", head)
+                else:
+                    collect(n, rel, prefix, head)
+
+        for rel, text in sorted(src.items()):
+            tree = ast.parse(text, rel)
+            test = cls.is_test(rel)
+            for x in names(tree):
+                uses[(x, test)] += 1
+            collect(tree, rel, "", (ast.get_docstring(tree) or "") + "\n" + docs.get(rel, "") if rel in docs else "")
+        for m in re.finditer(r"\.([A-Za-z_]\w*)\(", other):
+            uses[(m.group(1), False)] += 1
+        own = collections.Counter()
+        for rel, _line, _qual, name, n, _told in found:
+            own[(name, cls.is_test(rel))] += n
+        dead, test_only = [], []
+        for rel, _line, qual, name, _n, told in sorted(found):
+            product = uses[(name, False)] - own[(name, False)]
+            tests = uses[(name, True)] - own[(name, True)]
+            if cls.is_test(rel) or rel in support:
+                if product + tests <= 0:
+                    dead.append("%s: %s" % (rel, qual))
+            elif product <= 0 and not told:
+                (test_only if tests > 0 else dead).append("%s: %s" % (rel, qual))
+        return sorted(dead), sorted(test_only)
+
+    def python_files(self):
+        import subprocess
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.py"],
+                              capture_output=True, text=True).stdout.split()
+        return [r for r in rels if "third_party/" not in r and not r.startswith("dev/map/") and os.path.exists(os.path.join(ROOT, r))]
+
+    def test_python_functions_are_called(self):
+        import subprocess
+        src = {r: read(os.path.join(ROOT, r)) for r in self.python_files()}
+        others = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.sh", "*.yml"],
+                                capture_output=True, text=True).stdout.split()
+        other = "\n".join(read(os.path.join(ROOT, r)) for r in others if "third_party/" not in r and not r.startswith("dev/map/") and os.path.exists(os.path.join(ROOT, r)))
+        docs = {m: read(os.path.join(ROOT, d)) for m, d in self.AUTHOR_DOCS.items()}
+        dead, test_only = self.unused(src, other, docs, self.TEST_SUPPORT)
+        self.assertEqual(sorted(dead + test_only), sorted(self.LEDGER),
+                         "부르는 곳 없는 Python 함수 — 지우거나 이유와 함께 장부에(장부에서 빠진 것은 장부를 줄인다)")
+        self.assertEqual([k for k, why in sorted(self.LEDGER.items()) if why == self.TEST_ONLY and k not in test_only], [],
+                         "TEST_ONLY 라고 적었는데 시험도 안 부른다 — 지운다")
+        for rel in self.TEST_SUPPORT:   # 시험 기준 코드라고 적은 파일을 제품·도구 코드가 import 하면 장부가 거짓이다
+            mod = os.path.basename(rel)[:-3]
+            self.assertIn(rel, src, "TEST_SUPPORT 에 적은 파일이 없다")
+            users = [r for r, t in src.items() if r != rel and not self.is_test(r) and re.search(r"^\s*(?:import|from)\s+%s\b" % mod, t, re.M)]
+            self.assertEqual(users, [], "%s 를 시험 아닌 코드가 쓴다 — TEST_SUPPORT 에서 뺀다" % rel)
+
+    def test_the_rule_sees_an_uncalled_python_function(self):
+        """정답 조각: 옛 꼴(부르는 곳 없는 도우미·자기만 부르는 것·시험만 부르는 것)은 잡고, 고친 꼴과 규칙으로 빼는 것은 안 잡는다"""
+        lib = ('"""도우미. 작성자는 `ready()` 를 부른다"""\nimport atexit\n\n'
+               "class Bus:\n    def open(self):\n        self._fill()\n    def _fill(self):\n        pass\n"
+               "    def _wait_reply(self):\n        return self._wait_reply()\n    def ready(self):\n        pass\n"
+               "    def depth(self):\n        return 0\n    def __len__(self):\n        return 0\n"
+               "    def run(self, cmd):\n        return getattr(self, 'cmd_' + cmd)()\n    def by_name(self):\n        pass\n\n"
+               "def attach_shared(path):\n    return path\n\n@atexit.register\ndef _bye():\n    pass\n\n"
+               "def main():\n    b = Bus()\n    b.open()\n    b.run('x')\n    getattr(b, 'by_name')()\n\nmain()\n")
+        test = ("import unittest\nclass T(unittest.TestCase):\n    def setUp(self):\n        self.b = Bus()\n"
+                "    def test_depth(self):\n        self.assertEqual(self.b.depth(), 0)\n    def helper(self):\n        pass\n")
+        src = {"w/lib.py": lib, "w/test_lib.py": test}
+        docs = {"w/lib.py": "`attach_shared(path)` 는 버스를 붙인다"}
+        self.assertEqual(self.unused(src), (["w/lib.py: Bus._wait_reply", "w/lib.py: Bus.ready", "w/lib.py: attach_shared",
+                                             "w/test_lib.py: T.helper"], ["w/lib.py: Bus.depth"]))
+        self.assertEqual(self.unused(src, docs=docs), (["w/lib.py: Bus._wait_reply", "w/test_lib.py: T.helper"], ["w/lib.py: Bus.depth"]))
+        self.assertEqual(self.unused(src, docs=docs, support=("w/lib.py",))[1], [])   # 시험 기준 코드는 시험이 부르면 된다
+        fixed = {"w/lib.py": lib.replace("    def _wait_reply(self):\n        return self._wait_reply()\n", "").replace("b.run('x')", "b.run('x')\n    b.depth()"),
+                 "w/test_lib.py": test.replace("    def helper(self):\n        pass\n", "")}
+        self.assertEqual(self.unused(fixed, docs=docs), ([], []))
+        self.assertEqual(self.unused({"w/lib.py": lib}, other="python3 -c 'import lib; lib.attach_shared(1)'")[0],
+                         ["w/lib.py: Bus._wait_reply", "w/lib.py: Bus.depth", "w/lib.py: Bus.ready"])
 
 
 class Traceability(unittest.TestCase):

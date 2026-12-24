@@ -96,6 +96,7 @@ static void test_queue() {
 }
 
 
+// 기준 S2: 명령마다 보낸 곳의 허락(via·입구 allow)을 확인한다 — 허락 없는 대상·명령은 Deny
 static void test_access() {
     const Json peers = Json::parse(R"({"workers": {"cam": {"allow": {}, "via": {"ext": ["mount.rate", "mount.stop"], "dev": "*"}},
                                                    "pos": {"allow": {}}}})");
@@ -166,6 +167,8 @@ static void test_priority() {
     CHECK(e.done("a.r")->id == 2 && e.done("a.r")->id == 3);
 }
 
+// 기준 S2 의 제어 소유권: 한 역할을 쥔 곳(holder)이 있으면 낮은 곳의 명령은 Held 로 거절, 쥔 곳 자신과 더 높은 곳만 된다.
+// hold_ms 를 정한 역할까지만 — 정하지 않으면 온 순서(직렬화)뿐이다
 static void test_hold() {
     using A = mission::Dispatcher::Admit;
     mission::Dispatcher d(4);

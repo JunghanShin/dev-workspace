@@ -318,6 +318,8 @@ static void test_topics() {
 }
 
 // 종류별 횟수(design.md 2.5): 이벤트 code·명령 실패 code·워커 실패 사유. 사람 글은 나가지 않음. 조각으로 나눠도 같음
+// 기준 U1 가운데 기록에 남은 신호까지: 실패·거절이 내용 없이 종류·횟수로 세어진다. 게이트웨이 앞단 거절(401·403·428)과
+// 운영 쪽으로 회수되는 길은 여기서 안 본다
 static void test_counts() {
     const std::string dir = tmpdir();
     {

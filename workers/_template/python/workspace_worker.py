@@ -336,9 +336,6 @@ class CommandServer:
         except OSError:
             pass
 
-    def fileno(self):
-        return self.sock.fileno()
-
     def serve(self, timeout=0.0):
         """한 번 돌린다: 접속 받기, 읽기, 끝난 줄 처리. timeout(초) 동안 기다릴 수 있다"""
         rl = [self.sock] + list(self._conns)

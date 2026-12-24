@@ -559,6 +559,8 @@ static void watch_dynamic_registration() {
     ts.clear();
 }
 
+// 기준 R3: 스레드 우선순위·CPU 는 기동 때 적용하고 상태에 요청(requested)·실제(applied 또는 error)가 함께 보인다 — 실제 CPU 는 sched_getcpu 로 본다.
+// 스레드까지만: 설정에서 읽는 것은 아래 stage_options_parse, 프로세스 단위(Manager 가 띄울 때의 nice·CPU)의 실제 적용은 여기서 안 본다
 static void thread_options() {
     ThreadWatch watch(1000ms);
     worker::ThreadOptions o;

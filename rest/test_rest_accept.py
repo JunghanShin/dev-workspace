@@ -2044,6 +2044,7 @@ class AuthOn(unittest.TestCase):
         st, obj, _ = srv.json("GET", "/api/auth/me")
         self.assertEqual((st, obj), (401, {"error": {"code": "unauthorized", "message": "login required"}, "auth": "on"}))
 
+    # 기준 S13 가운데 로그인하면 수명(Max-Age)이 있는 세션 쿠키가 나오고 로그아웃하면 폐기된다(지운 세션은 401). 비밀번호 변경 때 폐기는 test_users_file_reload
     def test_login_logout(self):
         s = Session(self.srv)
         for name, pw in (("m1", "wrong-pass"), ("nobody", "maint-pass-1")):
@@ -2073,6 +2074,8 @@ class AuthOn(unittest.TestCase):
         self.assertEqual(s.json("GET", "/workers")[0], 401)  # 지운 세션은 다시 못 씀
         self.assertEqual(Session(self.srv).json("GET", "/workers", headers={"Cookie": "workspace_session=" + "0" * 64})[0], 401)
 
+    # 기준 S2 가운데 역할까지: 요청마다 역할(viewer·operator·maintainer)을 확인해 모자라면 403 forbidden — 경로 종류마다 세 역할로.
+    # 제어 소유권(임대·우선순위)은 managers/mission/lib/mission/test/test_core.cpp 의 test_priority·test_hold
     def test_role_matrix(self):
         sample = [  # (메서드, 경로, 본문, 필요한 권한)
             ("GET", "/workers", None, "read"), ("GET", "/api/board/system", None, "read"), ("GET", "/api/mode", None, "read"),
@@ -2145,7 +2148,7 @@ class AuthOn(unittest.TestCase):
         self.assertEqual(s.json("GET", "/workers")[0], 200)  # 다른 토큰은 그대로
 
     def test_users_file_reload(self):
-        """사용자 파일을 바꾸면 다시 시작하지 않아도 반영: 새 사용자, 비밀번호 바꿈·지움은 그 세션을 끝냄"""
+        """사용자 파일을 바꾸면 다시 시작하지 않아도 반영: 새 사용자, 비밀번호 바꿈·지움은 그 세션을 끝냄(기준 S13 — 비밀번호 변경 때 폐기)"""
         # 다시 읽었는지는 /health?detail=1의 사용자 수로 본다(로그인을 되풀이하면 실패 제한에 걸림)
         tok = AUTH_USERS_TOKEN[self.data]
         n = users_count(self.srv, tok)
@@ -2232,7 +2235,7 @@ class AuthOn(unittest.TestCase):
 @unittest.skipUnless(REST_BIN, "C++ 게이트웨이 전용(신분 확인)")
 class AuthLimits(unittest.TestCase):
     def test_rate_limit(self):
-        """주소마다 5번 틀리면 30 s 막힘. X-Forwarded-For는 nginx 소켓(Unix)으로 온 것만 믿는다"""
+        """기준 S7(이 용도에서는 로그인 무차별 대입 방어만): 주소마다 5번 틀리면 30 s 막힘. X-Forwarded-For는 nginx 소켓(Unix)으로 온 것만 믿는다"""
         data = auth_data_dir()
         sock = os.path.join(data, "gw.sock")
         srv = Server(auth_env(data, WORKSPACE_GATEWAY_SOCKET=sock), name="ratelimit")

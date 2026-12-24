@@ -503,7 +503,7 @@ void test_users_file() {
           !valid_user_name("a/b") && !valid_user_name(std::string(65, 'a')));
 }
 
-// 역할 표: 경로 종류마다 viewer·operator·maintainer 허용·거절
+// 역할 표: 경로 종류마다 viewer·operator·maintainer 허용·거절 (기준 S2 — 판정 함수까지, 실제 요청은 rest/test_rest_accept.py test_role_matrix)
 void test_roles() {
     struct Case {
         const char* method;
@@ -583,6 +583,7 @@ void test_roles() {
     CHECK(own_route("GET", "/api/board/workers") == Own::None);
 }
 
+// 기준 S13 가운데 수명: 쉼(유휴) 만료·절대 만료·최대 수·지우기. 로그인 때 새로·로그아웃·비밀번호 변경 때 폐기는 rest/test_rest_accept.py
 void test_sessions() {
     Sessions s(100, 1000, 3);  // 쉼 100 s, 절대 1000 s, 최대 3개(가짜 시계: 시각을 넘김)
     s.add("a", "u1", "h1", 0);
@@ -609,6 +610,7 @@ void test_sessions() {
     CHECK(x.size(500) == 0u);  // 모두 쉼 만료
 }
 
+// 기준 S7(로그인 무차별 대입 방어): 주소마다 5번 틀리면 30 s 잠금, 다른 주소는 그대로, 표가 차도 잠긴 주소는 남는다
 void test_limiter() {
     LoginLimiter l(5, 30, 4);
     for (int i = 0; i < 4; ++i) l.failure("a", 10);

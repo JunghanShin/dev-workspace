@@ -263,7 +263,8 @@ class ManagerApiWorker(unittest.TestCase):
         self.assertEqual(r["error"]["code"], "not_found", r)
 
     def test_product_mode(self):
-        """제품 모드(WORKSPACE_PRODUCT=1): 설정 잠금(시작·정지는 됨), 가짜 장치 설정 워커는 띄우지 않음, 상태에 표시"""
+        """제품 모드(WORKSPACE_PRODUCT=1): 설정 잠금(시작·정지는 됨), 가짜 장치 설정 워커는 띄우지 않음, 상태에 표시.
+        기준 O5(운영 형태에서 개발 전용 일 — 설정 쓰기·모의 — 이 막힌다)·Q4(운영 형태 + 모의 표시 → 거부)를 실제 프로세스로"""
         self.start(product=True)
         self.assertTrue(wait_for(lambda: os.path.exists(os.path.join(self.run, "manager-rest.sock"))))
         rest = os.path.join(self.run, "manager-rest.sock")

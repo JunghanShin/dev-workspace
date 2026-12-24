@@ -230,6 +230,8 @@ echo "e2e: deleted account gone from config and state, its session refused"
 # 5f) 장애 행렬(Q3, docs/fault-matrix.md 가 장부): 표의 번호·상한을 읽어 행마다 fault_<번호> 를 돌린다.
 #     표에 있는데 시험이 없거나, 시험이 있는데 표에 없으면 실패. 결과는 $W/fault-results.tsv
 #     E2E_FAULT_SKIP="F10 ..." 은 그 행을 SKIP 으로(예: WSL — 가상 디스크라 F10 이 호스트 드라이브를 채움)
+#     기준 C2(목표·실제 상태와 수렴): 프로세스를 kill -9 로 흔든 뒤 표의 상한 안에 다시 뜨고(F01~F09),
+#     replay 는 상태의 actual_state 가 running 으로 돌아와야 한다(F01·F09) — 목표 상태 칸(desired_state)은 여기서 안 본다
 API="https://127.0.0.1:8443"
 pid_of() { pgrep -u ws -x "$1" | head -1; }
 rec_lines() { cat /opt/e2e/data/records/*.jsonl 2>/dev/null | wc -l; }

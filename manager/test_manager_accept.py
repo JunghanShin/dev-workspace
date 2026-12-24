@@ -983,6 +983,8 @@ class Accept(unittest.TestCase):
         s = e.wait_state("h", "stopped")
         self.assertEqual((s["metrics"], s["resources"], s["pid"], s["last_exit_code"]), (None, None, None, 0))
 
+    # 기준 C6(종료 상한): SIGTERM 을 무시하는 워커는 stop_timeout_sec(1 s) 뒤 그룹째 SIGKILL, 정상 종료한 워커의 남은 자식도 정리.
+    # 상한 값은 이 시험의 decl 에 직접 적었다(값 표에서 읽지 않음). 정리 순서는 test_managers, 안전 상태는 test_manager_sigkill_stops_workers_fast(F1)
     def test_stop_timeout_kills_group(self):
         e = self.env({"k": {"config": {"behavior": {"term": "ignore", "child": True}}, "autostart": True,
                             "decl": {"stop_timeout_sec": 1}},
@@ -1010,6 +1012,8 @@ class Accept(unittest.TestCase):
         self.assertEqual((s["last_exit_code"], s["last_signal"]), (0, None))
         self.assertTrue(wait_for(lambda: not pid_alive(child_c), 3))
 
+    # 기준 C3 가운데 '두 검사가 따로'까지: 준비(READY 없음 = "stalled: no READY")와 살아 있음(heartbeat 없음 = "stalled: no heartbeat")을
+    # 다른 상한(start_timeout_sec·watchdog_sec)으로 따로 본다. 바깥 의존이 끊겨도 재시작 반복이 아닌 것은 workers/_template/test/test_worker.cpp
     def test_exit_reasons(self):
         e = self.env({
             "e0": {"config": {"behavior": {"exit": 0}}, "autostart": True},
@@ -1161,7 +1165,7 @@ class Accept(unittest.TestCase):
         self.assertEqual((r["error"]["code"], r.get("need")), ("forbidden", "development"))
         r = e.call("manager-pl.sock", {"op": "start", "id": "rec"})
         self.assertEqual((r["error"]["code"], r["error"]["message"]), ("forbidden", "pl cannot start or stop managers"))
-        # 운용 모드: 매니저 정지·설정 바꾸기는 막음(게이트웨이도), 워커는 그대로
+        # 운용 모드: 매니저 정지·설정 바꾸기는 막음(게이트웨이도), 워커는 그대로 — 기준 O5(실행 형태가 할 수 있는 일을 정한다)
         for req in ({"op": "stop", "id": "mgr"}, {"op": "set_config", "id": "rec", "config": {"a": 1}},
                     {"op": "set_autostart", "id": "mgr", "autostart": False}):
             r = e.rest(req)
@@ -1208,7 +1212,7 @@ class Accept(unittest.TestCase):
         self.assertNotIn("w", allow)  # 워커는 자동으로 안 됨(매니저만)
         st = e.status("rec")["inputs"]["streams"]
         self.assertEqual((st["how"], st["from"], st["ok"]), ("many", ["mgr", "pl", "w"], True))
-        # 끌 때: 워커 → 매니저 → rec(stop_order 2)
+        # 끌 때: 워커 → 매니저 → rec(stop_order 2) — 기준 C6 의 정리 순서
         e.stop()
         t = {n: [x["t"] for x in e.events(n) if x["ev"] == "stop"][-1] for n in ("w", "mgr", "rec")}
         self.assertLess(t["w"], t["mgr"])

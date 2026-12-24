@@ -123,6 +123,7 @@ if (( ! QUICK )); then
     w="${w%/}"
     name="$(basename "$w")"
     [[ -f "$w/CMakeLists.txt" ]] || continue
+    # 기준 A8(이식 가능): 연동 층을 끈 빌드(WORKER_WORKSPACE=OFF)도 켠 빌드와 같은 ctest 를 통과해야 한다 — 틀과 모든 워커
     for mode in ON OFF; do
       step "$name WORKER_WORKSPACE=$mode"
       b="$OUT/$name-$mode"

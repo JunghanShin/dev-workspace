@@ -110,6 +110,8 @@ static void test_held() {
     CHECK(o.sends.size() == 2 && e.held_count() == 0 && o.events.size() == 1);
 }
 
+// 기준 F4 가운데 '위험 상태를 넣으면 경고가 선다'까지: 지표가 운용 범위를 넘으면(temp_max_c 90 > 85, 2 s) 규칙이 warning 으로 서고 돌아오면 내린다.
+// 장치별 위험 목록·운용 범위 표(docs/device-safety.md)가 계약과 맞는지, 화면에 보이는지는 여기서 안 본다
 static void test_metric_event_system() {
     fault::Engine e(fault::parse_rules(Json::parse(R"([
       {"id": "hot", "when": {"metric": {"worker": "sys*", "name": "temp_max_c", "above": 85}}, "for_s": 2, "severity": "warning"},

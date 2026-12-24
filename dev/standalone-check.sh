@@ -1,6 +1,8 @@
 #!/bin/bash
 # 단독 설치 검사(libworker PROTOCOL.md): 틀 워커를 install-standalone.sh로 폴더 하나에 설치하고
 # 앞에서 띄워 systemd 알림(READY=1·WATCHDOG=1, NOTIFY_SOCKET)·worker-cli 명령·스트림을 확인한다. dev/check.sh가 부른다.
+# 기준 A8(이식 가능) 가운데 '워크스페이스(Manager) 없이 폴더 하나로 혼자 뜬다'까지: 설치·기동 알림·명령·스트림·SIGTERM 종료.
+# 기능 시험(연동을 끈 빌드의 ctest)은 dev/check.sh 의 WORKER_WORKSPACE=OFF 가 본다
 #
 #   dev/standalone-check.sh [작업 폴더]     (기본 /tmp/workspace-check/<저장소>/standalone)
 set -uo pipefail
@@ -44,6 +46,7 @@ n="$(cat "$D/notify.txt")"
 [[ " $n " == *" READY=1 "* ]] || bad "no READY=1 on NOTIFY_SOCKET (got: $n)"
 [[ "$(grep -o 'WATCHDOG=1' <<<"$n" | wc -l)" -ge 2 ]] || bad "fewer than 2 WATCHDOG=1 (got: $n)"
 [[ "$n" != *"id="* ]] || bad "extra fields sent to systemd (got: $n)"
+# 기준 C6 가운데 'SIGTERM 에 깨끗이 끝난다(종료 코드 0)'까지 — 걸린 시간 상한은 여기서 안 잰다
 kill -TERM $w; wait $w; rc=$?
 (( rc == 0 )) || bad "worker exit $rc on SIGTERM"
 echo "standalone: OK (install, notify, worker-cli status/call/watch, SIGTERM)"

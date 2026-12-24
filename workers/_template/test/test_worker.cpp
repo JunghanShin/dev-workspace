@@ -178,6 +178,8 @@ int main(int argc, char** argv) {
     CHECK(wait_until([] { return mod("a", "source").value("rate_hz", 0.0) == 20.0; }, 3000));
 
     // a가 다시 시작해도 b는 살아서 기다리다 다시 붙는다
+    // 기준 C3·C5: 의존하는 상대(a)가 내려가면 b 는 끝나지 않고 연결 지표(data_link)만 내려가며(살아 있음 ≠ 일할 수 있음), 상대가 돌아오면 다시 붙는다.
+    // 워커 사이 연결까지만 — 대기 중 오류 로그가 폭주하지 않는지는 여기서 안 잰다
     CHECK(stop(a) == 0);
     CHECK(wait_until([] { return !mod("b", "peer").value("data_link", true); }, 5000));
     const uint64_t before = mod("b", "peer").value("received", 0ull);

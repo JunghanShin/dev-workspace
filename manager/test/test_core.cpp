@@ -337,6 +337,8 @@ TEST(schema_map) {
     CHECK_EQ(keys(e), (std::set<std::string>{"link.streams.status", "link.streams.POSITION"}));
 }
 
+// 기준 O3 가운데 구역·검사: 설정 칸은 모듈 구역(section) 아래에 있고, 잘못된 값·구역 모양은 오류로 잡힌다(저장 전에 Manager 가 이 검사로 거부).
+// 적용 확인은 아래 live_keys_sighup_ack_and_timeout
 TEST(schema_sections) {
     const Json sch = J(R"({"groups": [
         {"title": "모듈", "section": "link", "fields": [{"key": "listen", "type": "string", "format": "host_port"}]},
@@ -598,6 +600,7 @@ TEST(stalled_no_ready_then_sigkill) {
     CHECK_EQ(st["actual_state"], Json("exited"));
 }
 
+// 기준 Q4 가운데 '모의는 명시적으로 보인다'까지: 워커가 READY 에 알린 sim=1 이 상태에 sim: true 로 보인다(아래 st["sim"])
 TEST(stalled_no_heartbeat_and_metrics) {
     Rig r(J(R"({"h": {"config": {}, "autostart": true, "decl": {"watchdog_sec": 1.5}}})"));
     r.tick();
@@ -641,6 +644,7 @@ TEST(stop_requested) {
     CHECK(pm::py_eq(load(r.dir + "/data/run/desired.json")["workers"], J(R"({"w": "stopped"})")));
 }
 
+// 기준 O3 가운데 적용 확인(구역·검사는 위 schema_sections): 실행 중 반영(SIGHUP) 뒤 워커가 알린 판(config_version)이 applied_version 으로 보이고, 5 s 안에 확인이 없으면 다시 띄운다
 TEST(live_keys_sighup_ack_and_timeout) {
     Rig r(J(R"({"l": {"config": {"mod": {"level": 1, "name": "a"}}, "autostart": true,
                        "decl": {"live_keys": ["mod.level"]}}})"));
@@ -680,6 +684,8 @@ TEST(live_keys_sighup_ack_and_timeout) {
     CHECK_EQ(r.sp.count(SIGTERM), 2);
 }
 
+// 기준 C2 가운데 '목표 상태가 따로 있다'까지: 목표(desired_state)는 같은 부팅이면 남긴 값, 다시 부팅하면 autostart 에서 온다.
+// 어긋남을 시간 안에 맞추는 것(수렴)은 dev/e2e-product.sh 5f 장애 행렬이 본다
 TEST(load_versions_runtime_temp) {
     auto prep = [](const std::string& boot) {
         return [boot](const std::string& dir) {
@@ -711,6 +717,7 @@ TEST(load_versions_runtime_temp) {
     }
 }
 
+// 기준 O5·Q4: 제품(운영) 형태에서 가짜 장치(sim) 설정은 띄우지 않고 error 로 거부한다 — 모의는 운영 형태에서 불가
 TEST(product_refuses_sim) {
     Rig r(J(R"({"p": {"config": {"sim": {}}, "autostart": true}})"), Json::object(), true);
     r.tick();

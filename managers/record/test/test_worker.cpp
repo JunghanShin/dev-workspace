@@ -306,6 +306,7 @@ static void test_find_split() {
         fst = st["data"]["runtime"]["stages"].value("record.find", Json());
     CHECK(fst.is_object() && fst.value("kind", "") == "split" && fst.value("units", 0) == 3 && fst.value("cancelled", 0) > 0);
     // 종류별 횟수(record.counts, design.md 2.5): 같은 처리 단위로 큰 폴더를 끝까지 훑어 센다(조각 64 KB 여럿)
+    // 기준 U1 — 운영자가 부르는 명령(record.counts)에서 집계가 보인다
     {
         std::ofstream o(rec + "/20261125-100000_bootxxxx.jsonl", std::ios::app);
         for (int i = 0; i < 30; ++i)
