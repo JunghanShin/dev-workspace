@@ -1,0 +1,362 @@
+[
+ [
+  "D6",
+  "gateway/src/single_flight.hpp",
+  "            if (it == calls_.end()) {",
+  "            if (true) {",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^threads$' --timeout 120",
+  "같은 열쇠 요청이 저마다 일을 함"
+ ],
+ [
+  "D5",
+  "gateway/src/recorder.cpp",
+  "if (total <= lim_.total_bytes && !(lim_.keep_days > 0 && f.mtime < too_old)) continue;",
+  "if (total <= lim_.total_bytes) continue;",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^threads$' --timeout 120",
+  "보관 기간 지난 파일을 안 지움"
+ ],
+ [
+  "S14",
+  "gateway/core/totp.cpp",
+  "const int off = h[19] & 0x0f;",
+  "const int off = h[18] & 0x0f;",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^core$' --timeout 120",
+  "TOTP 계산이 공개 벡터와 다름"
+ ],
+ [
+  "C13",
+  "gateway/core/pipeline.cpp",
+  "    if (who.anonymous) return rq.method",
+  "    if (false) return rq.method",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^core$' --timeout 120",
+  "익명으로 지나간 요청을 못 잡음"
+ ],
+ [
+  "A18",
+  "manager/src/spawner.cpp",
+  "bool PosixSpawner::executable(const std::string& path) { return ::access(path.c_str(), X_OK) == 0; }",
+  "bool PosixSpawner::executable(const std::string& path) { (void)path; return true; }",
+  "cmake --build /b/manager -j8",
+  "cd /b/manager && ctest -R '^threads$' --timeout 120",
+  "실제 포트가 계약(없는 실행 파일은 거짓)과 다름"
+ ],
+ [
+  "C13",
+  "manager/core/supervisor_invariants.cpp",
+  "std::string Supervisor::broken_invariant() const {\n",
+  "std::string Supervisor::broken_invariant() const {\n    if (true) return \"\";\n",
+  "cmake --build /b/manager -j8",
+  "cd /b/manager && ctest -R '^core$' --timeout 120",
+  "틀린 pid 표를 못 잡음"
+ ],
+ [
+  "C12",
+  "managers/fault/lib/fault/core/src/engine.cpp",
+  "if (suppressed_.count(key) || static_cast<int>(at.size()) >= r.max_actions) {",
+  "if (suppressed_.count(key)) {",
+  "cmake --build /b/m-fault -j8",
+  "cd /b/m-fault && ctest -R '^fault_core$' --timeout 120",
+  "오르내림 상한 없이 계속 대응"
+ ],
+ [
+  "S6",
+  "managers/mission/lib/mission/core/src/dispatch.cpp",
+  "\": \" + code + \" (\" + t + \" ms)\";",
+  "\": \" + code + \" \" + response.dump() + \" (\" + t + \" ms)\";",
+  "cmake --build /b/m-mission -j8",
+  "cd /b/m-mission && ctest -R '^mission_core$' --timeout 120",
+  "감사 줄에 응답 값을 그대로 적음"
+ ],
+ [
+  "B18",
+  "managers/record/lib/record/core/src/store.cpp",
+  "    if (!by_wall && !q.by_mono) return;\n",
+  "    if (true) return;\n",
+  "cmake --build /b/m-record -j8",
+  "cd /b/m-record && ctest -R '^record_core$' --timeout 120",
+  "범위 밖 파일을 안 뺌"
+ ],
+ [
+  "R1",
+  "workers/_template/lib/libworker/include/worker/stage.hpp",
+  "if (opts_.deadline_ms > 0 && us > static_cast<int64_t>(opts_.deadline_ms) * 1000) misses_.fetch_add(1);",
+  "if (false) misses_.fetch_add(1);",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "마감 넘긴 항목을 안 셈"
+ ],
+ [
+  "C13",
+  "workers/_template/lib/libworker/include/worker/invariant.hpp",
+  "    std::_Exit(kExitInvariant);",
+  "    std::_Exit(1);",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "불변식이 깨져도 종료 코드 70 이 아님"
+ ],
+ [
+  "B12",
+  "workers/_template/lib/libworker/include/worker/backoff.hpp",
+  "        cur_ = std::min(cur_ * 2, max_);",
+  "        cur_ = std::min(cur_, max_);",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "다시 붙는 간격이 안 늘어남"
+ ],
+ [
+  "I5",
+  "workers/_template/lib/libworker/src/host.cpp",
+  "            Json again = it->second.resp;\n            if (again.is_object()) again[\"replayed\"] = true;\n            return reply(again);\n",
+  "",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "같은 request_id 를 다시 실행"
+ ],
+ [
+  "I4",
+  "workers/_template/lib/libworker/src/host.cpp",
+  "        validate_schema(args, sc->second.schema, sc->second.defs, \"args\", errs);",
+  "        (void)sc;",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "명령 인자를 계약으로 안 거름"
+ ],
+ [
+  "B4",
+  "gateway/src/server.cpp",
+  "    if (method == \"PUT\") ctx.cmd = \"settings\";\n",
+  "    if (method == \"PUT\") ctx.cmd = \"settings\";\n    std::unique_lock<std::mutex> zz_lock(settings_mu_, std::defer_lock);\n    if (method != \"PUT\") zz_lock.lock();\n",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^threads$' --timeout 120",
+  "설정 읽기가 PUT 잠금을 기다림"
+ ],
+ [
+  "B7",
+  "workers/_template/lib/libworker/src/publisher.cpp",
+  "            if (alive && s.out.size() > opt_.max_backlog) {",
+  "            if (false) {",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "느린 구독자를 끊지 않음(밀린 양 상한 없음)"
+ ],
+ [
+  "O1",
+  "workers/_template/lib/libworker/include/worker/logline.hpp",
+  "    if (++used > kLogBudget) {",
+  "    if (++used < 0) {",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "로그 양 예산 없음"
+ ],
+ [
+  "U3",
+  "manager/core/supervisor.cpp",
+  "    if (errs.empty()) return schema::drop_defaults(jget(cfg_.types.count(type) ? cfg_.types.at(type) : Json(), \"config_schema\"), config);",
+  "    if (errs.empty()) return config;",
+  "cmake --build /b/manager -j8",
+  "cd /b/manager && ctest -R '^core$' --timeout 120",
+  "기본값과 같은 칸도 프리셋에 저장"
+ ],
+ [
+  "F1",
+  "workers/_template/lib/libworker/src/host.cpp",
+  "        it->second.deadline = Clock::now() + std::chrono::milliseconds(ms);",
+  "        it->second.deadline = Clock::now() + std::chrono::milliseconds(ms * 3);",
+  "cmake --build /b/tpl -j8",
+  "cd /b/tpl && ctest -R '^worker$' --timeout 120",
+  "갱신이 끊겨도 안전 상태로 늦게 감"
+ ],
+ [
+  "U2",
+  "managers/record/lib/record/src/module.cpp",
+  "!rel.empty()) start[\"release\"] = rel;",
+  "rel.empty()) start[\"release\"] = rel;",
+  "cmake --build /b/m-record -j8",
+  "cd /b/m-record && ctest -R '^worker$' --timeout 120",
+  "기록 시작 줄에 판을 안 적음"
+ ],
+ [
+  "B13",
+  "managers/mission/lib/mission/src/module.cpp",
+  "    if (deadline_ms > 0) r.deadline_ns = r.enq_ns + deadline_ms * 1000000;",
+  "    if (deadline_ms < 0) r.deadline_ns = r.enq_ns + deadline_ms * 1000000;",
+  "cmake --build /b/m-mission -j8",
+  "cd /b/m-mission && ctest -R '^worker$' --timeout 120",
+  "보낸 곳의 남은 시간을 무시"
+ ],
+ [
+  "B2",
+  "gateway/src/replies.cpp",
+  "res.set_header(\"X-Accel-Redirect\", accel_prefix + name);",
+  "res.set_header(\"X-Zz-Redirect\", accel_prefix + name);",
+  "cmake --build /b/gateway -j8",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_nginx_front.NginxFront.test_bundle_download_served_by_nginx'",
+  "묶음 파일을 nginx 에 넘기지 않음"
+ ],
+ [
+  "B14",
+  "gateway/nginx/nginx.conf.in",
+  "            add_header Retry-After \"1\" always;",
+  "            # removed",
+  "true",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_nginx_front.NginxFront.test_z_static_survives_gateway_down'",
+  "다시 해 볼 때(Retry-After)를 안 알림 — nginx"
+ ],
+ [
+  "B14",
+  "gateway/src/server.cpp",
+  "            res.status = 503;\n            res.set_header(\"Retry-After\", \"1\");",
+  "            res.status = 503;",
+  "cmake --build /b/gateway -j8",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_rest_accept.GatewayOnly.test_concurrency_limit'",
+  "다시 해 볼 때를 안 알림 — 게이트웨이"
+ ],
+ [
+  "F3",
+  "gateway/src/server.cpp",
+  "    if (kinds_of(id).needs_confirm(ctx.cmd) && get_or(b.value, \"confirmed\", Json(nullptr)) != Json(true))",
+  "    if (false && kinds_of(id).needs_confirm(ctx.cmd) && get_or(b.value, \"confirmed\", Json(nullptr)) != Json(true))",
+  "cmake --build /b/gateway -j8",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_rest_accept.Commands.test_confirm_needs_the_mark'",
+  "위험 명령을 확인 표시 없이 보냄"
+ ],
+ [
+  "D2",
+  "gateway/core/access.cpp",
+  "        case IfMatch::Version: req[\"if_version\"] = want; return true;",
+  "        case IfMatch::Version: (void)want; return true;",
+  "cmake --build /b/gateway -j8",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_rest_accept.ManagerRoutes.test_if_match_carries_the_version'",
+  "화면이 읽은 판을 Manager 에 안 넘김"
+ ],
+ [
+  "D2",
+  "manager/core/supervisor.cpp",
+  "    if (if_version.get<long long>() != w.config_version)",
+  "    if (false && if_version.get<long long>() != w.config_version)",
+  "cmake --build /b/manager -j8",
+  "cd /w/manager && MANAGER_BIN=/b/manager/process-manager PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_manager_accept.Accept.test_if_version_conflict",
+  "옛 판을 읽고 쓴 것이 덮어씀"
+ ],
+ [
+  "S5",
+  "gateway/src/main.cpp",
+  "GW_ERROR(\"product without login and without WORKSPACE_REST_TOKEN:",
+  "GW_INFO(\"open product:",
+  "cmake --build /b/gateway -j8",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_rest_accept.Modes.test_open_product_is_not_silent'",
+  "로그인·토큰 없는 제품이 조용히 뜸(S5·O7)"
+ ],
+ [
+  "S12",
+  "gateway/nginx/apply.sh",
+  "[[ \"${WORKSPACE_PRODUCT:-0}\" == 1 ]] && https_default=on",
+  "[[ \"${WORKSPACE_PRODUCT:-0}\" == 1 ]] && https_default=off",
+  "true",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_nginx_front.ApplyDefaults'",
+  "제품의 HTTPS 기본을 끔"
+ ],
+ [
+  "I3",
+  "gateway/nginx/nginx.conf.in",
+  "            return 413 '{\"error\": {\"code\": \"bad_request\", \"message\": \"request body too large\"}, \"request_id\": \"$rid\"}';",
+  "            return 413 'request body too large';",
+  "true",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_nginx_front.NginxFront.test_body_limit'",
+  "nginx 오류가 게이트웨이와 다른 모양(I3·O2 표)"
+ ],
+ [
+  "O2",
+  "gateway/nginx/nginx.conf.in",
+  "        proxy_set_header X-Request-Id $rid;",
+  "        # removed",
+  "true",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_nginx_front.NginxFront.test_request_id'",
+  "요청 ID 를 게이트웨이에 안 넘김"
+ ],
+ [
+  "F2",
+  "manager/src/main.cpp",
+  "        if (std::strncmp(*e, \"NOTIFY_SOCKET=\", 14) != 0) env.emplace_back(*e);",
+  "        env.emplace_back(*e);",
+  "cmake --build /b/manager -j8",
+  "cd /w/manager && MANAGER_BIN=/b/manager/process-manager PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_manager_accept.SystemdWatchdog",
+  "워커가 systemd 알림 소켓을 물려받음"
+ ],
+ [
+  "C7",
+  "manager/src/spawner.cpp",
+  "            ::setrlimit(RLIMIT_RTTIME, &rl);",
+  "            (void)rl;",
+  "cmake --build /b/manager -j8",
+  "cd /w/manager && MANAGER_BIN=/b/manager/process-manager PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_manager_accept.Accept.test_realtime_budget",
+  "실시간 예산을 안 검"
+ ],
+ [
+  "C8",
+  "manager/src/spawner.cpp",
+  "    put(\"memory.max\", spec.memory_max_bytes > 0 ? std::to_string(spec.memory_max_bytes) : \"max\");",
+  "",
+  "cmake --build /b/manager -j8",
+  "cd /w/manager && MANAGER_BIN=/b/manager/process-manager PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_manager_accept.Accept.test_cgroup_limits",
+  "메모리 상한을 안 씀"
+ ],
+ [
+  "Q7",
+  "gateway/src/sys.cpp",
+  "            if (wait_fd(fd, POLLIN, deadline) <= 0) return Io::Timeout;",
+  "            if (wait_fd(fd, POLLIN, buf.empty() ? deadline : deadline + 30) <= 0) return Io::Timeout;",
+  "cmake --build /b/gateway -j8",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_rest_accept.ManagerRoutes.test_manager_faults'",
+  "반쯤 온 응답을 상한 없이 기다림"
+ ],
+ [
+  "B3",
+  "workers/_template/lib/libworker/include/worker/queue.hpp",
+  "            std::lock_guard<Mutex> lock(mu_);\n            if (closed_) return false;\n            if (count_ == capacity_) {",
+  "            if (closed_) return false;\n            if (count_ == capacity_) {",
+  "cmake --build /b/lw-tsan -j8",
+  "cd /b/lw-tsan && TSAN_OPTIONS=\"halt_on_error=1 second_deadlock_stack=1\" setarch \"$(uname -m)\" -R ctest -LE no_tsan --timeout 300",
+  "공유 큐를 잠그지 않고 고침 — ThreadSanitizer 빌드(dev/check.sh 와 같은 플래그). CI 와 같은 ubuntu 24.04 에서 돌린다: 22.04(g++ 11)의 TSan 은 고치지 않은 판에서도 경고를 내 '건너뜀'이 된다"
+ ],
+ [
+  "Q1",
+  "gateway/src/main.cpp",
+  "int main(int argc, char** argv) {",
+  "static const char* k_built_at = __TIME__;\nint main(int argc, char** argv) {\n    if (argc < 0) std::puts(k_built_at);",
+  "true",
+  "bash /w/dev/repro-check.sh",
+  "실행 파일에 빌드 시각이 들어감 — 두 번 빌드가 달라진다(오래 걸린다)"
+ ],
+ [
+  "O7",
+  "gateway/src/main.cpp",
+  "GW_ERROR(\"product without login and without WORKSPACE_REST_TOKEN:",
+  "GW_INFO(\"open product:",
+  "cmake --build /b/gateway -j8",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_rest_accept.Modes.test_open_product_is_not_silent'",
+  "로그인·토큰 없는 제품이 시작할 때 오류 줄을 안 남김(S5 와 같은 시험)"
+ ],
+ [
+  "O13",
+  "gateway/nginx/nginx.conf.in",
+  "        error_page 413 = @e413;",
+  "        http2 on;\n        error_page 413 = @e413;",
+  "true",
+  "su tester -c 'cd /w/rest && REST_BIN=/b/gateway/gateway PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_nginx_front.NginxFront.test_request_id'",
+  "보드 nginx(1.18)에 없는 지시어를 씀 — 보드와 같은 갈래(ubuntu 22.04)에서 앞단 시험"
+ ],
+ [
+  "U8",
+  "dev/build_product.py",
+  "{\"name\": \"cpp-httplib\", \"version\": \"0.66.0\"",
+  "{\"name\": \"cpp-httplib\", \"version\": \"0.18.3\"",
+  "true",
+  "python3 - <<'PY'\nimport sys, json, threading, http.server\nsys.path.insert(0, \"/w/dev\")\nimport vuln_check as v\nBAD = {(\"https://github.com/yhirose/cpp-httplib\", \"v0.18.3\"), (\"nuitka\", \"0.6.0\")}\nclass H(http.server.BaseHTTPRequestHandler):\n    def do_POST(self):\n        q = json.loads(self.rfile.read(int(self.headers[\"Content-Length\"])))[\"queries\"]\n        body = json.dumps({\"results\": [{\"vulns\": [{\"id\": \"GHSA-aaaa-bbbb-cccc\"}]} if (x[\"package\"][\"name\"], x[\"version\"]) in BAD else {} for x in q]}).encode()\n        self.send_response(200); self.send_header(\"Content-Length\", str(len(body))); self.end_headers(); self.wfile.write(body)\n    def log_message(self, *a): pass\ns = http.server.HTTPServer((\"127.0.0.1\", 0), H)\nthreading.Thread(target=s.serve_forever, daemon=True).start()\nv.OSV = \"http://127.0.0.1:%d\" % s.server_address[1]\nsys.exit(v.main([]))\nPY",
+  "알려진 취약 판을 고정함 — 대조 스크립트를 로컬 가짜 OSV 에(실제 공개 DB 로는 안 보냄)"
+ ]
+]

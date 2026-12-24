@@ -1932,14 +1932,39 @@ class Stage1(unittest.TestCase):
             if meth:
                 self.assertIn("    def %s(self" % meth, src, test)
         rules = sorted({c[0] for c in rs.CASES})
-        self.assertEqual(len(rules), 38, rules)
-        self.assertEqual(len(rs.CASES), 46)
+        self.assertEqual(len(rules), 40, rules)  # C1·C4 는 리눅스 root 에서만(맥에서는 건너뜀)
+        self.assertEqual(len(rs.CASES), 48)
         self.assertFalse(rs.is_clone(ROOT))
         self.assertFalse(rs.is_clone(""))
         with tempfile.TemporaryDirectory() as d:
             self.assertFalse(rs.is_clone(d))  # git 저장소가 아니다
             os.mkdir(os.path.join(d, ".git"))
             self.assertTrue(rs.is_clone(d))
+
+    def test_rule_sabotage_box_and_e2e_cases_point_at_real_code(self):
+        # 컨테이너 쪽 깨 보기(rule_sabotage_box·_e2e): 경우마다 바꿀 글이 저장소 그 파일에 실제로 있다(없으면 '못찾음'으로 새는 것을 여기서 막는다).
+        # 세 도구가 덮는 원칙을 합치면 검사·표 짝이 있는 84개 전부(기준 문서가 곁에 있으면 그 목록과 대조)
+        import rule_sabotage as rs
+        import rule_sabotage_box as rb
+        import rule_sabotage_e2e as re2
+        for c in rb.CASES:
+            self.assertEqual(len(c), 7, c[0])
+            self.assertIn(c[2], open(os.path.join(ROOT, c[1]), encoding="utf-8").read(), (c[0], c[1]))
+            self.assertNotEqual(c[2], c[3], c[0])
+        for _rs, rel, old, new, expect, _what in re2.CASES:
+            self.assertIn(old, open(os.path.join(ROOT, rel), encoding="utf-8").read(), rel)
+        e2e = open(os.path.join(ROOT, "dev/e2e-product.sh"), encoding="utf-8").read()
+        self.assertIn(re2.PATCH[0], e2e)
+        for c in re2.CASES:
+            if c[4] != "e2e: FAILED":
+                self.assertIn(c[4], e2e, c[0])  # 멈춰야 하는 글은 e2e 가 실제로 내는 실패 글
+        every = {c[0] for c in rs.CASES} | set(rb.rules()) | set(re2.rules())
+        self.assertEqual((len(rb.CASES), len(rb.rules()), len(re2.CASES), len(re2.rules()), len(every)), (40, 36, 7, 8, 84))
+        std = os.path.join(os.path.dirname(ROOT), "makeground-studio", "Studio_devkit", "docs", "ARCHITECTURE_STANDARD.md")
+        if os.path.exists(std):
+            import rules
+            st = rules.compare(std, ROOT)["state"]
+            self.assertEqual(every, {i for i, v in st.items() if v in ("check", "table")})
 
     STD = """# 기준
 ## 3. 원칙
