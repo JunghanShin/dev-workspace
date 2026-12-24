@@ -854,6 +854,10 @@ class ManagerRoutes(unittest.TestCase):
             ("POST", "/workers/w1/presets/p-1_a/use", None, 202, {"op": "use_preset", "id": "w1", "name": "p-1_a"}),
             ("PUT", "/workers/w1/presets/p-1", {"name": "p2"}, 202, {"op": "rename_preset", "id": "w1", "name": "p-1", "preset": {"name": "p2"}}),
             ("DELETE", "/workers/w1/presets/p-1", None, 202, {"op": "delete_preset", "id": "w1", "name": "p-1"}),
+            # 설정 창: 고른 프리셋에 저장 / 그 프리셋으로 적용만(파일은 그대로)
+            ("PUT", "/workers/w1/presets/p-1/config", {"c": 3}, 202, {"op": "set_config", "id": "w1", "name": "p-1", "config": {"c": 3}}),
+            ("POST", "/workers/w1/presets/p-1/apply", {"d": 4}, 202, {"save": False, "op": "set_config", "id": "w1", "name": "p-1", "config": {"d": 4}}),
+            ("GET", "/integration", None, 200, {"op": "get_integration"}),
             ("GET", "/workers/w1/schema", None, 200, {"op": "get_schema", "id": "w1"}),
             ("GET", "/workers/w1/io", None, 200, {"op": "get_io", "id": "w1"}),
             ("PUT", "/workers/w1/autostart", {"autostart": True}, 202, {"op": "set_autostart", "id": "w1", "autostart": {"autostart": True}}),

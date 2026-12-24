@@ -34,7 +34,6 @@ public:
     bool failed(std::string* why) const override;
     void stop() override;
 
-    const std::string& peer_id() const { return peer_; }
 
 private:
     struct Got {  // peer.data 스레드 → 워커 루프

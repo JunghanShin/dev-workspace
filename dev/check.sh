@@ -5,7 +5,7 @@
 #   dev/check.sh --quick    Python 시험만(빌드 생략)
 #   dev/check.sh --no-tsan  ThreadSanitizer 빌드만 뺌(CI의 PR 검사, .github/workflows/check.yml)
 #
-# Python: manager/test_schema.py(스키마·프리셋), dev/test_workers.py(워커 폴더 구성·사본 라이브러리·패널 id·Python 도우미·정의 파일 형식), dev/test_io_output.py(빌드 뒤 출력 대조),
+# Python: manager/test_schema.py(스키마·프리셋), dev/test_workers.py(워커 폴더 구성·사본 라이브러리·패널 id·Python 도우미·정의 파일 형식), dev/test_io_output.py(빌드 뒤 출력 대조), dev/test_broken_replies.py(깨진 답 흉내),
 # Python 도구: workers/_template/python/test_comm.py(Python ↔ C++ 워커 통신, 틀 빌드 뒤)
 # 빌드: process-manager·게이트웨이·시스템 모니터(monitor), workers/_template + workers/*/ 마다 cmake → ctest, 결과는 /tmp/workspace-check/<저장소 폴더>/<워커>-<ON|OFF>
 # 단독 설치: dev/standalone-check.sh(틀을 install-standalone.sh로 설치 → systemd 알림·worker-cli)
@@ -75,7 +75,7 @@ if (( ! QUICK )); then
     # nginx 앞단(docs/gateway.md 2장): nginx가 깔려 있을 때만(없으면 시험이 건너뜀)
     out="$(cd "$ROOT/rest" && REST_BIN="$b/gateway" PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_nginx_front 2>&1)"; rc=$?
     printf '%s\n' "$out" >"$OUT/gateway-nginx-front.log"  # 전체 출력(실패 trace 포함, CI는 artifact로 올림)
-    echo "gateway-cpp nginx front: $(echo "$out" | grep -E "^Ran " | head -1) $( ((rc)) && echo FAILED || echo OK)$(echo "$out" | grep -q "skipped" && echo " (skipped: no nginx)")"
+    echo "gateway-cpp nginx front: $(echo "$out" | grep -E "^Ran " | head -1) $( ((rc)) && echo FAILED || echo OK)$(echo "$out" | grep -qE "skipped=[0-9]" && echo " (skipped: no nginx)")"  # unittest 의 건너뜀 수만 본다(render.sh 의 "skipped" 글이 아니라)
     ((rc)) && { echo "$out" | grep -E "FAIL:|ERROR:" | head -10; fail+=("gateway-cpp nginx"); }
   else
     echo "build failed: $b.build.log"
@@ -148,6 +148,9 @@ if (( ! QUICK )); then
   # 출력 대조(design.md 6.6.7.2): io.json check가 있는 워커를 가짜 장치로 띄워 실제 출력(get_status·주제·명령 응답·지표)을 정의와 대조
   step "출력 대조"
   run_py test_io_output "$ROOT" dev/test_io_output.py
+  # 깨진 답 흉내(아키텍처 기준 Q7): 매니저마다 깨진 답·사건만 보내는 가짜 process-manager 를 붙여 죽지 않는지
+  step "깨진 답 흉내"
+  run_py test_broken_replies "$ROOT" dev/test_broken_replies.py
   if (( TSAN )); then
   # 데이터 버스 동시성: ThreadSanitizer 빌드로 단위·스트레스 시험(경고가 하나라도 있으면 실패).
   # 최신 커널의 넓은 주소 무작위화와 TSan이 맞지 않아 setarch -R(그 실행만 무작위화 끔)로 돌린다

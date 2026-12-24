@@ -88,9 +88,11 @@ struct FakePm {
     int lfd = -1;
     std::atomic<bool> stop{false};
     std::atomic<int> fps{30};
+    std::atomic<bool> broken{false};  // 깨진 답 흉내(기준 Q7): ok 인데 data 칸이 없거나 모양이 다름
     std::thread th;
     std::mutex mu;
     std::vector<Json> writes;
+    std::atomic<int> broken_n{0};
     std::vector<std::thread> conns;
     void start(const std::string& path) {
         lfd = listen_unix(path);
@@ -108,7 +110,20 @@ struct FakePm {
     void serve(int c) {
         const Json req = Json::parse(read_line(c, 5000), nullptr, false);
         const std::string op = req.is_object() ? req.value("op", "") : "";
-        if (op == "subscribe") {
+        if (broken && op == "subscribe") {
+            send_line(c, R"({"ok":true})");
+            while (!stop) {
+                send_line(c, R"({"event":"worker_status"})");
+                send_line(c, R"({"event":"worker_status","data":7})");
+                for (int i = 0; i < 10 && !stop; ++i) std::this_thread::sleep_for(50ms);
+            }
+        } else if (broken && op == "list") {
+            send_line(c, ++broken_n % 2 ? R"({"ok":true})" : R"({"ok":true,"data":[7,{"id":"cam1"}]})");
+        } else if (broken && op == "get_config") {
+            send_line(c, R"({"ok":true,"data":7})");
+        } else if (broken && op == "get_connections") {
+            send_line(c, R"({"ok":true})");
+        } else if (op == "subscribe") {
             send_line(c, R"({"ok":true})");
             while (!stop) {
                 send_line(c, R"({"event":"worker_status","data":{"id":"cam1","libworker":"0.14.0","autostart":true}})");
@@ -237,6 +252,40 @@ static void test_config() {
     pm.finish();
 }
 
+// 깨진 답(ok 인데 data 없음·모양 다름)에도 죽지 않는다 — 스냅숏은 빈 채로 저장되고 명령에는 답한다
+static void test_broken_replies() {
+    const std::string root = g_dir + "/bws", data = g_dir + "/bdata", pmsock = g_dir + "/bpm.sock";
+    (void)!std::system(("mkdir -p " + root + " " + data + "/run/cmd " + data + "/run/stream " + data + "/config").c_str());
+    FakePm pm;
+    pm.broken = true;
+    pm.start(pmsock);
+    const pid_t pid = spawn(R"({"id":"config-manager","config_version":1,"config":{"config":{"keep":5}}})",
+                            {{"WORKSPACE_DATA", data}, {"WORKSPACE_ROOT", root}, {"WORKSPACE_MANAGER_SOCKET", pmsock}});
+    const std::string sock = data + "/run/cmd/config-manager.sock";
+    Json r;
+    for (int i = 0; i < 150; ++i) {
+        r = cmd(sock, "config.snapshot", {{"label", "broken"}});
+        if (r.contains("ok")) break;
+        std::this_thread::sleep_for(100ms);
+    }
+    CHECK(r.contains("ok"));
+    for (int i = 0; i < 6; ++i) {  // 두 가지 깨진 list 답을 번갈아 받게 여러 번
+        r = cmd(sock, "config.snapshot", {{"label", "broken" + std::to_string(i)}});
+        CHECK(r.contains("ok"));
+    }
+    r = cmd(sock, "config.snapshots");
+    CHECK(r.value("ok", false));
+    const std::string first = r.value("ok", false) && !r["data"]["snapshots"].empty() ? r["data"]["snapshots"][0]["id"].get<std::string>() : "";
+    CHECK(cmd(sock, "config.diff", {{"id", first}}).contains("ok"));
+    CHECK(cmd(sock, "config.restore", {{"id", first}}).contains("ok"));
+    CHECK(pm.broken_n >= 2);
+    int st = 0;
+    CHECK(waitpid(pid, &st, WNOHANG) == 0);  // 아직 산다
+    kill(pid, SIGTERM);
+    CHECK(wait_exit(pid, 15000) == 0);
+    pm.finish();
+}
+
 static void test_bad_config() {
     CHECK(wait_exit(spawn(R"({"id":"config-manager","config":{"config":{"nope":1}}})", {}), 15000) == 1);
     CHECK(wait_exit(spawn(R"({"id":"config-manager","config":{"config":{"keep":0}}})", {}), 15000) == 1);
@@ -252,6 +301,7 @@ int main(int argc, char** argv) {
     g_dir = mkdtemp(tmpl);
     signal(SIGPIPE, SIG_IGN);
     test_config();
+    test_broken_replies();
     test_bad_config();
     (void)!std::system(("rm -rf " + g_dir).c_str());
     if (failures) {

@@ -56,6 +56,17 @@ Json pm(const Json& req) { return worker::manager_call(req, std::chrono::millise
 
 bool ok(const Json& r) { return r.is_object() && r.value("ok", false); }
 
+// 답·사건의 data 칸(기준 Q7: 받은 모양은 읽기 전에 확인) — 없거나 기대한 모양이 아니면 빈 것.
+// const Json 의 없는 키 읽기는 정의되지 않은 동작이고, 객체가 아닌 것의 value() 는 예외다
+const Json& obj_of(const Json& r) {
+    static const Json none = Json::object();
+    return r.is_object() && r.contains("data") && r["data"].is_object() ? r["data"] : none;
+}
+const Json& list_of(const Json& r) {
+    static const Json none = Json::array();
+    return r.is_object() && r.contains("data") && r["data"].is_array() ? r["data"] : none;
+}
+
 }  // namespace
 
 void Module::configure(const worker::Json& config) {
@@ -126,19 +137,20 @@ Json Module::take_snapshot() {
     Json workers = Json::object();
     const Json list = pm({{"op", "list"}});
     if (!ok(list)) return Json();  // process-manager 없음
-    for (const auto& w : list["data"]) {
+    for (const auto& w : list_of(list)) {
+        if (!w.is_object()) continue;
         const std::string id = w.value("id", "");
         if (id.empty()) continue;
         const Json c = pm({{"op", "get_config"}, {"id", id}});
         if (!ok(c)) continue;
-        const Json& d = c["data"];
+        const Json& d = obj_of(c);
         workers[id] = {{"preset", d.value("preset", Json())}, {"config", d.value("config", Json::object())},
                        {"temp", d.value("temp", false)}, {"autostart", w.value("autostart", Json())}};
     }
     snap["workers"] = workers;
     const Json conn = pm({{"op", "get_connections"}});
-    snap["connections"] = ok(conn) ? Json{{"connections", conn["data"].value("connections", Json())},
-                                          {"commanders", conn["data"].value("commanders", Json())}}
+    snap["connections"] = ok(conn) ? Json{{"connections", obj_of(conn).value("connections", Json())},
+                                          {"commanders", obj_of(conn).value("commanders", Json())}}
                                    : Json();
     Json files = Json::object();
     for (const char* f : kFiles) {
@@ -255,7 +267,7 @@ Module::Done Module::work(const Job& j) {
         }
         Json r = {{"ok", true}, {"changed", false}};
         const Json want_preset = it->value("preset", Json());
-        if (want_preset.is_string() && cur["data"].value("preset", Json()) != want_preset) {
+        if (want_preset.is_string() && obj_of(cur).value("preset", Json()) != want_preset) {
             const Json u = pm({{"op", "use_preset"}, {"id", it.key()}, {"name", want_preset}});
             if (!ok(u)) {
                 results[it.key()] = {{"ok", false}, {"error", u.value("error", Json())}};
@@ -265,7 +277,7 @@ Module::Done Module::work(const Job& j) {
         }
         const Json want = it->value("config", Json::object());
         const Json now = ok(cur) ? pm({{"op", "get_config"}, {"id", it.key()}}) : cur;
-        if (!ok(now) || now["data"].value("config", Json::object()) != want) {
+        if (!ok(now) || obj_of(now).value("config", Json::object()) != want) {
             const Json s = pm({{"op", "set_config"}, {"id", it.key()}, {"config", want}});
             if (!ok(s)) r = {{"ok", false}, {"error", s.value("error", Json())}};
             else r["changed"] = true;
@@ -314,15 +326,17 @@ void Module::event(const std::string& severity, const std::string& code, const s
 }
 
 void Module::drain() {
-    while (auto ev = pm_ ? pm_->next() : std::nullopt) {
+    while (auto ev = pm_ ? pm_->next() : std::nullopt) try {
         if (ev->kind != worker::ManagerSubscription::Event::Line || ev->msg.value("event", "") != "worker_status") continue;
-        const auto& d = ev->msg["data"];
+        const auto& d = obj_of(ev->msg);
         const std::string id = d.value("id", "");
         const auto lw = d.contains("libworker") && d["libworker"].is_string() ? d["libworker"].get<std::string>() : std::string();
         if (!id.empty() && libworker_[id] != lw) {
             libworker_[id] = lw;
             dirty_ = true;
         }
+    } catch (const nlohmann::json::exception& e) {
+        pm_->malformed(e);  // 안쪽 칸의 형이 다른 사건은 버린다(세고 로그 한 줄) — 깨진 사건이 매니저를 죽이지 않게
     }
     while (auto d = done_.try_pop()) {
         ++jobs_done_;

@@ -192,6 +192,7 @@
  "srv.build.chk.git": "깃 정리됨(커밋한 그대로 빌드)",
  "srv.build.chk.git_dirty": "안 올린 파일 {0}개: {1}. 커밋한 뒤 빌드",
  "srv.build.chk.git_dirty_allowed": "안 올린 파일 {0}개: {1} (--allow-dirty)",
+ "srv.build.chk.no_git": "깃 저장소가 아닙니다: 복사본이 아니라 저장소(git clone)에서 빌드하세요",
  "srv.build.chk.release": "{0} 확정본",
  "srv.build.chk.no_release": "확정 실행 파일 없음: dev/release-worker.sh {0}",
  "srv.build.chk.stale": "확정({0}) 뒤 소스가 바뀜: dev/release-worker.sh {1}",
@@ -257,6 +258,10 @@
  "err.confirmation_required": "확인이 필요합니다",
  "err.cross_origin": "다른 화면에서 온 요청이라 막았습니다",
  "err.unsupported_media_type": "본문 형식이 맞지 않습니다",
+ "err.unauthorized": "로그인이 필요합니다",
+ "err.otp_required": "일회용 코드를 넣어야 합니다",
+ "err.too_many_requests": "너무 자주 시도했습니다(잠시 뒤 다시)",
+ "err.not_implemented": "지원하지 않는 요청입니다",
  "srv.build.chk.strip": "심볼 제거(strip)",
  "confirm.config.restore": "스냅숏대로 워커 설정·연결 선언을 덮어씁니다. 지금 설정은 따로 남지 않습니다. 계속할까요?",
  "confirm.fault.run_action": "잡아 둔 대응 명령을 지금 보냅니다. 장치가 움직일 수 있습니다. 계속할까요?"

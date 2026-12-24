@@ -57,8 +57,6 @@ public:
     // 지금 판정. 이전 판정과 다른 시스템·워커 건강은 이벤트로
     Result evaluate(int64_t now_ns);
 
-    const Json& last() const { return last_; }
-
 private:
     struct Worker {
         Json data;
@@ -74,7 +72,6 @@ private:
     std::string last_system_;                      // 이전 시스템 건강(처음엔 빈 글)
     std::map<std::string, std::string> last_worker_;  // 이전 워커 건강
     uint64_t seq_ = 0;
-    Json last_ = Json::object();
 };
 
 }  // namespace status

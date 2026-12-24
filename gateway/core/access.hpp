@@ -146,8 +146,6 @@ public:
     std::optional<SessionInfo> touch(const std::string& sid, double now);
     void remove(const std::string& sid);
     size_t size(double now);
-    double idle_s() const { return idle_s_; }
-    double absolute_s() const { return absolute_s_; }
 
 private:
     bool expired(const SessionInfo& s, double now) const {

@@ -113,7 +113,6 @@ public:
 
     Json snapshot(int64_t now_ns) const;
     size_t waiting() const;
-    size_t keys() const { return lanes_.size(); }
 
 private:
     struct Lane {

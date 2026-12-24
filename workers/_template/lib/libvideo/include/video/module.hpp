@@ -41,7 +41,6 @@ public:
     void metrics(worker::Metrics& m) const override;
     void stop() override { streams_.stop(); }
 
-    Streams& streams() { return streams_; }
 
 private:
     Defaults defaults_;

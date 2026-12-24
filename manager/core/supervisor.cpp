@@ -1247,16 +1247,6 @@ bool Supervisor::any_running(int order) const {
     return false;
 }
 
-double Supervisor::shutdown_begin() {
-    double deadline = 0;
-    for (auto& w : workers_) {
-        if (!w->has_proc()) continue;
-        if (!w->stop_reason) terminate(*w, "shutdown");
-        deadline = std::max(deadline, tnum(type_of(*w), "stop_timeout_sec", 5));
-    }
-    return deadline;
-}
-
 void Supervisor::shutdown_kill() {
     for (auto& w : workers_)
         if (w->has_proc()) send_signal(*w, SIGKILL);

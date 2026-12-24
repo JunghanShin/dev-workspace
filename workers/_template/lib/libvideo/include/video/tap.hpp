@@ -66,7 +66,6 @@ public:
     Clock::time_point next_wakeup(Clock::time_point now) const;
     void stop();  // 자식·받기 스레드 정리, 프레임 버스 닫기
 
-    const TapConfig& config() const { return c_; }
     bool linked() const { return linked_; }
     double fps() const { return fps_; }
     unsigned long long frames() const { return frames_.load(); }

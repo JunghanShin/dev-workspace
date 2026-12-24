@@ -1260,6 +1260,17 @@ static void manager_link_tools() {
     CHECK(got.size() == 2 && got[0].kind == worker::ManagerSubscription::Event::Connected);
     CHECK(got.size() == 2 && got[1].msg.dump() == R"({"event":"system","data":{"z":1,"a":2}})");  // 키 순서 그대로
     CHECK(sub.connected());
+    // 겉모양이 다른 줄(객체 아님, event 가 글이 아님·없음, data 가 객체 아님)은 받는 쪽까지 오지 않는다 — 뒤의 정상 줄만 온다
+    const std::string odd = "7\n[1]\n" R"({"data":{}})" "\n" R"({"event":7})" "\n" R"({"event":"x","data":7})" "\n"
+                            R"({"event":"x","data":[1]})" "\n" R"({"event":"mark"})" "\n";
+    CHECK(::write(c, odd.data(), odd.size()) == static_cast<ssize_t>(odd.size()));
+    got.clear();
+    for (int i = 0; i < 50 && got.empty(); ++i) {
+        while (auto e = sub.next()) got.push_back(*e);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    CHECK(got.size() == 1 && got[0].msg.dump() == R"({"event":"mark"})");
+    sub.malformed(std::runtime_error("type must be string, but is number"));  // 받는 쪽이 버린 사건: 세고 한 줄 남김(죽지 않음)
     close(c);
     bool down = false;
     for (int i = 0; i < 50 && !down; ++i) {

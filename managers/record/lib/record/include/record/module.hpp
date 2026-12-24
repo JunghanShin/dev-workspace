@@ -65,7 +65,6 @@ public:
     bool failed(std::string* why) const override;
     void stop() override;
 
-    const Settings& settings() const { return s_; }
 
 private:
     struct FindResult {

@@ -123,7 +123,6 @@ public:
     // 받기를 멈추고 진행 중인 요청을 상한(timeout_s)까지 기다린다. 다 끝나면 true
     bool stop(double timeout_s);
     int port() const { return bound_port_; }
-    int media_port() const { return media_port_; }  // 영상 로그인 판정 포트(안 열었으면 0)
     // 멈춘 스레드 이름(없으면 "")
     std::string stalled();
     void tick();  // 주기 정리(끝난 Upstream 거두기)

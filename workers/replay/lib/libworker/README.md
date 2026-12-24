@@ -81,8 +81,13 @@ o.topics = {"workers", "manager"};
 pm_ = std::make_unique<worker::ManagerSubscription>(host.watch(), o);
 pm_->start();
 // add_pollfds: fds.push_back({pm_->wake_fd(), POLLIN, 0});
-// on_poll:     while (auto e = pm_->next()) { /* e->kind: Connected | Line(e->msg) | Down(e->reason) */ }
+// on_poll:     while (auto e = pm_->next()) try { /* e->kind: Connected | Line(e->msg) | Down(e->reason) */ }
+//              catch (const nlohmann::json::exception& x) { pm_->malformed(x); }   // 깨진 사건 하나는 버린다
 ```
+
+깨진 줄 다루기(아키텍처 기준 Q7): JSON 이 아닌 줄과 겉모양이 다른 줄(객체가 아님, `event` 가 글이 아님, `data` 가 있는데 객체가 아님)은
+구독이 걸러 `next()` 까지 오지 않는다. 안쪽 칸의 형이 다른 사건(예: `id` 가 수)은 받는 쪽이 사건 하나를 `try` 로 감싸 버리고
+`malformed()` 를 부른다(세고, 처음과 그 뒤 1000번마다 로그 한 줄) — 깨진 사건이 이어져도 워커가 내려가지 않는다.
 
 본보기: `managers/record`, `managers/status`.
 

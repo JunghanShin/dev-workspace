@@ -168,7 +168,6 @@ public:
     // 기본 워커 0, 매니저("kind": "manager") 1. record-manager는 2(마지막까지 기록)
     std::vector<int> stop_orders() const;  // 떠 있는 것들의 순서 값(작은 것부터)
     double shutdown_begin(int order);      // 그 순서의 것들에 SIGTERM, 기다릴 최대 시간(초)
-    double shutdown_begin();  // 모두 SIGTERM, 기다릴 최대 시간(초)
     void shutdown_kill();
     bool any_running() const;
     bool any_running(int order) const;

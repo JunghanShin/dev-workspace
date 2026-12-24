@@ -633,7 +633,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       el("div", "cfg-v", control, f.unit ? el("span", "frm-u", f.unit) : null), err);
     // show_if {칸: [값...]}: 같은 모듈 칸의 그 칸 값(없으면 기본값)이 목록에 있을 때만 보임(예: 암호 방식을 고르면 키 칸)
     const base = path.slice(0, path.length - f.key.length), show = f.show_if && (() => Object.entries(f.show_if).every(([k, vs]) => vs.includes(holder()[k] ?? st.defaults[base + k])));
-    st.rows[path] = { row, err, show, has: () => holder()[f.key] !== undefined };
+    st.rows[path] = { row, err, show };
     if (isTop) st.top[path] = row;
     return row;
   }
@@ -661,7 +661,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
       } });
       const err = el("div", "cfg-err");
       const r = el("div", "cfg-mrow", key, val, f.unit ? el("span", "frm-u", f.unit) : null, del, err);
-      st.rows[`${path}.${name}`] = { row: r, err, has: () => true };
+      st.rows[`${path}.${name}`] = { row: r, err };
       return r;
     });
     const add = iconButton({ icon: "plus", label: tr("kit.080"), onClick: () => {
@@ -673,7 +673,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     const row = el("div", "cfg-row",
       el("label", "cfg-k", f.label ? tr(f.label) : f.key, f.hint ? infoDot(tr(f.hint)) : null),
       el("div", "cfg-map", ...rows, el("div", "cfg-mrow", add)), err);
-    st.rows[path] = { row, err, has: () => holder()[f.key] !== undefined };
+    st.rows[path] = { row, err };
     if (isTop) st.top[path] = row;
     return row;
   }
@@ -714,7 +714,7 @@ export function workerSettings(ctx, id, { title = tr("kit.016"), before = [], af
     } });
     const err = el("div", "cfg-err");
     const row = el("div", "cfg-list", ...cards, el("div", "cfg-mrow", add, f.hint ? infoDot(tr(f.hint)) : null), err);
-    st.rows[path] = { row, err, has: () => holder()[f.key] !== undefined };
+    st.rows[path] = { row, err };
     if (isTop) st.top[path] = row;
     return row;
   }

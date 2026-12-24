@@ -85,10 +85,6 @@ unset WORKSPACE_MANAGER_SETTINGS WORKSPACE_MANAGER_SOCKET
 set -a; [[ -f "$DATA/config/workspace.env" ]] && . "$DATA/config/workspace.env"; set +a
 
 PIDS=()
-start() {  # start <PYTHONPATH> <모듈>
-  PYTHONPATH="$1" "$PY" -m "$2" &
-  PIDS+=("$!")
-}
 stop_all() {
   local i
   for (( i = ${#PIDS[@]} - 1; i >= 0; i-- )); do kill -TERM "${PIDS[$i]}" 2>/dev/null; done

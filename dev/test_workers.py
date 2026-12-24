@@ -159,6 +159,93 @@ class Swallowing(unittest.TestCase):
         self.assertEqual(bad, [], "빈 catch — 왜 삼켜도 되는지 안에 적는다")
 
 
+class ShellNumbers(unittest.TestCase):
+    """상한은 실제로 걸린다(아키텍처 기준 C7·C8): 셸이 awk 에게 곱하기를 시켜 받은 수로 계산하지 않는다 — Ubuntu 기본 awk(mawk)는
+    2^31 이상을 `8.21673e+09` 꼴로 찍어 뒤의 `$(( … ))` 가 문법 오류로 죽고, 그 함수가 하던 일(워커 메모리 상한)이 통째로 빠진다.
+    곱하기는 셸(64비트)에서. 커널에서 실제로 걸리는지는 dev/cgroup-check.sh(권한 있는 컨테이너)"""
+    MULT = re.compile(r"awk\b[^\n]*?print[^\n'}]*\$[0-9]+\s*\*|awk\b[^\n]*?print[^\n'}]*\*\s*\$[0-9]+")
+
+    def test_awk_does_not_multiply_for_the_shell(self):
+        bad = []
+        for path in Swallowing.shell_files(self):
+            for n, line in enumerate(read(path).splitlines(), 1):
+                if not line.lstrip().startswith("#") and self.MULT.search(line.split(" #", 1)[0]):
+                    bad.append("%s:%d" % (os.path.relpath(path, ROOT), n))
+        self.assertEqual(bad, [], "awk 가 곱한 수를 셸이 받는다 — 필드만 받고 곱하기는 $(( )) 에서")
+
+    def test_the_pattern_sees_the_old_line(self):
+        self.assertTrue(self.MULT.search("total=$(awk '/^MemTotal:/ {print $2 * 1024}' /proc/meminfo)"))
+        self.assertTrue(self.MULT.search("x=$(awk '{print 1024*$2}' f)"))
+        self.assertFalse(self.MULT.search("total_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"))
+        self.assertFalse(self.MULT.search("rss=$(ps -o rss= | awk '{s+=$1} END {print s}')"))
+
+
+class ReplyShape(unittest.TestCase):
+    """받은 답·사건은 읽기 전에 모양을 본다(아키텍처 기준 Q7 의 정적 짝): 매니저·모니터 모듈이 `x["data"]` 를 읽으려면
+    같은 줄이나 바로 앞 두 줄에 `x.contains("data")` 가 있어야 한다(없는 키를 const Json 에서 읽으면 정의되지 않은 동작,
+    null 의 value() 는 예외 → 그 매니저가 죽는다). 깨진 답을 실제로 보내 보는 것은 각 매니저 test_worker 의 가짜 process-manager"""
+    READ = re.compile(r'([A-Za-z_][\w>.-]*)\["data"\](?!\s*=[^=])')
+
+    @classmethod
+    def unguarded(cls, text):
+        lines = text.split("\n")
+        bad = []
+        for n, line in enumerate(lines):
+            code = line.split("//", 1)[0]
+            for m in cls.READ.finditer(code):
+                near = "\n".join(lines[max(0, n - 2):n + 1])
+                if '%s.contains("data")' % m.group(1) not in near:
+                    bad.append(n + 1)
+        return bad
+
+    def test_data_is_checked_before_reading(self):
+        bad = []
+        for top in PLATFORM_WORKERS:
+            for path in sources(top):
+                rel = os.path.relpath(path, ROOT)
+                if "/test/" in rel or "/third_party/" in rel or "/lib/libworker/" in rel:
+                    continue
+                bad += ["%s:%d" % (rel, n) for n in self.unguarded(read(path))]
+        self.assertEqual(bad, [], '답의 data 칸을 확인 없이 읽는다 — 앞에 x.contains("data") 를 두거나 모양을 보는 도우미로')
+
+    def test_the_rule_sees_the_old_line(self):
+        self.assertEqual(self.unguarded('const Json list = pm(q);\nfor (const auto& w : list["data"]) {}'), [2])
+        self.assertEqual(self.unguarded('if (r.contains("data") && r["data"].is_object()) use(r["data"]);'), [])
+        self.assertEqual(self.unguarded('obj["data"] = st;'), [])
+        self.assertEqual(self.unguarded('if (e == "x" && ev->msg.contains("data")) {\n    const auto& d = ev->msg["data"];'), [])
+
+
+class ShellDeadCode(unittest.TestCase):
+    """실린 코드는 쓰인다(아키텍처 기준 A13, 셸): 셸 파일에 정의한 함수는 그 파일의 명령 자리(줄 처음, `;`·`&&`·`|`·`$(` 뒤, then·do·trap 뒤,
+    따옴표로 넘긴 명령)에서 불린다. 이름을 만들어 부르는 것(표의 번호로)은 장부에"""
+    DYNAMIC = {r"fault_F\d+": "dev/e2e-product.sh 가 docs/fault-matrix.md 의 번호로 부른다(`fault_$id`)"}
+
+    @classmethod
+    def uncalled(cls, text):
+        code = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in text.splitlines())
+        out = []
+        for n in re.findall(r"^\s*(?:function\s+)?([A-Za-z_]\w*)\s*\(\)\s*\{", code, re.M):
+            if any(re.fullmatch(p, n) for p in cls.DYNAMIC):
+                continue
+            call = re.compile(r"(?:^|[;&|({!`]|\$\(|\b(?:then|do|else|elif|if|while|until|exec|trap|xargs|time)\s|['\"])\s*%s(?=$|[\s;)|&'\"`])"
+                              % re.escape(n), re.M)
+            if not any(not re.match(r"\s*\(\)", code[m.end():]) for m in call.finditer(code)):
+                out.append(n)
+        return out
+
+    def test_shell_functions_are_called(self):
+        bad = []
+        for path in Swallowing.shell_files(self):
+            bad += ["%s: %s" % (os.path.relpath(path, ROOT), n) for n in self.uncalled(read(path))]
+        self.assertEqual(bad, [], "부르는 곳 없는 셸 함수 — 지운다")
+
+    def test_the_rule_sees_an_unused_function(self):
+        sh = ('log() { echo "$*"; }\nstart() {  # start <모듈>\n  run "$1" &\n}\nstop_all() { :; }\ntrap stop_all EXIT\n'
+              'x="$(pick a)"\npick() { echo "$1"; }\nlog "manager did not start"  # workspace-start.sh 와 같다\n')
+        self.assertEqual(self.uncalled(sh), ["start"])
+        self.assertEqual(self.uncalled(sh + "start a\n"), [])
+
+
 class SizeRatchet(unittest.TestCase):
     """파일 크기 래칫(아키텍처 기준 A19): 새 파일은 LIMIT 줄까지, 이미 넘은 파일은 장부의 줄 수를 넘지 못한다.
     줄면 장부를 낮춘다(50줄 넘게 줄었는데 장부가 그대로면 실패 — 줄기만)"""
@@ -350,6 +437,134 @@ class Accessibility(unittest.TestCase):
         self.assertIn("htmlFor", body, "formRows 가 칸 이름을 입력에 잇지 않는다")
 
 
+class ManagerEvents(unittest.TestCase):
+    """받는 사건은 누군가 낸다(아키텍처 기준 A13 — 실린 코드는 쓰인다, 구독 쪽): process-manager 구독자(매니저·게이트웨이)가 이름으로 받는
+    사건은 process-manager 가 실제로 내는 사건이다. 내는 곳 없는 사건을 받는 갈래는 죽은 코드 — 지우거나, 이유와 함께 장부에"""
+    NEVER_SENT = {
+        "worker_removed": "C++ process-manager 는 내지 않는다(실행 중 워커 제거 길이 없음, Python 판의 잔재) — 받는 갈래 5곳은 지울 후보",
+    }
+
+    @staticmethod
+    def sent(text):
+        return set(re.findall(r'"event"\]?\s*[,=]\s*"([a-z_]+)"', re.sub(r"//[^\n]*", "", text)))
+
+    @staticmethod
+    def handled(text):
+        text = re.sub(r"//[^\n]*", "", text)
+        return (set(re.findall(r'\b(?:e|ev|event)\s*[!=]=\s*"([a-z_]+)"', text))
+                | set(re.findall(r'value\("event",\s*""\)\s*[!=]=\s*"([a-z_]+)"', text)))
+
+    def test_handled_events_are_sent(self):
+        sent = set()
+        for top in ("src", "core"):
+            for path in sources(os.path.join(ROOT, "manager", top)):
+                sent |= self.sent(read(path))
+        self.assertTrue({"worker_status", "manager_status"} <= sent, "process-manager 가 내는 사건을 못 찾았다(찾는 식이 낡음)")
+        handled = {}
+        tops = [os.path.join(ROOT, "gateway", "src")] + [d for m in PLATFORM_WORKERS for d in glob.glob(os.path.join(m, "lib", "*"))
+                                                           if not os.path.basename(d).startswith("lib")]
+        for top in tops:
+            for path in sources(top):
+                if "/test/" in path:
+                    continue
+                for e in self.handled(read(path)):
+                    handled.setdefault(e, set()).add(os.path.relpath(path, ROOT))
+        self.assertTrue(len(handled) >= 3)
+        self.assertEqual(sorted(e for e in handled if e not in sent), sorted(self.NEVER_SENT),
+                         "내는 곳 없는 사건을 받는다(또는 장부가 남았다): %s" % {e: sorted(v) for e, v in handled.items() if e not in sent})
+        self.assertEqual(self.sent('obj["event"] = "worker_status";  // {"event", "old_one"}\nJson{{"event", "manager_status"}}'),
+                         {"worker_status", "manager_status"})
+        self.assertEqual(self.handled('if (e == "worker_status") {} else if (ev->msg.value("event", "") != "gone") {}'), {"worker_status", "gone"})
+
+
+class RoutesAreTested(unittest.TestCase):
+    """실린 입구는 시험이 지난다(아키텍처 기준 A13 — 실린 코드는 쓰인다, 그 입구 쪽): 게이트웨이 주소 표(gateway/core/routes.cpp)의
+    줄마다 수락 시험(rest/test_*.py)에 같은 메서드·주소의 요청이 있다. 주소를 더하고 시험을 안 더하면 실패"""
+
+    @staticmethod
+    def routes(text):
+        out = [(m.group(1), re.findall(r'"([^"]+)"', m.group(2))) for m in re.finditer(r'\{"(GET|PUT|POST|DELETE)",\s*\{([^}]*)\}', text)]
+        tail = text[text.index("read_routes()"):] if "read_routes()" in text else ""
+        out += [("GET", re.findall(r'"([^"]+)"', m.group(1))) for m in re.finditer(r'\{\{([^}]*)\},\s*"[a-z_]+"\}', tail)]
+        return out
+
+    @staticmethod
+    def untested(routes, tests):
+        out = []
+        for method, pat in routes:
+            path = "/".join(r"[^/\"'? ]+" if p.startswith(":") else re.escape(p) for p in pat)
+            if not re.search(r"""["']%s["'],\s*(?:f|path \+ )?["'](?:/api/board)?/%s["'?]""" % (method, path), tests):
+                out.append("%s /%s" % (method, "/".join(pat)))
+        return out
+
+    def test_every_route_has_a_request_in_the_accept_tests(self):
+        routes = self.routes(read(os.path.join(ROOT, "gateway", "core", "routes.cpp")))
+        self.assertTrue(len(routes) >= 25, "주소 표를 못 읽었다(찾는 식이 낡음)")
+        tests = "".join(read(p) for p in sorted(glob.glob(os.path.join(ROOT, "rest", "test_*.py"))))
+        self.assertEqual(self.untested(routes, tests), [], "수락 시험이 한 번도 안 부르는 주소 — rest/test_rest_accept.py 에 요청을")
+        table = '{"GET", {"integration"}, "get_integration", 200, "", false},\n{"PUT", {"workers", ":id", "x"}, "set_x", 202, "x", false},'
+        self.assertEqual(self.untested(self.routes(table), '("GET", "/workers/w1/x", None), ("PUT", "/api/board/workers/w1/x", {})'),
+                         ["GET /integration"])
+
+
+class KitOneVersion(unittest.TestCase):
+    """공용 부품은 한 벌이다(아키텍처 기준 A2 — 판단은 한 곳): 패널이 킷(ui)을 복사해 일부를 바꿔 끼운 판을 만들지 않는다.
+    그렇게 하면 킷 원판을 고쳐도 그 패널에는 반영되지 않는 두 번째 길이 생긴다. 다르게 그려야 하면 킷에 옵션을 더한다"""
+    OVERRIDE = re.compile(r"Object\.assign\(\s*\{\s*\}\s*,\s*(?:ctx\.)?ui\b|\{\s*\.\.\.(?:ctx\.)?ui\b|\b(?:ctx\.)?ui\.[A-Za-z_]\w*\s*=[^=]"
+                          r"|Object\.assign\(\s*(?:ctx\.)?ui\s*,")
+
+    def test_panels_do_not_patch_the_kit(self):
+        import subprocess
+        bad = []
+        for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.js"],
+                                  capture_output=True, text=True).stdout.split():
+            if rel.startswith("dev/") or rel == "ui/web/kit.js" or not os.path.exists(os.path.join(ROOT, rel)):
+                continue
+            for n, line in enumerate(read(os.path.join(ROOT, rel)).splitlines(), 1):
+                if self.OVERRIDE.search(line.split("//", 1)[0]):
+                    bad.append("%s:%d" % (rel, n))
+        self.assertEqual(bad, [], "패널이 킷을 바꿔 끼운다 — 킷에 옵션을 더한다")
+
+    def test_the_pattern_sees_the_old_override(self):
+        for line in ("  return Object.assign({}, ui, {", "const mine = { ...ctx.ui, panelHead: head };", "  ui.panelHead = head;",
+                     "Object.assign(ctx.ui, { panelHead: head });"):
+            self.assertTrue(self.OVERRIDE.search(line), line)
+        for line in ("const tctx = { ...ctx, tab: want };", "if (ui.ready === true) go();", "Object.assign(input, { type: 'range' });",
+                     "const { h, ui } = ctx;"):
+            self.assertFalse(self.OVERRIDE.search(line), line)
+
+
+class ScreenExports(unittest.TestCase):
+    """실린 코드는 쓰인다(아키텍처 기준 A13, 화면): 화면 공용 모듈(ui/web/*.js)이 내보낸 이름은 다른 파일이 쓰거나, 그 모듈 안에서 쓰거나,
+    패널 작성자용으로 적혀 있다(ui/README.md 또는 그 모듈 맨 위 설명 주석). 셋 다 아니면 지운다"""
+
+    @staticmethod
+    def unused(src, readme):
+        """src: {경로: 글}. 돌려주는 것: '경로: 이름'"""
+        strip = lambda t: re.sub(r"//[^\n]*", "", t)
+        out = []
+        for mod, text in sorted(src.items()):
+            if not re.fullmatch(r"ui/web/[^/]+\.js", mod):
+                continue
+            head = "\n".join(re.match(r"(?:[ \t]*//[^\n]*\n|[ \t]*\n)*", text).group(0).splitlines())
+            others = "\n".join(strip(t) for r, t in src.items() if r != mod)
+            own = strip(text)
+            for n in re.findall(r"^export (?:async )?(?:const|function|let|class) ([A-Za-z_$][\w$]*)", text, re.M):
+                word = r"\b%s\b" % re.escape(n)
+                if not (re.search(word, others) or len(re.findall(word, own)) > 1 or re.search(word, readme) or re.search(word, head)):
+                    out.append("%s: %s" % (mod, n))
+        return out
+
+    def test_exports_are_used_or_documented(self):
+        import subprocess
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.js"],
+                              capture_output=True, text=True).stdout.split()
+        src = {r: read(os.path.join(ROOT, r)) for r in rels if not r.startswith("dev/") and os.path.exists(os.path.join(ROOT, r))}
+        self.assertEqual(self.unused(src, read(os.path.join(ROOT, "ui", "README.md"))), [], "쓰는 곳도 설명도 없는 화면 export — 지운다")
+        mod = "// 킷\n//   shown()   패널 작성자용\n\nexport function shown() {}\nexport function used() {}\nexport function stats() {}\n"
+        self.assertEqual(self.unused({"ui/web/a.js": mod, "ui/web/panels/p.js": "ui.used();"}, ""), ["ui/web/a.js: stats"])
+
+
 class Outbound(unittest.TestCase):
     """바깥으로 나가는 주소는 통제한다(아키텍처 기준 S10). 플랫폼 C++ 에는 HTTP·이름 풀이 클라이언트가 없고(사용자가 준 URL 로
     요청할 길이 없다), nginx 가 넘기는 곳은 게이트웨이·보드 안 MediaMTX·지도 타일(고정 목록, render.sh 가 사설망·메타데이터 거절)뿐"""
@@ -472,6 +687,13 @@ class StateOwners(unittest.TestCase):
         "run/nginx": {"gateway": "주인(nginx/apply.sh 가 설정을 만들고 바꿈)", "workspace-start.sh": "그 설정으로 nginx 를 띄움"},
         "tegrastats.line": {"workspace-start.sh": "주인(수집기를 띄우고 시작할 때 지움)", "monitor": "읽기만(없거나 낡으면 직접 실행)"},
         "workers.json.moved": {"manager": "주인(옛 workers.json 을 워커 폴더로 옮긴 뒤 이름을 바꿔 둠)", "workspace-start.sh": "다음 시작 때 지움"},
+        # 기록 폴더 <데이터>/records: 코드가 이름을 이어 붙여 만들므로 폴더 이름 글자("records", /records")로 본다
+        '"records"': {"managers/record": "주인(기록 줄을 씀 — records/*.jsonl)",
+                      "gateway": "자기 명령 기록 폴더 records/gateway 의 주인. 지표 이력(/history)은 기록 파일을 직접 읽는다(읽기만) — "
+                                 "주인에게 묻는 길(record-manager find)로 바꿀 후보",
+                      "logger": "기록에서 지표를 뽑는 손 도구(읽기만)"},
+        '/records"': {"managers/record": "주인(기록 폴더 기본 경로)", "workspace-start.sh": "폴더를 만듦",
+                      "gateway": "파일이 아니라 주소 앞머리 글자(/records/commands)"},
         # 더 이상 쓰지 않는 파일: 만드는 곳이 없고 시작 셸이 지우기만 한다(같은 목록이 dev/workspace-dev.sh 에도 — ObsoleteDataFiles 가 맞춘다)
         "config/mode": {"workspace-start.sh": "폐기 — 지우기만"},
         "workers.json.bak": {"workspace-start.sh": "폐기 — 지우기만"},
@@ -696,15 +918,31 @@ class PortSize(unittest.TestCase):
 
 class DeadCode(unittest.TestCase):
     """실린 코드는 쓰인다(아키텍처 기준 A13): 헤더에 선언한 공개 함수마다 시험 밖 부르는 자리를 센다. 선언·정의 말고 없으면
-    이유 적은 장부에(줄기만). 한 줄 선언만 본다(템플릿·여러 줄 선언은 놓친다 — 래칫)"""
+    이유 적은 장부에(줄기만). 보는 것: 한 줄 선언(`…;`)과 **헤더에 몸을 둔 함수**(`… { return x; }`), 인자 없는 판과 있는 판이
+    같은 이름이면 따로 센다(`shutdown_begin()` 과 `shutdown_begin(int)`). 못 보는 것(이름으로 세는 한계): 다른 클래스에
+    같은 이름이 쓰이는 흔한 이름(`path`·`size`·`peer` 등), 템플릿·여러 줄 선언 — 이것은 지도 도구가 본다
+    (`python3 dev/map/ws_map.py graph --orphans`, 컴파일러가 본 부르기)"""
+    TEST_ONLY = "시험이 안쪽 상태를 보는 입구(제품 코드는 안 부른다)"
+    AUTHOR_API = "새 워커 작성자용 libworker·libframebus 공개 입구(이 저장소 워커는 안 쓴다)"
     LEDGER = {
         "call_module": "모듈 단위 시험의 공개 입구(워커 저장소의 시험이 부른다 — 바깥 워커 포함)",
         "hmac_sha256": "공개 벡터(RFC 4231)로 시험하는 원시 함수 — PBKDF2 는 같은 계산을 블록 안에서",
         "io_file_count": "워커 진단(--io 로 넣은 계약 파일 수) — 바깥 워커가 쓰는 libworker 공개 입구",
         "register_io_files": "CMake worker_io() 가 만든 코드가 부른다(생성 코드는 검사 밖)",
+        "abandoned": TEST_ONLY, "current": TEST_ONLY, "dropped_subscribers": TEST_ONLY, "early_count": TEST_ONLY,
+        "full_scans": TEST_ONLY, "has_early": TEST_ONLY, "in_flight": TEST_ONLY, "is_module": TEST_ONLY,
+        "sent_via_entry": TEST_ONLY, "declared": TEST_ONLY, "fan_pwm_path": TEST_ONLY, "fan_rpm_path": TEST_ONLY,
+        "counts": "쪼개 세기(count_chunk → counts_merge)와 견주는, 한 번에 세는 기준 판 — 시험이 둘의 답이 같은지 본다",
+        "try_lock": "std::unique_lock·std::scoped_lock 이 요구하는 잠금 모양(표준 헤더 안에서 부른다)",
+        "pending": AUTHOR_API, "queue_stats": AUTHOR_API, "reconnects": AUTHOR_API,
+        "thread_stall_default": AUTHOR_API, "thread_stall_sec": AUTHOR_API, "workspace_build": AUTHOR_API,
+        "abandon()": AUTHOR_API, "alias": AUTHOR_API, "command_socket": AUTHOR_API, "config_version": AUTHOR_API,
+        "options": AUTHOR_API, "output": AUTHOR_API, "peer": AUTHOR_API, "priority_inherit": AUTHOR_API, "program": AUTHOR_API,
     }
-    DECL = re.compile(r"^ {0,4}(?:(?:virtual|static|inline|explicit)[ \t]+)*(?!return\b)[A-Za-z_][\w:<>,]*(?:[ \t]*[\*&])?[ \t]+"
-                      r"([a-z][a-z0-9_]*[a-z0-9])[ \t]*\([^;{}\n]*\)[ \t]*(?:const)?[ \t]*(?:override)?[ \t]*(?:=[ \t]*0)?[ \t]*;", re.M)
+    QUAL = r"(?:(?:virtual|static|inline|explicit|constexpr|const)[ \t]+)*"
+    DECL = re.compile(r"^[ \t]{0,4}" + QUAL + r"(?!return\b|else\b|new\b|delete\b|throw\b|using\b|typedef\b|case\b)"
+                      r"[A-Za-z_][\w:<>,]*(?:[ \t]*[\*&])?[ \t]+([a-z][a-z0-9_]*[a-z0-9])[ \t]*\(([^;{}\n]*)\)"
+                      r"[ \t]*(?:const)?[ \t]*(?:noexcept)?[ \t]*(?:override)?[ \t]*(?:=[ \t]*0)?[ \t]*[;{]", re.M)
 
     def platform_sources(self):
         import subprocess
@@ -714,13 +952,48 @@ class DeadCode(unittest.TestCase):
                 and not template_copy(r)
                 and os.path.exists(os.path.join(ROOT, r))]
 
-    def test_public_functions_are_called(self):
-        rels = self.platform_sources()
-        src = {r: read(os.path.join(ROOT, r)) for r in rels}
-        names = {m.group(1) for r, s in src.items() if r.endswith(".hpp") and "/test/" not in r for m in self.DECL.finditer(s)}
+    @classmethod
+    def unused(cls, src):
+        """src: {경로: 글}. 돌려주는 것: 시험 밖에서 선언·정의 말고 안 나오는 공개 함수 이름(인자 없는 판만 안 쓰이면 `이름()`)"""
+        src = {r: re.sub(r"//[^\n]*", "", s) for r, s in src.items()}  # 주석 속 `이름()` 은 부르기가 아니다
+        decl = {}
+        for r, s in src.items():
+            if r.endswith(".hpp") and "/test/" not in r:
+                for m in cls.DECL.finditer(s):
+                    decl.setdefault(m.group(1), []).append(not m.group(2).strip())
+        import collections
         body = "\n".join(s for r, s in src.items() if "/test/" not in r and not os.path.basename(r).startswith("test_"))
-        unused = sorted(n for n in names if len(re.findall(r"\b%s\s*\(" % n, body)) + len(re.findall(r"[&:]%s\b(?!\s*\()" % n, body)) <= 2)
-        self.assertEqual(unused, sorted(self.LEDGER), "부르는 곳 없는 공개 함수 — 지우거나 이유와 함께 장부에(장부에서 빠진 것은 장부를 줄인다)")
+        cpp = "\n".join(s for r, s in src.items() if r.endswith(".cpp") and "/test/" not in r and not os.path.basename(r).startswith("test_"))
+        call = re.compile(r"\b([a-z][a-z0-9_]*[a-z0-9])\s*\((\s*\))?")
+        calls = collections.Counter((m.group(1), bool(m.group(2))) for m in call.finditer(body))
+        refs = collections.Counter(m.group(1) for m in re.finditer(r"[&:]([a-z][a-z0-9_]*[a-z0-9])\b(?!\s*\()", body))
+        # 정의 자리(.cpp 만 — 헤더의 것은 DECL 이 셌다): 들여쓰지 않은 줄(이름공간 안 함수·`클래스::함수` 정의) 가운데 몸이 열리거나(`{`) `;` 가 없는 것
+        defs = collections.Counter((m.group(1), bool(m.group(2))) for line in re.findall(r"^[A-Za-z_][^\n]*$", cpp, re.M)
+                                   if "(" in line and ("{" in line or ";" not in line)
+                                   for m in call.finditer(line.split("(")[0] + "(" + line.split("(", 1)[1][:3]))
+        out = []
+        for n, empties in decl.items():
+            both = len(set(empties)) == 2
+            for empty in sorted(set(empties)):
+                kinds = (empty,) if both else (True, False)
+                total = sum(calls[(n, k)] for k in kinds) + (0 if both else refs[n])
+                sites = (empties.count(empty) if both else len(empties)) + sum(defs[(n, k)] for k in kinds)
+                if total <= sites:
+                    out.append(n + ("()" if both and empty else ""))
+        return sorted(out)
+
+    def test_public_functions_are_called(self):
+        src = {r: read(os.path.join(ROOT, r)) for r in self.platform_sources()}
+        self.assertEqual(self.unused(src), sorted(self.LEDGER), "부르는 곳 없는 공개 함수 — 지우거나 이유와 함께 장부에(장부에서 빠진 것은 장부를 줄인다)")
+
+    def test_inline_bodies_and_overloads_are_seen(self):
+        """정답 조각: 몸 붙은 접근자, 인자 없는 겹친 판, 쓰이는 것(안 잡아야 함)"""
+        hpp = ("class A {\npublic:\n    int idle_s() const { return idle_; }\n    double stop(int order);\n    double stop();\n"
+               "    int used() const { return 1; }\n    virtual void run() = 0;\n};\n")
+        cpp = ("double A::stop(int order) { return order; }\ndouble A::stop() { return 0; }\n"
+               "void f(A& a) { a.stop(3); a.used(); a.run(); }\n")
+        self.assertEqual(self.unused({"x/a.hpp": hpp, "x/a.cpp": cpp}), ["idle_s", "stop()"])
+        self.assertEqual(self.unused({"x/a.hpp": hpp, "x/a.cpp": cpp + "void g(A& a) { a.stop(); a.idle_s(); }\n"}), [])
 
 
 class Secrets(unittest.TestCase):
@@ -800,6 +1073,37 @@ class Traceability(unittest.TestCase):
                 if not re.search(r"\b%s\b" % re.escape(name), code):
                     missing.append("%s: %s" % (doc, name))
         self.assertEqual(missing, [], "표에 적은 시험이 코드에 없다")
+
+    CITE = re.compile(r"기준 ((?:[A-Z]\d+)(?:(?:[·,] ?| 의 정적 짝)?[A-Z]\d+)*)")
+
+    @classmethod
+    def uncovered(cls, classes, doc):
+        """classes: {검사 이름: (설명, [시험 이름])}. 설명에 적은 원칙(`기준 A13`)마다 표에 그 원칙 줄이 있고
+        그 검사의 시험이 하나는 적혀 있어야 한다. 돌려주는 것: 빠진 (검사, 원칙)"""
+        rows = {}
+        for m in re.finditer(r"^\| ([A-Z]\d+(?:·[A-Z]\d+)*) \|(.*)$", doc, re.M):
+            for i in m.group(1).split("·"):
+                rows[i] = rows.get(i, "") + m.group(2)
+        out = []
+        for name, (text, tests) in sorted(classes.items()):
+            for i in sorted({i for m in cls.CITE.finditer(text or "") for i in re.findall(r"[A-Z]\d+", m.group(1))}):
+                if not any("`%s`" % t in rows.get(i, "") for t in tests):
+                    out.append("%s: %s" % (name, i))
+        return out
+
+    def test_cited_principles_are_in_the_table(self):
+        """반대 방향(검사 → 표): 검사를 더하고 표를 안 고치면 표가 옛 판에 머문다"""
+        import inspect
+        mod = sys.modules[__name__]
+        classes = {n: (c.__doc__, sorted(t for t in vars(c) if t.startswith("test_")))
+                   for n, c in inspect.getmembers(mod, inspect.isclass) if issubclass(c, unittest.TestCase) and c.__module__ == __name__}
+        doc = read(os.path.join(ROOT, "docs", "requirements-tests.md"))
+        self.assertEqual(self.uncovered(classes, doc), [], "검사가 적은 원칙이 요구↔시험 표에 없다 — docs/requirements-tests.md 에 줄을")
+        self.assertIn("아키텍처 기준(8판)", doc)
+        table = "| X1 | x | `test_a` |\n| Y5·Y8 | y | `test_b` |\n"  # 정답 조각은 없는 원칙 이름으로(지도 도구가 이 파일의 원칙 이름을 센다)
+        cite = "기" + "준 "
+        self.assertEqual(self.uncovered({"X": ("(아키텍처 " + cite + "X1)", ["test_a"]), "Y": (cite + "Y8·Z3 를 본다", ["test_b"]),
+                                         "Z": (cite + "X1", ["test_z"])}, table), ["Y: Z3", "Z: X1"])
 
 
 class I18n(unittest.TestCase):
@@ -898,6 +1202,28 @@ class I18n(unittest.TestCase):
                     continue  # 제목은 panel.json, 묶음은 코드로 만든 아이디, err.* 는 서버 오류 코드(tr.code)
                 unused.append("%s: %s" % (os.path.relpath(p, ROOT), k))
         self.assertEqual(sorted(set(unused)), [], "팩에 쓰지 않는 키 — 지운다")
+
+    ERROR_CODE = re.compile(r'json_error\(\s*\d+\s*,\s*"([a-z_]+)"|"error",\s*\{\s*\{"code",\s*"([a-z_]+)"'
+                            r'|\bcode\s*=\s*(?:[^;"\n]*\?\s*)?"([a-z_]+)"(?:\s*:\s*"([a-z_]+)")?')
+
+    @classmethod
+    def error_codes(cls, text):
+        text = re.sub(r"//[^\n]*", "", text)
+        return {g for m in cls.ERROR_CODE.finditer(text) for g in m.groups() if g}
+
+    def test_error_codes_have_screen_texts(self):
+        """서버가 내는 오류 코드마다 화면 글이 있다(I3·I6): 게이트웨이(화면이 말하는 유일한 서버)가 내는 코드와 워커 공통 오류 코드
+        (틀 io/common.json errors)는 언어팩의 `err.<코드>` 가 있어야 한다 — 없으면 화면에 서버의 영어 글이나 코드가 그대로 보인다"""
+        codes = set(json.loads(read(os.path.join(TEMPLATE, "lib", "libworker", "io", "common.json")))["errors"])
+        for top in ("src", "core"):
+            for path in sources(os.path.join(ROOT, "gateway", top)):
+                codes |= self.error_codes(read(path))
+        pack = json.loads(read(os.path.join(ROOT, "ui", "web", "lang", "ko.json")))
+        self.assertEqual(sorted(c for c in codes if "err." + c not in pack), [], "화면 글 없는 오류 코드 — ui/web/lang/ko.json 에 err.<코드>")
+        self.assertTrue(len(codes) >= 15, "오류 코드를 못 찾았다(찾는 식이 낡음)")
+        sample = ('return json_error(501, "not_done", "x");\nd.code = "who_are_you";\nr.code = otp.empty() ? "otp_needed" : "nope";\n'
+                  'Json{{"error", {{"code", "odd_one"}, {"message", "m"}}}};  // "error", {{"code", "in_comment"\n')
+        self.assertEqual(self.error_codes(sample), {"not_done", "who_are_you", "otp_needed", "nope", "odd_one"})
 
     def test_runtime_texts_are_english(self):
         """로그·오류·명령줄 글은 영어 한 벌(I6 "로그는 한 언어"): 실행되는 C++·셸·Python 도우미의 글자에 한글 없음(주석·설명 글은 됨)"""
@@ -1862,6 +2188,32 @@ class PlatformBins(unittest.TestCase):
         self.assertTrue(want <= set(bp.platform_bins()))
         self.assertTrue({"manager/bin", "gateway/bin", "monitor/bin"} <= set(bp.platform_bins()))
 
+    SCREEN_NAMES = {  # 화면 코드가 매니저 이름을 적은 자리(이유) — 그 밖에는 역할 이름(GET /system 의 managers)으로 찾는다
+        ("ui/web/system.js", "record-manager"): "record 는 역할 선언이 없어 형식 이름으로 찾는다(한 자리)",
+    }
+
+    @staticmethod
+    def screen_names(files, names):
+        """files: {경로: 글}. 주석 밖에서 `<이름>-manager` 를 적은 (경로, 이름)"""
+        got = set()
+        for rel, text in files.items():
+            code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+            code = "\n".join(re.sub(r"(^|[^:])//.*", r"\1", line) for line in code.split("\n"))
+            for m in re.finditer(r"\b(%s)-manager\b" % "|".join(sorted(names)), code):
+                got.add((rel, m.group(0)))
+        return got
+
+    def test_screen_does_not_list_managers(self):
+        """매니저를 더해도 화면을 고치지 않는다(A17): 화면 코드는 매니저 이름을 적지 않는다(언어팩의 글은 예외)"""
+        import subprocess
+        names = [os.path.basename(os.path.dirname(m)) for m in glob.glob(os.path.join(ROOT, "managers", "*", "CMakeLists.txt"))]
+        rels = subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "ui/web"],
+                              capture_output=True, text=True).stdout.split()
+        files = {r: read(os.path.join(ROOT, r)) for r in rels if r.endswith((".js", ".html")) and os.path.exists(os.path.join(ROOT, r))}
+        self.assertEqual(sorted(self.screen_names(files, names)), sorted(self.SCREEN_NAMES), "화면 코드에 매니저 이름 — 역할 이름으로 찾는다")
+        got = self.screen_names({"a.js": 'const f = sys.feedState(X, "fault-manager");  // status-manager 가 준다\n/* mission-manager */'}, names)
+        self.assertEqual(got, {("a.js", "fault-manager")})
+
     def test_source_change_after_release_is_seen(self):
         import shutil
         import subprocess
@@ -1886,6 +2238,49 @@ class PlatformBins(unittest.TestCase):
             git("commit", "-qam", "edit " + path)
             self.assertEqual(bp.source_changed(tmp, rel, "managers/x"), changed, path)
         self.assertTrue(bp.source_changed(tmp, "", "managers/x"))  # 커밋을 모르면 바뀐 것으로
+
+
+class ProductBuildMessages(unittest.TestCase):
+    """사용자에게 가는 실패는 약속한 오류 모양이다(아키텍처 기준 I3 — 아이디 있는 글): 제품 빌드가 흔한 환경 차이(저장소가 아닌 사본, 워커 없는 제품)에서
+    파이썬 예외 글(`Command '['git', …]' returned non-zero`, `[Errno 2] …/workers`)을 화면에 내지 않고 점검 한 줄·빈 목록으로 다룬다"""
+
+    def test_copy_without_git_is_a_check_line(self):
+        import shutil
+        import subprocess
+        import tempfile
+        import build_product as bp  # noqa: PLC0415
+        tmp = tempfile.mkdtemp(prefix="nogit")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = dict(os.environ, GIT_CEILING_DIRECTORIES=os.path.dirname(tmp))  # 위 폴더가 저장소여도 올라가 찾지 않게
+        old = os.environ.copy()
+        os.environ.update(env)
+        try:
+            self.assertIsNone(bp.git_dirty(tmp))
+            subprocess.run(["git", "-C", tmp, "init", "-q"], check=True, capture_output=True)
+            self.assertEqual(bp.git_dirty(tmp), [])
+            with open(os.path.join(tmp, "new file.txt"), "w") as f:
+                f.write("x")
+            self.assertEqual(bp.git_dirty(tmp), ['"new file.txt"'])
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+        self.assertIn("srv.build.chk.no_git", json.loads(read(os.path.join(ROOT, "ui", "web", "lang", "ko.json"))))
+
+    def test_product_without_workers_has_no_workers_folder(self):
+        import shutil
+        import tempfile
+        import build_product as bp  # noqa: PLC0415
+        tmp = tempfile.mkdtemp(prefix="nowk")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.assertEqual(bp.staged_workers(tmp), [])
+        os.makedirs(os.path.join(tmp, "workers", "cam"))
+        self.assertEqual(bp.staged_workers(tmp), ["cam"])
+
+    def test_listing_goes_through_the_helpers(self):
+        """깨 보기 짝: 고치기 전 글자(직접 listdir·check=True 로 git status)가 돌아오면 실패"""
+        text = read(os.path.join(ROOT, "dev", "build_product.py"))
+        self.assertNotIn('os.listdir(os.path.join(stage, "workers"))', text)
+        self.assertIsNone(re.search(r'"status", "--porcelain"\], check=True', text))
 
 
 @unittest.skipUnless(__import__("shutil").which("openssl"), "openssl")

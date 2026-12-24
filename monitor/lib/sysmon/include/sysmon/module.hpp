@@ -43,7 +43,6 @@ public:
 
     // 장치 오류(tegrastats 없음·비정상 종료·멈춤·수집기 멈춤)로 끝났나 → exit 2
     bool device_error() const { return !fail_.empty(); }
-    int interval_ms() const { return interval_ms_; }
 
 private:
     void line(const std::string& text, worker::TimePoint now);

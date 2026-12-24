@@ -152,7 +152,7 @@ void Module::on_poll(const std::vector<pollfd>& fds, worker::TimePoint now) {
 void Module::drain() {
     if (!engine_) return;
     const int64_t now = mono_ns();
-    while (auto ev = pm_ ? pm_->next() : std::nullopt) {
+    while (auto ev = pm_ ? pm_->next() : std::nullopt) try {
         if (ev->kind != worker::ManagerSubscription::Event::Line) continue;
         const std::string e = ev->msg.value("event", "");
         if (e == "worker_status" && ev->msg.contains("data")) {
@@ -174,6 +174,8 @@ void Module::drain() {
         } else if (e == "manager_status" && ev->msg.contains("data") && ev->msg["data"].contains("access_mode")) {
             access_mode_ = ev->msg["data"].value("access_mode", "operation");
         }
+    } catch (const nlohmann::json::exception& e) {
+        pm_->malformed(e);  // 안쪽 칸의 형이 다른 사건은 버린다(세고 로그 한 줄) — 깨진 사건이 매니저를 죽이지 않게
     }
     while (auto u = sys_ ? sys_->next() : std::nullopt) {
         if (u->down) engine_->set_system(Json(), now);

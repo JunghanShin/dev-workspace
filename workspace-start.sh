@@ -260,9 +260,9 @@ setup_cgroups() {
   for d in "$base" "$base/m" "$base/m/workers"; do
     for c in memory cpu pids; do echo "+$c" 2>/dev/null > "$d/cgroup.subtree_control" || log "cgroup: controller $c not available in $d"; done
   done
-  local total
-  total="$(awk '/^MemTotal:/ {print $2 * 1024}' /proc/meminfo)"
-  [[ -n "$total" && -f "$base/m/workers/memory.max" ]] && echo $(( total * 85 / 100 )) > "$base/m/workers/memory.max"  # 워커 전체가 보드를 다 쓰지 못하게
+  local total_kb  # 곱하기는 셸에서(64비트) — awk(mawk)는 2^31 이상을 8.2e+09 꼴로 찍어 아래 계산이 깨진다
+  total_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
+  [[ "$total_kb" =~ ^[0-9]+$ && -f "$base/m/workers/memory.max" ]] && echo $(( total_kb * 1024 * 85 / 100 )) > "$base/m/workers/memory.max"  # 워커 전체가 보드를 다 쓰지 못하게
   chown -R "$OWNER_UID:$OWNER_GID" "$base/m"
   CG_M="$base/m"
   log "cgroup: workers under $CG_M/workers (memory.max $(cat "$CG_M/workers/memory.max" 2>/dev/null || echo ?))"

@@ -101,7 +101,7 @@ void Module::on_poll(const std::vector<pollfd>& fds, worker::TimePoint now) {
 void Module::drain(worker::TimePoint now) {
     (void)now;
     if (!health_) return;
-    while (auto ev = pm_ ? pm_->next() : std::nullopt) {
+    while (auto ev = pm_ ? pm_->next() : std::nullopt) try {
         switch (ev->kind) {
         case worker::ManagerSubscription::Event::Connected:
             health_->set_pm_link(true);
@@ -123,6 +123,8 @@ void Module::drain(worker::TimePoint now) {
             break;
         }
         }
+    } catch (const nlohmann::json::exception& e) {
+        pm_->malformed(e);  // 안쪽 칸의 형이 다른 사건은 버린다(세고 로그 한 줄) — 깨진 사건이 매니저를 죽이지 않게
     }
     for (auto& [id, sub] : subs_) {
         bool seen = false;

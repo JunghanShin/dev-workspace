@@ -25,7 +25,6 @@ public:
     Feeder(const Feeder&) = delete;
     Feeder& operator=(const Feeder&) = delete;
 
-    bool ended() const { return ended_.load(); }
     uint64_t fed() const { return fed_.load(); }
     uint64_t skipped() const { return consumer_ ? consumer_->skipped() : 0; }
     std::string error() const;

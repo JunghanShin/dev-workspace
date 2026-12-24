@@ -123,7 +123,6 @@ public:
     using Clock = std::chrono::steady_clock;
 
     void configure(const std::vector<StreamConfig>& configs);
-    size_t size() const { return streams_.size(); }
 
     void add_pollfds(std::vector<pollfd>& fds) const;  // 각 송출의 progress 파이프
     void on_poll(const std::vector<pollfd>& fds, Clock::time_point now);

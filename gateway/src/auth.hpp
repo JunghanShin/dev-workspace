@@ -78,7 +78,6 @@ public:
     // password 칸 = 토큰) 먼저, 아니면 계정 이름+비밀번호. 틀리면 주소마다 실패를 셈(로그인과 같은 제한, 따로 셈). who: 기록용
     Role media_role(const MediaRequest& rq, std::string& who);
     Json state();
-    double idle_s() const { return cfg_.idle_s; }
     double absolute_s() const { return cfg_.absolute_s; }
 
 private:

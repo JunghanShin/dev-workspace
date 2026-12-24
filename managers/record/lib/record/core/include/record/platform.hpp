@@ -32,7 +32,6 @@ public:
     Json connected();
     // 구독이 끊김: 붙어 있었을 때만 logger disconnected 하나. 다시 붙으면 모든 워커를 새로 남기게 잊는다
     std::vector<Json> disconnected(const std::string& reason);
-    bool is_connected() const { return connected_; }
 
     // 상태가 바뀐 것으로 보는 키(이 값들이 바뀌면 주기와 상관없이 바로)
     static const std::vector<std::string>& state_keys();

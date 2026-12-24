@@ -40,7 +40,8 @@ got="$(cat "/proc/$P/cgroup" 2>/dev/null)"
 echo "worker cgroup: $got  memory.max: $(cat "$B/m/workers/sl/memory.max" 2>/dev/null)  pids.max: $(cat "$B/m/workers/sl/pids.max" 2>/dev/null)"
 echo "manager group: $(tr '\n' ' ' < "$B/m/manager/cgroup.procs")  workers memory.max: $(cat "$B/m/workers/memory.max" 2>/dev/null)"
 if [[ "$got" == "0::/wscheck/m/workers/sl" && "$(cat "$B/m/workers/sl/memory.max")" == 67108864 \
-      && "$(cat "$B/m/workers/sl/pids.max")" == 64 && -n "$(cat "$B/m/manager/cgroup.procs")" ]]; then  # cgroupfs 파일은 크기가 0 이라 -s 로 못 본다
+      && "$(cat "$B/m/workers/sl/pids.max")" == 64 && -n "$(cat "$B/m/manager/cgroup.procs")" \
+      && "$(cat "$B/m/workers/memory.max")" =~ ^[0-9]+$ ]]; then  # 워커 전체 상한도 수여야 한다("max" 면 안 걸린 것)  # cgroupfs 파일은 크기가 0 이라 -s 로 못 본다
   echo "cgroup-check: OK"; exit 0
 fi
 echo "cgroup-check: FAILED (log $WORK/start.log)"; exit 1

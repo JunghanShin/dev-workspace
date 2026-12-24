@@ -110,7 +110,7 @@ void Module::on_poll(const std::vector<pollfd>& fds, worker::TimePoint now) {
 }
 
 void Module::drain() {
-    while (auto ev = pm_ ? pm_->next() : std::nullopt) {
+    while (auto ev = pm_ ? pm_->next() : std::nullopt) try {
         if (ev->kind != worker::ManagerSubscription::Event::Line) continue;
         const std::string e = ev->msg.value("event", "");
         if (e == "worker_status" && ev->msg.contains("data")) {
@@ -125,11 +125,14 @@ void Module::drain() {
         } else if (e == "manager_status" && ev->msg.contains("data") && ev->msg["data"].is_object()) {
             world_.mode = ev->msg["data"].value("access_mode", world_.mode);
         } else if (e == "worker_removed" && ev->msg.contains("data")) {
-            states_.erase(ev->msg["data"].value("id", ""));
-            world_.state.erase(ev->msg["data"].value("id", ""));
-            world_.metrics.erase(ev->msg["data"].value("id", ""));
+            const std::string id = ev->msg["data"].value("id", "");
+            states_.erase(id);
+            world_.state.erase(id);
+            world_.metrics.erase(id);
             ids_changed_ = true;
         }
+    } catch (const nlohmann::json::exception& e) {
+        pm_->malformed(e);  // 안쪽 칸의 형이 다른 사건은 버린다(세고 로그 한 줄) — 깨진 사건이 매니저를 죽이지 않게
     }
     while (auto got = io_got_.try_pop())
         for (auto& [id, c] : *got) contracts_[id] = std::move(c);

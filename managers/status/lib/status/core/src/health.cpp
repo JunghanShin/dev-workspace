@@ -230,7 +230,6 @@ Health::Result Health::evaluate(int64_t now_ns) {
     out["workers"] = workers;
     out["counts"] = counts;
     out["pm_link"] = pm_link_;
-    last_ = out;
     res.system = std::move(out);
     return res;
 }

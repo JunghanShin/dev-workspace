@@ -54,7 +54,6 @@ public:
         : path_(std::move(path)), connect_s_(connect_s), response_s_(response_s), max_(max_bytes) {}
     // 실패하면 ManagerUnavailable. 연달아 응답 시간 초과면 잠깐 바로 거절한다(차단기, core/breaker.hpp)
     Json call(const Json& request) const;
-    const std::string& path() const { return path_; }
     bool breaker_open() const;
 
 private:

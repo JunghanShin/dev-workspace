@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <optional>
 #include <string>
@@ -51,7 +52,7 @@ public:
     };
     struct Event {
         enum Kind { Connected, Line, Down } kind = Line;
-        nlohmann::ordered_json msg;  // Line: {"event": ..., "data": ...}
+        nlohmann::ordered_json msg;  // Line: {"event": 글, "data": 객체(없을 수 있음)} — 이 겉모양이 아닌 줄은 여기까지 오지 않는다
         std::string reason;          // Down: 까닭(연결 실패면 시도마다 하나)
     };
 
@@ -64,6 +65,9 @@ public:
     void stop();
     int wake_fd() const { return queue_.wake_fd(); }
     std::optional<Event> next() { return queue_.try_pop(); }
+    // 받는 쪽이 사건의 안쪽 칸을 읽다 형이 달라(예: id 가 수) 그 사건을 버렸을 때 부른다 — 세고, 처음과 그 뒤 1000번마다 한 줄 남긴다.
+    // 깨진 사건 하나가 받는 쪽을 죽이지 않게 하는 약속(기준 Q7): 사건 하나를 try 로 감싸고 catch 에서 이것을 부른다
+    void malformed(const std::exception& e);
     bool connected() const { return connected_.load(); }
     const std::string& socket() const { return opt_.socket; }
     WorkerThread& thread() { return thread_; }
@@ -74,6 +78,7 @@ private:
     BoundedQueue<Event> queue_;
     WorkerThread thread_;
     std::atomic<bool> connected_{false};
+    uint64_t malformed_ = 0;  // 받는 쪽 스레드만 만진다
 };
 
 }  // namespace worker

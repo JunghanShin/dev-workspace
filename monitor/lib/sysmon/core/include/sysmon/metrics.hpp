@@ -23,7 +23,6 @@ public:
     void update(const MetricList& other);                // dict.update
     const Metric* find(const std::string& key) const;
     bool empty() const { return items_.empty(); }
-    size_t size() const { return items_.size(); }
     const std::vector<Metric>& items() const { return items_; }
     std::string str() const;  // "k=v k=v"
 

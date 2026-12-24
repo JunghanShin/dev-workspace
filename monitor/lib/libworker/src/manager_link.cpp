@@ -1,6 +1,7 @@
 #include "worker/manager_link.hpp"
 
 #include "worker/backoff.hpp"
+#include "worker/logline.hpp"
 
 #include <poll.h>
 #include <sys/socket.h>
@@ -179,6 +180,10 @@ void ManagerSubscription::run(WorkerThread& t) {
                     continue;
                 }
                 if (msg.is_discarded()) continue;  // 깨진 줄은 건너뜀
+                // 겉모양이 다른 줄도 건너뜀: 객체가 아님, event 가 글이 아님, data 가 있는데 객체가 아님
+                if (!msg.is_object() || !msg.contains("event") || !msg["event"].is_string() ||
+                    (msg.contains("data") && !msg["data"].is_object()))
+                    continue;
                 queue_.push(Event{Event::Line, std::move(msg), ""});
             }
             if (stop_session) break;
@@ -190,6 +195,12 @@ void ManagerSubscription::run(WorkerThread& t) {
         queue_.push(Event{Event::Down, nlohmann::ordered_json(), reason});
         nap(t, backoff.next());
     }
+}
+
+void ManagerSubscription::malformed(const std::exception& e) {
+    if (malformed_++ % 1000 != 0) return;
+    const std::string msg = "dropped a malformed manager event (" + std::to_string(malformed_) + " so far): " + e.what();
+    write_log_line(opt_.thread_name.c_str(), "WARNING", msg.c_str());
 }
 
 }  // namespace worker

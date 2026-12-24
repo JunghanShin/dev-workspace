@@ -80,6 +80,14 @@ def txt(m):
     return m["message"] if isinstance(m, dict) else str(m)
 
 
+def git_dirty(root):
+    """커밋 안 한 파일 목록. 저장소가 아니면(git 이 실패하면) None"""
+    r = subprocess.run(["git", "-C", root, "status", "--porcelain"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    return [l[3:] for l in r.stdout.splitlines() if l.strip()]  # "XY 경로"(앞 공백을 지우면 안 됨)
+
+
 class BuildError(Exception):
     """실패 하나: 화면에는 아이디(msg), 명령줄·로그에는 영어"""
 
@@ -220,12 +228,16 @@ def check(product, local, allow_dirty=False, out=None):
     def add(key, label, ok, detail=""):
         items.append({"key": key, "label": label, "ok": bool(ok), "detail": detail})
 
-    porcelain = subprocess.run(["git", "-C", ROOT, "status", "--porcelain"], check=True, capture_output=True, text=True).stdout
-    dirty = [l[3:] for l in porcelain.splitlines() if l.strip()]  # "XY 경로"(앞 공백을 지우면 안 됨)
-    add("git", msg("srv.build.chk.git", "git clean (build what is committed)"), not dirty or allow_dirty,
-        "" if not dirty else msg("srv.build.chk.git_dirty" if not allow_dirty else "srv.build.chk.git_dirty_allowed",
-                                 "{0} uncommitted files: {1}" + (" (--allow-dirty)" if allow_dirty else ". commit, then build"),
-                                 len(dirty), ", ".join(dirty[:4]) + (" …" if len(dirty) > 4 else "")))
+    dirty = git_dirty(ROOT)
+    if dirty is None:  # 저장소가 아닌 곳(사본·압축 풀기) — 예외 글이 아니라 점검 한 줄로
+        add("git", msg("srv.build.chk.git", "git clean (build what is committed)"), False,
+            msg("srv.build.chk.no_git", "not a git checkout: build from the repository (git clone), not from a copy"))
+        dirty = []
+    else:
+        add("git", msg("srv.build.chk.git", "git clean (build what is committed)"), not dirty or allow_dirty,
+            "" if not dirty else msg("srv.build.chk.git_dirty" if not allow_dirty else "srv.build.chk.git_dirty_allowed",
+                                     "{0} uncommitted files: {1}" + (" (--allow-dirty)" if allow_dirty else ". commit, then build"),
+                                     len(dirty), ", ".join(dirty[:4]) + (" …" if len(dirty) > 4 else "")))
     # 플랫폼 확정본도 확정 뒤 소스가 바뀌었으면 막는다(기준 A10 — 전에는 있는지만 봤다)
     for d, names in sorted(PLATFORM_BINS.items()):
         build = os.path.join(ROOT, d, "BUILD")
@@ -480,6 +492,12 @@ def binaries_and_sbom(stage, product, version, commit):
     return bins
 
 
+def staged_workers(stage):
+    """묶음에 든 워커 폴더 이름. 워커 없는 제품(product.json workers 가 빔)은 workers/ 폴더가 없다"""
+    d = os.path.join(stage, "workers")
+    return sorted(os.listdir(d)) if os.path.isdir(d) else []
+
+
 def compile_apps(stage, version, runner):
     """aarch64(이 보드 또는 ssh 보드)의 임시 폴더에서 Nuitka로 컴파일·심볼 제거하고 결과만 가져온다. 진행률 15~92"""
     remote = "/tmp/workspace-product-%s" % version
@@ -513,7 +531,7 @@ cd "$R/src"
                        'rm -rf $R/app/%s && mkdir -p $R/app && mv $R/out/main_%s.dist $R/app/%s\n') % (pp, name, inc, name, name, name, name)
         # 심볼 제거: 워커 실행 파일과 컴파일한 실행 파일에서 함수·파일 이름을 지운다(역분석을 어렵게). aarch64 strip
         bins = os.path.join(work, "bins")
-        for w in os.listdir(os.path.join(stage, "workers")):
+        for w in staged_workers(stage):
             b = os.path.join(stage, "workers", w, "workspace", "bin")
             for f in os.listdir(b) if os.path.isdir(b) else ():
                 if f != "BUILD":

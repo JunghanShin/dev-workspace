@@ -99,8 +99,3 @@ export function subscribe(id, hz, onLine) {
     schedule();  // 주소가 그대로면(같은 워커를 다른 쪽이 계속 받음) 다시 열지 않는다
   };
 }
-
-// 확인용: 지금 연결 수와 워커 목록
-export function stats() {
-  return { connections: conns.length, workers: [...subs.keys()].sort() };
-}
