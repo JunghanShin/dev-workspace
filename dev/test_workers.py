@@ -310,7 +310,8 @@ class WaitsAndThreads(unittest.TestCase):
             path = os.path.join(ROOT, rel)
             if not os.path.exists(path):
                 continue
-            n = sum(len(re.findall(pattern, l.split("//", 1)[0])) for l in open(path, encoding="utf-8", errors="replace"))
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                n = sum(len(re.findall(pattern, l.split("//", 1)[0])) for l in fh)
             if n:
                 got[rel] = n
         return got
@@ -440,9 +441,7 @@ class Accessibility(unittest.TestCase):
 class ManagerEvents(unittest.TestCase):
     """받는 사건은 누군가 낸다(아키텍처 기준 A13 — 실린 코드는 쓰인다, 구독 쪽): process-manager 구독자(매니저·게이트웨이)가 이름으로 받는
     사건은 process-manager 가 실제로 내는 사건이다. 내는 곳 없는 사건을 받는 갈래는 죽은 코드 — 지우거나, 이유와 함께 장부에"""
-    NEVER_SENT = {
-        "worker_removed": "C++ process-manager 는 내지 않는다(실행 중 워커 제거 길이 없음, Python 판의 잔재) — 받는 갈래 5곳은 지울 후보",
-    }
+    NEVER_SENT = {}  # 받는데 내는 곳 없는 사건(이유) — 지금 없음
 
     @staticmethod
     def sent(text):
@@ -1062,8 +1061,8 @@ class Traceability(unittest.TestCase):
         code = ""
         for rel in subprocess.run(["git", "-C", ROOT, "ls-files", "--cached", "--others", "--exclude-standard", "*.py", "*.cpp", "*.json"],
                                   capture_output=True, text=True).stdout.split():  # 규칙 id 는 프리셋 JSON 에
-            if "third_party/" not in rel and os.path.exists(os.path.join(ROOT, rel)):
-                code += read(os.path.join(ROOT, rel)) + "\n"
+            if "third_party/" not in rel and not rel.startswith("dev/map/") and os.path.exists(os.path.join(ROOT, rel)):
+                code += read(os.path.join(ROOT, rel)) + "\n"  # 측정 도구(dev/map)는 시험이 아니다 — 거기 적힌 이름으로 표가 참이 되면 안 된다
         missing = []
         for doc in ("requirements-tests.md", "security-checklist.md", "device-safety.md"):
             text = read(os.path.join(ROOT, "docs", doc))

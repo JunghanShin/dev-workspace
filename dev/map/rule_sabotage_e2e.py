@@ -38,6 +38,7 @@ CASES = [
      "older bundle installed without --allow-downgrade", "낮은 판 묶음을 그냥 깖"),
     (("O4",), "install/product/install.sh", '    if [[ -n "$prev" && -d "$PREFIX/releases/$prev" ]]; then\n      log "error: $VERSION did not become healthy',
      '    if false; then\n      log "error: $VERSION did not become healthy', "no rollback", "고장 난 갱신을 되돌리지 않음"),
+    (("Q3",), "docs/fault-matrix.md", "| F01 |", "| F91 |", "has no row in docs/fault-matrix.md", "장애 행렬 표에서 한 행이 빠짐(시험은 있는데 표에 없음)"),
 ]
 
 

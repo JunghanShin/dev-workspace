@@ -1917,7 +1917,7 @@ class Stage1(unittest.TestCase):
         self.assertEqual(sum(1 for c in m["settings"] if c[0].startswith("setcopy:")), 4)
         sn = m["shared_names"]
         self.assertEqual({k: (d["names"], d["shared"], len(d["files"])) for k, d in sn.items()},
-                         {"env": (97, 42, 19), "launch": (71, 22, 13), "i18n": (789, 148, 14)})  # env −1: 안 쓰던 dev 셸 start() 의 PYTHONPATH, 언어팩 +5: 오류 코드 글 4·no_git
+                         {"env": (97, 42, 19), "launch": (72, 22, 13), "i18n": (789, 148, 14)})  # env −1: 안 쓰던 dev 셸 start() 의 PYTHONPATH, 언어팩 +5: 오류 코드 글 4·no_git
         self.assertEqual(sn["env"]["files"][0][:2], ("workspace-start.sh", 17))
         rows = {r["module"]: r for r in contract.module_rows(m)}
         self.assertEqual(len(rows["libworker"]["users"]), 15)
@@ -1962,7 +1962,7 @@ class Stage1(unittest.TestCase):
 
     def test_rule_sabotage_box_and_e2e_cases_point_at_real_code(self):
         # 컨테이너 쪽 깨 보기(rule_sabotage_box·_e2e): 경우마다 바꿀 글이 저장소 그 파일에 실제로 있다(없으면 '못찾음'으로 새는 것을 여기서 막는다).
-        # 세 도구가 덮는 원칙을 합치면 검사·표 짝이 있는 84개 전부(기준 문서가 곁에 있으면 그 목록과 대조)
+        # 세 도구가 덮는 원칙을 합치면 검사·표 짝이 있는 86개 전부(기준 문서가 곁에 있으면 그 목록과 대조)
         import rule_sabotage as rs
         import rule_sabotage_box as rb
         import rule_sabotage_e2e as re2
@@ -1978,7 +1978,7 @@ class Stage1(unittest.TestCase):
             if c[4] != "e2e: FAILED":
                 self.assertIn(c[4], e2e, c[0])  # 멈춰야 하는 글은 e2e 가 실제로 내는 실패 글
         every = {c[0] for c in rs.CASES} | set(rb.rules()) | set(re2.rules())
-        self.assertEqual((len(rb.CASES), len(rb.rules()), len(re2.CASES), len(re2.rules()), len(every)), (40, 36, 7, 8, 84))
+        self.assertEqual((len(rb.CASES), len(rb.rules()), len(re2.CASES), len(re2.rules()), len(every)), (40, 36, 8, 9, 86))
         std = os.path.join(os.path.dirname(ROOT), "makeground-studio", "Studio_devkit", "docs", "ARCHITECTURE_STANDARD.md")
         if os.path.exists(std):
             import rules

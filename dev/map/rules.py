@@ -21,7 +21,8 @@ import inventory
 ID = r"[A-Z]\d{1,2}"
 ROW = re.compile(r"^\|\s*(" + ID + r")\s*\|\s*([^|]+)\|\s*([^|]*)\|\s*([^|]*)\|(?:[^|]*\|)*?\s*([^|]*)\|\s*$")
 MARK = re.compile(r"기준\s*(?:\([^)]*\)\s*)?(" + ID + r"(?:\s*[·,/∙]\s*" + ID + r")*)")
-PAREN = re.compile(r"(?<![A-Za-z0-9_\]])\((" + ID + r"(?:\s*[·,]\s*" + ID + r")*)\)")  # 검사 코드의 짧은 표시: "상한 없는 대기(B5)·감시 밖 스레드(B8) 장부"
+PAREN = re.compile(r"(?<![A-Za-z0-9_\]])\((?:[^()\n]*,\s)?(" + ID + r"(?:\s*[·,]\s*" + ID + r")*)(?:,\s[^()\n]*)?\)")
+# 검사 코드의 짧은 표시: "상한 없는 대기(B5)·감시 밖 스레드(B8) 장부", 설명이 붙은 꼴 "(Q3, docs/… 가 장부)"·"(docs/…, S19)"
 TABLE_ROW = re.compile(r"^\|\s*(" + ID + r"(?:\s*[·,]\s*" + ID + r")*)\s*\|[^|]*\|(.*)\|\s*$")
 TABLE = "docs/requirements-tests.md"
 

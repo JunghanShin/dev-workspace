@@ -134,6 +134,7 @@ CASES = [
     ("S16", "BundleSigning", sub("install/product/verify-bundle.sh", r'^openssl dgst -sha256 -verify "\$key" -signature "\$dir/SHA256SUMS.sig" "\$dir/SHA256SUMS" >/dev/null 2>&1 \\\n', "true \\\n", regex=True), "서명 확인을 건너뜀"),
     ("O11", "SupplyChain.test_actions_pinned_by_commit", sub(".github/workflows/check.yml", "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683", "actions/checkout@v4"), "액션을 태그로"),
     ("Q8", "Traceability.test_listed_tests_exist", append("docs/requirements-tests.md", "| x | `test_zz_not_in_code` |"), "표에 없는 시험 이름"),
+    ("S19", "Traceability.test_listed_tests_exist", append("docs/security-checklist.md", "| x | `test_zz_not_in_code` |"), "보안 점검표에 코드에 없는 시험 이름"),
     ("C1", "StartShellRestarts", sub("workspace-start.sh", "  RESTART_DUE[$name]=$(( SECONDS + d ))", "  RESTART_DUE[$name]=$(( SECONDS + 100000 ))"), "죽은 게이트웨이를 다시 안 띄움(리눅스 root 에서만 돈다)"),
     ("C4", "StartShellRestarts", sub("workspace-start.sh", "  d=$(( d == 0 ? 2 : (d * 2 > 30 ? 30 : d * 2) ))", "  d=2"), "다시 띄우는 간격이 안 늘어남(리눅스 root 에서만 돈다)"),
     ("B10", "BuildOrphans", sub("dev/build_product.py", "            if os.getppid() != want:\n", "            if False:\n", count=2), "부모가 죽어도 빌드가 안 끝남"),
