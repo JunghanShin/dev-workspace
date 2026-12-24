@@ -13,7 +13,7 @@
 #include <thread>
 
 #include "worker/client.hpp"
-#include "worker/input_check.hpp"
+#include "input_check.hpp"
 #include <sys/stat.h>
 #include <cstdlib>
 #include <fstream>

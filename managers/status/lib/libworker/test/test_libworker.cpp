@@ -26,9 +26,9 @@
 
 #include <pthread.h>
 
-#include "worker/schema.hpp"
-#include "worker/input_check.hpp"
-#include "worker/command_server.hpp"
+#include "schema.hpp"
+#include "input_check.hpp"
+#include "command_server.hpp"
 #include "worker/backoff.hpp"
 #include "worker/client.hpp"
 #include "worker/logline.hpp"

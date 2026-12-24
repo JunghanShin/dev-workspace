@@ -1,4 +1,4 @@
-#include "worker/command_server.hpp"
+#include "command_server.hpp"
 
 #include <errno.h>
 #include <fcntl.h>

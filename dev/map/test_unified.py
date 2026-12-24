@@ -1901,8 +1901,9 @@ class Stage1(unittest.TestCase):
         self.assertEqual({ma for ma, _a in m["seams"]}, {"libworker", "tpl.processor", "ui"})
         self.assertEqual([(k, n) for k, n, _m in m["multi_give"]], [("data", "frames"), ("topic", "system")])
         state = [d for d in m["data"] if d[3] == "state"]
-        self.assertEqual(sum(1 for d in state if d[2]), 8)
-        self.assertEqual(len(contract.owners_ledger(ROOT)), 8)
+        self.assertEqual(sum(1 for d in state if d[2]), 17)  # 주인 장부를 run/·설치 기록까지 넓힌 뒤(8 → 17)
+        self.assertEqual([d[0] for d in state if not d[2]], ["records/*.jsonl"])  # 장부가 이름 조각으로 보는 방식이라 못 올린 하나
+        self.assertEqual(len(contract.owners_ledger(ROOT)), 16)
         self.assertEqual([c[1] for c in m["closed"] if not c[5]], ["ui/web/panels/workspace/tabs/overview.js", "workers/_template/CMakeLists.txt"])
         self.assertEqual([(c[0], c[1], c[2], c[3]) for c in m["families"]],
                          [("panels", "ui/web/shell.js", 2, 3), ("tabs", "ui/web/panels/workspace/panel.js", 6, 6)])
@@ -1942,15 +1943,15 @@ class Stage1(unittest.TestCase):
             self.assertTrue(rs.is_clone(d))
 
     def test_contract_draft_on_this_repo(self):
-        # 모듈 규약 초안의 잰 칸: 공개 자리(include/) 헤더 60 가운데 다른 모듈의 제품 코드가 쓰는 것 23, 아무 모듈도 안 쓰는 것 37.
-        # 손 대조(git grep): libworker 의 8개는 libworker 안과 시험만 쓴다. 받는 모듈이 이름을 적지 않는 Manager 통로는 topic:commands 하나
+        # 모듈 규약 초안의 잰 칸: 공개 자리(include/) 헤더 가운데 다른 모듈의 제품 코드가 쓰는 것, 아무 모듈도 안 쓰는 것.
+        # 손 대조(git grep): libworker 의 남은 다섯은 공개 유지(host.hpp 가 끌어 씀 / worker_io 가 만든 코드가 씀). 받는 모듈이 이름을 적지 않는 Manager 통로는 topic:commands 하나
         import contract
         m = self.contract_measure() if hasattr(self, "contract_measure") else contract.measure()
         d = contract.draft(m)
         tot = tuple(sum(len(x[k]) for x in d.values()) for k in ("public", "used", "test_only", "unused"))
-        self.assertEqual(tot, (60, 23, 0, 37))
+        self.assertEqual(tot, (57, 23, 0, 34))  # 안쪽 헤더 셋(command_server·input_check·schema)을 src/ 로 내린 뒤
         self.assertEqual(sorted(os.path.basename(f) for f in d["libworker"]["unused"]),
-                         ["command_server.hpp", "guard.hpp", "input_check.hpp", "inputs.hpp", "io.hpp", "schema.hpp", "split_merge.hpp", "stage.hpp"])
+                         ["guard.hpp", "inputs.hpp", "io.hpp", "split_merge.hpp", "stage.hpp"])  # host.hpp 가 끌어 쓰는 넷 + 생성 코드가 쓰는 io.hpp
         self.assertEqual(d["libframebus"]["used"]["workers/_template/lib/libframebus/include/framebus/framebus.hpp"],
                          {"libvideo", "replay", "tpl.peer", "tpl.source"})
         self.assertEqual(d["manager"]["no_taker"], [("topic", "commands")])

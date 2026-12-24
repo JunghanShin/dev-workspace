@@ -1,4 +1,4 @@
-#include "worker/schema.hpp"
+#include "schema.hpp"
 
 #include <cctype>
 

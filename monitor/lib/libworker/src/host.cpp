@@ -1,5 +1,5 @@
 #include "worker/host.hpp"
-#include "worker/schema.hpp"
+#include "schema.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -19,8 +19,8 @@
 #include <sstream>
 
 #include "worker/child.hpp"
-#include "worker/command_server.hpp"
-#include "worker/input_check.hpp"
+#include "command_server.hpp"
+#include "input_check.hpp"
 #include "worker/io.hpp"
 #include "worker/runtime.hpp"
 

@@ -1,10 +1,10 @@
-#include "worker/input_check.hpp"
+#include "input_check.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <mutex>
 
-#include "worker/schema.hpp"
+#include "schema.hpp"
 #include "worker/workspace.hpp"
 
 namespace worker {

@@ -4,7 +4,7 @@
 #     target_link_libraries(<워커> PRIVATE worker)
 # 사본은 원본과 같아야 한다(dev/test_workers.py LibCopies 가 바이트로 비교). 원본을 고치면 모든 사본에 덮어쓰고 그 워커를 시험한다.
 cmake_minimum_required(VERSION 3.16)
-project(libworker VERSION 0.24.1 LANGUAGES CXX)
+project(libworker VERSION 0.25.0 LANGUAGES CXX)
 
 # 워크스페이스 연동(heartbeat, 데이터 폴더 기준 소켓 경로). 워크스페이스 밖에서 쓰면 -DWORKER_WORKSPACE=OFF
 option(WORKER_WORKSPACE "workspace integration (Manager heartbeat, data-folder socket paths)" ON)
@@ -43,6 +43,7 @@ if(NOT TARGET worker)
     target_compile_features(worker PUBLIC cxx_std_17)
     # JSON은 헤더 하나짜리 nlohmann/json v3.11.3(MIT). 워커도 같은 헤더를 쓴다
     target_include_directories(worker PUBLIC include third_party)
+    # 안쪽 헤더(src/command_server.hpp·input_check.hpp·schema.hpp)는 라이브러리와 그 시험만 쓴다 — 공개 자리(include/)에 두지 않는다
     target_compile_options(worker PRIVATE -Wall -Wextra -Wpedantic)
     # 스레드·큐(thread.hpp, queue.hpp)
     target_link_libraries(worker PUBLIC Threads::Threads)
@@ -93,6 +94,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     enable_testing()
     add_executable(test_libworker test/test_libworker.cpp)
     target_link_libraries(test_libworker PRIVATE worker)
+    target_include_directories(test_libworker PRIVATE src)  # 안쪽 헤더를 시험한다
     target_compile_options(test_libworker PRIVATE -Wall -Wextra -Wpedantic)
     add_test(NAME libworker COMMAND test_libworker)
 endif()
