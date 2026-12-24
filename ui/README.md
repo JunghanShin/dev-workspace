@@ -25,7 +25,7 @@
 | 묶음 "페이로드" | 자동 화면(`auto`) | 자기 패널이 없는 워커마다 항목 하나. 워커 계약(`io/self.json`)대로 머리(상태·시작/정지·설정), 지표(단위·설명), `get_status` 모듈별 카드를 저절로 그린다 |
 | 묶음 "개발 도구" | 워커 패널 | 개발할 때만 쓰는 워커 패널(`group` `dev`, 예: `replay` 녹화·재생). 제품 화면에 없음 |
 
-**워크스페이스 탭**(`web/panels/workspace/tabs/<탭>.js`, 패널과 같은 `mount`·`update`·`unmount`. 탭 안에서 `panelHead`는 제목 없이 도구 줄)
+**워크스페이스 탭**(`web/panels/workspace/tabs/<탭>.js`, 패널과 같은 `mount`·`update`·`unmount`. 탭은 `ui.panelHead({ tool: true, … })` 로 제목 없는 도구 줄만 그린다)
 
 | 탭 | 내용 |
 |---|---|

@@ -113,7 +113,7 @@ export default {
     els.save = ui.iconButton({ icon: "check", label: tr("panel.workspace.settings.013"), kind: "primary", onClick: () => save(ctx) });
     els.undo = ui.iconButton({ icon: "refresh", label: tr("panel.workspace.settings.014"), onClick: () => load(ctx) });
     el.append(
-      ui.panelHead({ title: tr("panel.workspace.settings.015"), badges: [els.status], actions: [els.undo, els.save] }),
+      ui.panelHead({ tool: true, badges: [els.status], actions: [els.undo, els.save] }),
       els.err, els.pending, els.form, els.file);
     load(ctx);
   },

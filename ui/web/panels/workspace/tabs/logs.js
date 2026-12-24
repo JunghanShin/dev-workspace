@@ -55,7 +55,7 @@ export default {
     els.status = h("span", { class: "hint" });
     els.pre = h("pre", { class: "log" }, "");
     el.append(
-      ui.panelHead({ title: tr("panel.workspace.logs.008"), badges: [els.status], actions: [
+      ui.panelHead({ tool: true, badges: [els.status], actions: [
         els.source, els.lines, h("span", { class: "sl-i" }, ui.icon("search")), els.filter, els.auto,
         ui.iconButton({ icon: "refresh", title: tr("panel.workspace.logs.009"), onClick: () => load(ctx) })] }),
       els.pre);

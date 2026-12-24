@@ -106,8 +106,8 @@ export const HEALTH = {
 export const SEVERITY = { warning: [tr("system.002"), "warn"], error: [tr("system.006"), "bad"], critical: [tr("system.007"), "bad"], none: [tr("system.008"), "ok"] };
 
 // 매니저 카드의 상태 글자: null(정상 = 주제 있음) 또는 [글자, kind]
-export function feedState(f, what) {
-  if (!f) return [tr("system.009", what), "idle"];
+export function feedState(f, role) {  // role: ROLES 의 이름 — 매니저 이름은 화면이 적지 않는다(계약으로 찾은 것만 안다)
+  if (!f) return [tr("system.009", role), "idle"];
   if (f.state !== "running") return [tr("system.010", f.worker, f.state || "—"), "idle"];
   if (!f.got) return [tr("system.011"), "idle"];
   if (!f.up || !f.topic) return [tr("system.012", f.worker), "warn"];

@@ -176,7 +176,7 @@ export default {
     els.commanders = ui.kvList([]);
     els.guard = h("div", { class: "muted mt-snug" });
     el.appendChild(h("div", { class: "stack" },
-      ui.panelHead({ title: tr("panel.workspace.connections.026"), hint: tr("panel.workspace.connections.028"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.connections.027"), onClick: () => load(ctx) })] }),
+      ui.panelHead({ tool: true, actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.connections.027"), onClick: () => load(ctx) })] }),
       els.note,
       ui.card({ title: tr("panel.workspace.connections.029"), hint: tr("panel.workspace.connections.030") }, els.graph),
       ui.card({ title: tr("panel.workspace.connections.031"), hint: tr("panel.workspace.connections.032") }, els.table, els.errors,

@@ -41,7 +41,7 @@ export default {
     const fold = (title, body) => h("details", { class: "cfg-item" },
       h("summary", {}, h("b", {}, title)), h("div", { class: "mt-snug" }, body));
     el.append(h("div", { class: "stack" },
-      ui.panelHead({ title: tr("panel.workspace.manage.013"), badges: [els.prof, els.link],
+      ui.panelHead({ tool: true, badges: [els.prof, els.link],
         actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.manage.014"), onClick: () => load(ctx) })] }),
       els.err,
       ui.card({ title: tr("panel.workspace.manage.010"), hint: tr("panel.workspace.manage.015") + tr("panel.workspace.manage.016") }, els.buildInfo,

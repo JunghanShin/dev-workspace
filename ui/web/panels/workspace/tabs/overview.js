@@ -78,7 +78,7 @@ function render(state, ctx) {
   els.tRecord.set(rec ? (rec.actual_state === "running" ? tr("panel.workspace.overview.006") : tr("panel.workspace.overview.007")) : tr("panel.workspace.overview.005"));
 
   // 상태
-  els.status.show(sys.feedState(S, "status-manager"), st ? [
+  els.status.show(sys.feedState(S, "system"), st ? [
     ui.kvList([[tr("panel.workspace.overview.008"), healthPill(ui, st.health)], [tr("panel.workspace.overview.009"), (st.reasons || []).join(" · ") || tr("panel.workspace.overview.010")],
                ["process-manager", st.pm_link ? tr("panel.workspace.overview.011") : tr("panel.workspace.overview.012")]]),
     // 문제 있는 워커만 줄로(정상·설정상 꺼짐은 개수만)
@@ -92,7 +92,7 @@ function render(state, ctx) {
   ] : []);
 
   // 이상
-  els.fault.show(sys.feedState(F, "fault-manager"), ft ? [
+  els.fault.show(sys.feedState(F, "fault"), ft ? [
     table(h, [tr("panel.workspace.overview.018"), tr("panel.workspace.overview.019"), tr("panel.workspace.overview.020"), ""],
       Object.entries(ft.active || {}).map(([key, a]) => {
         const [text, kind] = sys.SEVERITY[a.severity] || [a.severity, "warn"];
@@ -114,7 +114,7 @@ function render(state, ctx) {
 
   // 명령
   const mEvents = M ? M.events.filter((e) => /^command_(busy|forbidden|timeout)$/.test(e.code)).slice(-5).reverse() : [];
-  els.mission.show(sys.feedState(M, "mission-manager"), mt ? [
+  els.mission.show(sys.feedState(M, "mission"), mt ? [
     ui.kvList([[tr("panel.workspace.overview.031"), String(mt.sent ?? 0)], ["busy · timeout", `${mt.busy ?? 0} · ${mt.timeouts ?? 0}`],
                ["forbidden · unavailable", `${mt.forbidden ?? 0} · ${mt.unavailable ?? 0}`],
                [tr("panel.workspace.overview.032"), String(mt.would_block ?? 0)]]),
@@ -137,7 +137,7 @@ function render(state, ctx) {
 
   // 모듈
   const pt = P && P.up ? P.topic : null;
-  els.payload.show(sys.feedState(P, "payload-manager"), pt ? [
+  els.payload.show(sys.feedState(P, "payload"), pt ? [
     // 모듈 하나하나는 왼쪽 "페이로드"에. 여기는 개수와 문제 있는 모듈만
     ui.kvList([[tr("panel.workspace.overview.046"), (() => { const ms = Object.values(pt.modules || {});
       return tr("panel.workspace.overview.047", ms.length, ms.filter((m) => m.state === "running").length, ms.filter((m) => m.state !== "running").length); })()]]),
@@ -164,7 +164,7 @@ function render(state, ctx) {
   }
 
   // 설정
-  els.config.show(sys.feedState(C, "config-manager"), ct ? [
+  els.config.show(sys.feedState(C, "config"), ct ? [
     ui.kvList([[tr("panel.workspace.overview.053"), (ct.mismatch || []).length ? (ct.mismatch || []).map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(" · ") : tr("panel.workspace.overview.010")],
                [tr("panel.workspace.overview.054"), tr("panel.workspace.overview.055", (ct.snapshots || []).length)], [tr("panel.workspace.overview.056"), ct.drift ? tr("panel.workspace.overview.057") : tr("panel.workspace.overview.010")],
                [tr("panel.workspace.overview.058"), ct.profile ? (ct.profile.name || (ct.profile.error ? tr.msg(ct.profile.error) : JSON.stringify(ct.profile))) : "—"]]),
@@ -195,7 +195,7 @@ export default {
     els.config = makeCard(ui, h, tr("panel.workspace.overview.073"));
     els.lease = makeCard(ui, h, tr("panel.workspace.overview.074"));
     el.append(
-      ui.panelHead({ title: tr("panel.workspace.overview.075"), actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.overview.076"), onClick: () => loadLeases(ctx) })] }),
+      ui.panelHead({ tool: true, actions: [ui.iconButton({ icon: "refresh", title: tr("panel.workspace.overview.076"), onClick: () => loadLeases(ctx) })] }),
       h("div", { class: "stack" },  // 숫자 줄과 카드들 사이 block(점검표 5)
         ui.tiles(els.tHealth, els.tFault, els.tRefused, els.tRecord),
         els.grid = h("div", { class: "cols2" }, els.status, els.fault, els.mission, els.lease, els.payload, els.record, els.config)));

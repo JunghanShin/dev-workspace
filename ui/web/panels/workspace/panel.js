@@ -12,17 +12,7 @@ const TABS = [
 const mods = {};
 let cur = null;  // { id, mod, ctx }
 
-// 탭 안에서는 패널 제목을 다시 그리지 않는다: 탭의 panelHead는 도구 줄(배지·버튼)만
-function tabUi(ui) {
-  return Object.assign({}, ui, {
-    panelHead(o = {}) {
-      const head = ui.panelHead({ ...o, title: "" });
-      head.classList.add("ph-tool");
-      if (!(o.badges || []).length && !(o.actions || []).filter(Boolean).length) head.hidden = true;
-      return head;
-    },
-  });
-}
+// 탭 안에서는 패널 제목을 다시 그리지 않는다: 탭은 ui.panelHead({ tool: true, … }) 로 도구 줄(배지·버튼)만 그린다
 
 export default {
   async mount(el, ctx) {
@@ -39,7 +29,7 @@ export default {
       body.appendChild(h("div", { class: "empty err" }, tr("panel.workspace.008", want, e.message)));
       return;
     }
-    const tctx = { ...ctx, ui: tabUi(ui), tab: want };
+    const tctx = { ...ctx, tab: want };
     cur = { id: want, mod: mods[want], ctx: tctx };
     mods[want].mount(body, tctx);
     if (mods[want].update) mods[want].update(ctx.state(), tctx);

@@ -15,7 +15,7 @@
 //   kvList(rows)                   [[이름, 값]...] 작은 키·값 목록
 //   select(options, value, onChange, title)  드롭다운([[값, 이름]...]). 항목이 많은 선택(예: 시스템 모니터 보기). .set(options, value)
 //   media(opts)                    16:9 영상 틀(iframe). .setUrl(url) .setMessage(text), onPoint(xr, yr) 클릭 위치(0~1)
-//   panelHead(opts)                패널 머리: 제목, 배지 자리, 오른쪽 아이콘 버튼 자리
+//   panelHead(opts)                패널 머리 { title, hint, badges: [요소], actions: [요소] }. tool: 제목 없는 도구 줄(탭 안, 비면 숨김)
 //   panelTabs(tabs, opts)          워커 패널 탭(운용·상태·도구, ui/worker-panels.md). 주소 ?tab=, 제품 모드면 devOnly 탭 뺌
 //   formRows(rows)                 [[이름, 입력 요소, 단위?]...] 설정 폼
 //   block(title, ...children)      오른쪽 열(side)의 제목 달린 묶음. 제목은 짧게(예: "짐벌", "줌 · 초점")
@@ -260,13 +260,13 @@ export function media({ title = tr("kit.002") } = {}) {
   return box;
 }
 
-// { title, badges: [요소], actions: [요소] }
-export function panelHead({ title, hint, badges = [], actions = [] } = {}) {  // hint: 제목 옆 ⓘ
+export function panelHead({ title, hint, tool, badges = [], actions = [] } = {}) {  // hint: 제목 옆 ⓘ
   // 제품 모드: 설정·시작 버튼이 빠지므로 구분선(ph-sep)도 뺀다
   if (PRODUCT) actions = actions.filter((a) => a && !(a.classList && a.classList.contains("ph-sep")));
   const b = el("div", "ph-badges", ...badges);
   const a = el("div", "ph-actions", ...actions);
-  const head = el("div", "ph", el("span", "ph-title", title, hint ? infoDot(hint) : null), b, a);
+  const head = el("div", tool ? "ph ph-tool" : "ph", el("span", "ph-title", tool ? "" : title, hint ? infoDot(hint) : null), b, a);
+  if (tool && !badges.length && !actions.filter(Boolean).length) head.hidden = true;
   head.badges = b;
   head.actions = a;
   return head;
