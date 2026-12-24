@@ -9,7 +9,7 @@
 //   gw.build    제품 빌드 출력 읽기(productbuild.hpp)
 //   gw.mgr      Manager 구독 하나로 워커·시스템 상태 캐시(mgr_cache.hpp)
 //   gw.log      명령 기록 파일 쓰기(recorder.hpp)
-// 신분 확인: WORKSPACE_AUTH=off면 AuthOff(지금 REST 토큰 검사), on·제품 모드면 AuthOn(auth.hpp). 설정 탭에서 바로 바꿔 끼움.
+// 신분 확인: WORKSPACE_AUTH=off면 AuthOff(지금 REST 토큰 검사), on이면 AuthOn(auth.hpp). 시작할 때 정하고 실행 중에는 바꾸지 않는다(docs/modes.md).
 // 게이트웨이가 직접 답하는 경로: /api/auth/login·logout·me·check, /api/mode(운용/정비 모드), /workspace/settings(설정 탭).
 // 보드 안 전용 포트(127.0.0.1:WORKSPACE_MEDIA_AUTH_PORT): POST /api/auth/media(MediaMTX 영상 로그인 판정, docs/media-auth.md).
 // 연결 하나에 요청 하나(keep-alive 없음, Python REST의 HTTP/1.0과 같음). 읽기·쓰기 상한 5 s.
@@ -138,14 +138,14 @@ public:
     // 운용/개발 판단은 여기 한 곳(아키텍처 기준 A2). 관리 조작·쓰기는 개발에서만 — 아니면 development_required()
     bool development();
 
-    // 신분 확인 묶음: 설정 탭에서 로그인을 켜고 끄면 통째로 바꿔 끼운다(docs/live-settings.md).
-    // 요청은 시작할 때 하나를 잡아 끝까지 쓴다(중간에 바뀌어도 그 요청은 같은 것으로)
+    // 신분 확인 묶음: 시작할 때 한 번 만든다(로그인 켬·끔은 시작 셸이 정한 WORKSPACE_AUTH, docs/modes.md).
+    // 요청은 시작할 때 하나를 잡아 끝까지 쓴다
     struct AuthSlot {
         std::shared_ptr<Auth> auth;
         std::shared_ptr<AuthOn> on;  // auth가 AuthOn이면 그것(로그인·세션), 아니면 비어 있음
     };
     std::shared_ptr<const AuthSlot> auth_slot();
-    // 로그인 켜기·끄기(같으면 그대로: 세션 유지). 켤 때 세션은 비어서 시작
+    // 신분 확인 묶음 만들기(생성자가 한 번 부른다). 세션은 비어서 시작
     void set_auth(bool on);
     void sync_mediamtx(bool auth_on);  // <데이터>/config/mediamtx.yml의 authMethod를 로그인에 맞춤(docs/media-auth.md)
 
@@ -203,7 +203,7 @@ private:
     Ui ui_;
     ProductBuild build_;
     Hub hub_;
-    std::mutex auth_mu_;                  // auth_slot_ 바꿔 끼우기(I/O 없음)
+    std::mutex auth_mu_;                  // auth_slot_ 넣기·꺼내기(I/O 없음)
     std::shared_ptr<const AuthSlot> auth_slot_;
     std::unique_ptr<Recorder> recorder_;
     FileRecorder* file_rec_ = nullptr;    // recorder_가 FileRecorder면 그것(지표)

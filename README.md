@@ -59,11 +59,12 @@ Jetson 보드에서 **워커**를 개발·실행·확인하고, 다 만든 것�
 
 | 구성 요소 | 역할 | 언어 |
 |---|---|---|
-| Manager | 워커 실행, 종료 감시, 재실행, 상태 보관 | Python |
-| REST | HTTP API(:8080), 화면 제공, 제품 빌드. 늘 켜짐 | Python |
+| Manager (process-manager, `manager/`) | 워커 실행, 종료 감시, 재실행, 상태 보관 | C++ |
+| REST (게이트웨이, `gateway/`) | HTTP API(:8080), 화면 제공, 스트림 중계, 신분 확인, 제품 빌드. 늘 켜짐 | C++ |
 | record-manager | 상태·지표·명령 이력 기록(매니저, Manager가 띄움) | C++ |
 | MediaMTX | 보드 안 미디어 서버. 워커 영상 수신, 브라우저 시청, 원격 중계 | (공식 배포 실행 파일) |
-| 워커 | 장치 하나 또는 처리 단계 하나를 맡는 프로세스 | Python, C++ |
+| 시스템 모니터 (sysmon, `monitor/`) | 보드 상태 수집(기본 제공 워커, Manager가 자동 등록) | C++ |
+| 워커 | 장치 하나 또는 처리 단계 하나를 맡는 프로세스 | C++, Python |
 
 역할 분담 원칙(design.md 5장):
 - **워커**가 스스로 판단해 종료합니다. 멈춤은 워커 내부 워치독으로 감지합니다
@@ -291,7 +292,7 @@ sudo bash ~/dev-workspace/install/install_workspace.sh --profile myproj --reset-
 - **화면:** 설정 > 워크스페이스 > [제품 빌드]. 프로필과 전원 모드를 고르고 점검(깃, 워커 확정본, 컴파일 도구, 빈 공간)을 통과하면 시작합니다. 진행 막대·로그를 보고, 끝나면 [내려받기]. 약 2분, 보드가 스스로 컴파일합니다
 - **PC 명령:** `dev/build-product.sh <프로필>`(결과는 `dist/`, `--check`는 점검만)
 - **정의:** 프로필의 `product.json` — `name`, `workers`(워커마다 `preset`, `autostart`), `system_monitor`, `power_mode`, `ui`, `config_write`
-- **묶음:** 확정 워커 실행 파일(심볼 제거), Manager·REST·logger·시스템 모니터(Nuitka로 컴파일, 소스 없음), 워커마다 고른 프리셋 하나(설정 잠금), 기본 화면(시스템 모니터 + 워커 패널), 설치 스크립트
+- **묶음:** 확정 워커 실행 파일(심볼 제거), Manager·REST·시스템 모니터·매니저의 확정 실행 파일(C++, 소스 없음), 워커마다 고른 프리셋 하나(설정 잠금), 기본 화면(시스템 모니터 + 워커 패널), 설치 스크립트
 - **장비 설치:** 묶음을 풀고 `sudo bash <폴더>/install.sh --owner <계정>`. `/opt/<이름>`에 버전별로 놓고 서비스(`Restart=always`), 장비별 REST 토큰, 고른 전원 모드를 맞춥니다. `--rollback`, `--status`, `--uninstall`. 지금 판보다 먼저 만든 묶음은 거절합니다(`--allow-downgrade`로 일부러만)
 
 ## 프로젝트 저장소로 쓰기
@@ -369,13 +370,15 @@ jetson-build --test
 | `dev/system-check.sh [주소]` | 보드에서 워크스페이스 전체 점검(워커 상태·heartbeat·링크·상대 워커·스트림·버전). FAIL이면 종료 코드 1 |
 | `dev/build-product.sh <프로필>` | 제품 묶음([제품 빌드](#제품-빌드)) |
 
-### Python 워커·구성 요소
+### 플랫폼 구성 요소·Python 워커
 
-Manager, REST, logger, Python 워커는 빌드 없이 바로 실행됩니다. 고친 뒤 보드에 반영하고 다시 시작(`workspace-start.sh`).
+Manager(`manager/`)·REST(`gateway/`)·시스템 모니터(`monitor/`)·매니저(`managers/<이름>/`)는 C++입니다. 워커와 같은 방식으로 확정합니다: `dev/release-worker.sh manager|gateway|monitor|<매니저 이름>` → 각 폴더의 `bin/` 커밋. 보드는 그 `bin/`의 실행 파일을 씁니다(개발 빌드를 쓰려면 `WORKSPACE_MANAGER_BIN`, `WORKSPACE_GATEWAY_BIN`).
+
+Python 워커는 빌드 없이 바로 실행됩니다. 고친 뒤 보드에 반영하고 다시 시작(`workspace-start.sh`).
 
 ### PC에서 실행
 
-Jetson 없이 PC(WSL)에서 Manager + REST + logger와 PC에서 돌 수 있는 워커를 띄웁니다. 화면도 `http://localhost:8080`으로 열립니다.
+Jetson 없이 PC(WSL)에서 Manager + REST와 매니저, PC에서 돌 수 있는 워커를 띄웁니다. Manager·REST는 처음 실행할 때 PC용으로 빌드합니다(cmake 필요, 바뀐 것만 다시 빌드). 화면도 `http://localhost:8080`으로 열립니다.
 
 ```bash
 ~/dev-workspace/dev/workspace-dev.sh --profile <프로필 이름>

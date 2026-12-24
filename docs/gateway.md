@@ -105,7 +105,7 @@
   - `GET`: 칸마다 `value`(파일 값, 형식대로. 없거나 비면 `null`), `effective`(그 값을 쓰는 곳의 지금 값: 게이트웨이 값, HTTPS 칸은 nginx가 지금 쓰는 값 = 시작 값 또는 마지막으로 적용에 성공한 값, 없으면 기본), `pending`(restart 칸의 파일 값이 시작할 때 값과 다름. restart 칸이 없어 늘 `false`, 칸은 형식으로 남김). 맨 위 `pending`은 그 키 목록(늘 빔)
   - `PUT`: 키마다 정의대로 검사(정의 밖 키, 형식, 범위, enum). 하나라도 틀리면 아무것도 쓰지 않고 `400 {"error": {"code": "bad_request", "message", "fields": {"<키>": "<이유>"}}}`. 숫자 칸은 숫자 글(`"443"`)도 받는다. 글 칸은 앞뒤 공백을 떼고 `#`·제어 문자·앞뒤 `"`는 막는다(`read_kv`가 `#` 뒤를 버리고 `"`를 떼므로). `null`·`""`은 지움(기본값으로)
   - 파일 고치기(`core/settings.cpp` `env_edit`): 주석·순서·다른 키 그대로. 있는 줄은 그 자리에서 바꿈, `#KEY=` 주석 줄만 있으면 그 줄을 풂, 없으면 끝에 더함. 지우면 `#KEY=옛값`으로(주석 줄이 따로 있으면 그 줄만 남김). 임시 파일 → fsync → rename, 권한 그대로. 명령 기록 `cmd: "settings"`
-  - 모든 칸이 live(`docs/live-settings.md`): 바꾼 칸을 쓰는 곳만 다시 적용. `WORKSPACE_UI_TITLE`·`WORKSPACE_UI_MEDIA_URL`(`/api/ui`), `WORKSPACE_REST_COMMAND_TIMEOUT`(워커 명령 대기), `WORKSPACE_LOG_LEVEL`(게이트웨이 + process-manager op `set_log_level`), `WORKSPACE_AUTH`(신분 확인 바꿔 끼움 + nginx), HTTPS 칸(`WORKSPACE_HTTPS*`·`WORKSPACE_HTTP_REDIRECT`: `gateway/nginx/apply.sh --reload`, 시작 셸과 같은 스크립트, 상한 20 s). nginx 뒤가 아니면 HTTPS 칸은 저장만 하고 `failed: "needs nginx …"`. 적용 못 한 칸은 `failed {키: 이유}`(값은 저장됨, 점검 실패면 nginx는 옛 설정 그대로)
+  - 모든 칸이 live(`docs/live-settings.md`): 바꾼 칸을 쓰는 곳만 다시 적용. `WORKSPACE_UI_TITLE`·`WORKSPACE_UI_MEDIA_URL`(`/api/ui`), `WORKSPACE_REST_COMMAND_TIMEOUT`(워커 명령 대기), `WORKSPACE_LOG_LEVEL`(게이트웨이 + process-manager op `set_log_level`), HTTPS 칸(`WORKSPACE_HTTPS*`·`WORKSPACE_HTTP_REDIRECT`: `gateway/nginx/apply.sh --reload`, 시작 셸과 같은 스크립트, 상한 20 s). nginx 뒤가 아니면 HTTPS 칸은 저장만 하고 `failed: "needs nginx …"`. 적용 못 한 칸은 `failed {키: 이유}`(값은 저장됨, 점검 실패면 nginx는 옛 설정 그대로). 로그인(`WORKSPACE_AUTH`)은 칸이 아니다: 시작할 때 정하고 실행 중에는 바꾸지 않으며, `PUT`에 오면 `400`(`unknown setting`)
 - **Manager 캐시:** `gw.mgr`가 Manager 구독 하나(`workers`·`manager`, 1 s 주기)로 최신 값을 들고, `GET /workers`·`/workers/{id}`·`/system`을 3 s 안에 갱신된 캐시로 답한다(Manager `list`·`get`·`system`과 같은 답). 목록 순서는 Manager `list` 순서(처음과 워커 구성이 바뀔 때 `list`를 한 번 불러 배움). 오래됐거나 없는 워커면 Manager에 직접. 쓰기는 늘 직접. 끄기 `WORKSPACE_GATEWAY_CACHE=0`. 캐시 값은 최대 약 1 s 늦다(`last_heartbeat_ms_ago` 등)
 - **몰림 방지:** 캐시가 낡았거나 꺼졌을 때 같은 읽기(`list`·`get`·`system`)가 동시에 여럿 오면 Manager 에는 한 번만 묻고 함께 받는다(`single_flight.hpp`, 시험 `test_single_flight`, `health?detail=1` 의 `requests.shared_reads`)
 - **캐시 목록(기준 D6):** 캐시는 어느 것도 상태의 주인이 아니다 — 죽거나 비면 느려질 뿐 주인에게 직접 묻는다
@@ -147,8 +147,41 @@
 | 수락 시험 | `rest/test_rest_accept.py`(HTTP 블랙박스, 가짜 Manager·워커, `REST_BIN`이 없으면 건너뜀), `rest/test_nginx_front.py`(nginx 뒤) |
 | 단위 시험 | `test_core`(경로 표·합치기·지난 지표·비밀값 가림 등), `test_threads`. TSan 경고 0(TSan 판 게이트웨이로 수락 시험도 통과) |
 | 자원 | 보드 메모리 6.1~7.6 MB, 화면 열린 상태(요청 약 5.5개/s) CPU 0.63%, 실행 파일 1.4 MB. PC(WSL) 같은 요청 묶음 50개/s(명령 3 : 목록 1 : 시스템 1)에서 요청 하나 CPU 0.21 ms |
-| 실행 | `dev/release-worker.sh gateway` → `gateway/bin/gateway`. `WORKSPACE_GATEWAY_SOCKET`(Unix 소켓, nginx용), `WORKSPACE_GATEWAY_THREADS`(동시 요청 상한, 기본 48, SSE 포함). 시작 셸이 `workspace.env`의 `WORKSPACE_AUTH`를 넘김(6.2) |
+| 실행 | `dev/release-worker.sh gateway` → `gateway/bin/gateway`. `WORKSPACE_GATEWAY_SOCKET`(Unix 소켓, nginx용), `WORKSPACE_GATEWAY_THREADS`(동시 요청 상한, 기본 48, SSE 포함). 환경 변수 전체는 아래 표 |
 | 라이브러리 | cpp-httplib v0.66.0(MIT, 사본) |
+
+**환경 변수:** 게이트웨이가 읽는 이름 전부(`src/main.cpp`·`src/server.cpp`·`src/users_cli.cpp`). 시작 셸은 제 환경을 그대로 물려주므로, "정하는 곳"이 기본값인 이름은 서비스 환경이나 시험이 직접 넘길 때만 바뀐다(`workspace.env`에 적어도 시작 셸이 받지 않는다). 명령 줄 인자가 있으면 인자가 우선.
+
+| 이름 | 기본값 | 뜻 | 정하는 곳 |
+|---|---|---|---|
+| `WORKSPACE_DATA` | 없음 | 데이터 폴더(설정·기록·사용자 파일). 설정 명령(`gateway user …`)은 없으면 끝냄 | 시작 셸 |
+| `WORKSPACE_ROOT` | 실행 파일에서 두 단계 위 | 워크스페이스 폴더(화면 파일·워커 폴더·제품 빌드 스크립트) | 시작 셸 |
+| `WORKSPACE_MANAGER_SOCKET` | `<데이터>/run/manager-rest.sock` | process-manager 소켓(`--manager-socket`) | 기본값(시작 셸이 지움) |
+| `WORKSPACE_REST_BIND` | `0.0.0.0` | 받는 주소(`--bind`) | `workspace.env` |
+| `WORKSPACE_REST_PORT` | `8080` | 받는 포트(`--port`) | `workspace.env` |
+| `WORKSPACE_REST_CONNECT_TIMEOUT` | `1.0` | process-manager 연결 대기 s(`--connect-timeout`) | 기본값 |
+| `WORKSPACE_REST_RESPONSE_TIMEOUT` | `2.0` | process-manager 응답 대기 s(`--response-timeout`) | 기본값 |
+| `WORKSPACE_REST_COMMAND_TIMEOUT` | `3.0` | 워커 명령 응답 대기 s(`--command-timeout`) | `workspace.env`·설정 탭 |
+| `WORKSPACE_LOG_LEVEL` | `INFO` | 로그 수준(`--log-level`) | `workspace.env`·설정 탭 |
+| `WORKSPACE_REST_TOKEN` | 없음 | 로그인 끔일 때의 접근 토큰. 로그인 켬이면 쓰지 않음 | `workspace.env` |
+| `WORKSPACE_AUTH` | `off` | 신분 확인 `on`\|`off`(다른 값이면 시작하지 않음, 종료 코드 2). 시작할 때만 읽음 | 시작 셸(`docs/modes.md` 로그인) |
+| `WORKSPACE_AUTH_ITERATIONS` | 200000 | 설정 명령이 새 비밀번호 해시에 쓰는 PBKDF2 반복 수(1000~5000000, 벗어나면 기본값). 시험용 | 기본값 |
+| `WORKSPACE_ACCESS_MODE` | `development` | 모드 `development`\|`operation`(`docs/modes.md`). 제품은 늘 `operation` | `workspace.env` |
+| `WORKSPACE_PRODUCT` | `0` | `1`이면 제품(운용 모드, 설정 잠금, 제품 빌드 경로 없음) | 제품 서비스 파일 |
+| `WORKSPACE_ALLOWED_HOSTS` | 없음 | 쓰기 요청의 `Host`로 더 받을 이름(쉼표·공백으로 나눔). IP·`localhost`·`*.local`·보드 hostname은 늘 받고, 그 밖은 403 `cross_origin` | `workspace.env` |
+| `WORKSPACE_GATEWAY_SOCKET` | 없음 | 받는 Unix 소켓(nginx용) | 시작 셸(nginx 뒤일 때 `run/gateway.sock`) |
+| `WORKSPACE_GATEWAY_TCP` | `1` | `0`이면 TCP를 열지 않음(nginx 뒤) | 시작 셸 |
+| `WORKSPACE_GATEWAY_THREADS` | `48` | 동시 요청 상한(SSE 포함, 1보다 작으면 1) | 기본값 |
+| `WORKSPACE_GATEWAY_CACHE` | `1` | `0`이면 Manager 캐시 끔(3장) | `workspace.env` |
+| `WORKSPACE_MEDIA_AUTH_PORT` | `8079` | 영상 로그인 판정 포트(127.0.0.1, `docs/media-auth.md`). `0`·범위 밖이면 안 엶 | 기본값 |
+| `WORKSPACE_NGINX_DIR` | `<데이터>/run/nginx` | nginx 실행 폴더(설정 바로 적용, `gateway/nginx/apply.sh`와 같은 곳) | 기본값(시험이 다른 곳으로) |
+| `WORKSPACE_UI` | `1` | `0`이면 화면 파일을 내주지 않음 | `workspace.env` |
+| `WORKSPACE_UI_DIR` | `<워크스페이스>/ui/web` | 화면 파일 폴더 | 기본값 |
+| `WORKSPACE_UI_TITLE` | `Workspace` | 화면 제목 | `workspace.env`·설정 탭 |
+| `WORKSPACE_UI_MEDIA_URL` | nginx 뒤 `/media/{path}/`, 아니면 `http://{host}:8889/{path}` | 영상 주소 틀(`docs/media-proxy.md`) | `workspace.env`·설정 탭 |
+| `WORKSPACE_UI_REFRESH_MS` | `1000` | 화면 갱신 주기 ms(`/api/ui`의 `refresh_ms`) | 기본값 |
+| `WORKSPACE_RELEASE` | 없음 | 실행 중인 판. 있으면 `/health`의 `release` | 시작 셸(제품 묶음의 `VERSION`) |
+| `WORKSPACE_HTTPS`·`_PORT`·`_CERT`·`_KEY`, `WORKSPACE_HTTP_REDIRECT` | `docs/https.md` | nginx가 쓰는 칸의 시작 값(설정 탭 `effective`). 게이트웨이 자신은 쓰지 않음 | `workspace.env`·설정 탭 |
 
 **HTTPS:** 설계·설정은 `docs/https.md`(제품 켬, 워크스페이스 꺼짐).
 

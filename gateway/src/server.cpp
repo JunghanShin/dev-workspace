@@ -166,10 +166,6 @@ std::shared_ptr<const Gateway::AuthSlot> Gateway::auth_slot() {
 }
 
 void Gateway::set_auth(bool on) {
-    {
-        std::lock_guard<std::mutex> lock(auth_mu_);
-        if (auth_slot_ && auth_slot_->auth->on() == on) return;  // 같으면 그대로(세션 유지)
-    }
     auto slot = std::make_shared<AuthSlot>();
     if (on) {
         AuthConfig ac;
@@ -181,13 +177,10 @@ void Gateway::set_auth(bool on) {
     } else {
         slot->auth = std::make_shared<AuthOff>(cfg_.token, cfg_.ui_enabled);
     }
-    bool had;
     {
         std::lock_guard<std::mutex> lock(auth_mu_);
-        had = static_cast<bool>(auth_slot_);
-        auth_slot_ = slot;  // 진행 중인 요청은 옛 것을 끝까지 쓴다(shared_ptr)
+        auth_slot_ = slot;
     }
-    if (had) GW_INFO("authentication turned %s (settings)", on ? "on" : "off");
     sync_mediamtx(on);
 }
 
@@ -527,7 +520,7 @@ Reply Gateway::handle(const RequestView& rq, const std::function<Body()>& body, 
     Identity who;
     Ctx ctx;
     Reply r;
-    ctx.auth = auth_slot();  // 이 요청 내내 같은 것(설정 탭에서 바뀌어도)
+    ctx.auth = auth_slot();  // 이 요청 내내 같은 것
     ctx.rid = request_id_of(rq.header("X-Request-Id"), to_hex(random_bytes(8)));
     Auth& auth = *ctx.auth->auth;
     try {

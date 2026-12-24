@@ -154,7 +154,6 @@ Decision AuthOn::authorize(const Identity& who, const RequestView& rq) {
     const std::string p = starts_with(rq.path, "/api/board/") ? rq.path.substr(10) : rq.path;
     const bool health = rstrip_char(p, '/') == "/health";
     // 사용자가 없으면 /health 말고 모두 503(조용히 열어 두지도, 아무도 못 들어오는 401로 두지도 않음).
-    // 제품 모드와 같고, 0.86부터 워크스페이스에서 로그인을 켰을 때도(설정 탭에서 실행 중에 켜도)
     if (!health && !has_users()) {
         if (!warned_empty_.exchange(true))
             GW_ERROR("%s: no users in %s; refusing all requests but /health (add one: gateway user add)",

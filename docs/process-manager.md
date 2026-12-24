@@ -126,6 +126,20 @@ core는 워커의 모듈 코어처럼 시스템 호출을 모른다(시계·spaw
 | 보드 실측(워커 5, 60 s 평균) | 메모리 6.7 MB, 스레드 4, CPU 0.98%(루프 0.70%, pm.res 0.23%) |
 | 실행 | `dev/release-worker.sh manager` → `manager/bin/process-manager`. 실행 파일이 없으면 시작 셸이 끝냄. 점검: `dev/check.sh`가 빌드·단위·수락·TSan |
 
+**환경 변수:** process-manager가 읽는 이름 전부(`src/main.cpp`). 명령 줄 인자가 있으면 인자가 우선. 워커에게는 제 환경을 그대로 물려준다(`NOTIFY_SOCKET`만 뺌).
+
+| 이름 | 기본값 | 뜻 | 정하는 곳 |
+|---|---|---|---|
+| `WORKSPACE_DATA` | 없음 | 데이터 폴더(`--data`) | 시작 셸(`--data`로 넘김) |
+| `WORKSPACE_MANAGER_SETTINGS` | `<데이터>/config/manager.json` | Manager 설정 파일(`--settings`) | 기본값(시작 셸이 지움) |
+| `WORKSPACE_LOG_LEVEL` | `INFO` | 로그 수준(`--log-level`) | `workspace.env` |
+| `WORKSPACE_ROOT` | `.` | 워크스페이스 폴더(워커 type·기본 탑재 찾기) | 시작 셸 |
+| `WORKSPACE_PRODUCT` | `0` | `1`이면 제품: 가짜 장치(`sim`) 설정 거절, 개발 빌드 후보(`exec_candidates`) 안 씀 | 제품 서비스 파일 |
+| `WORKSPACE_CONFIG_WRITE` | 제품 `0`, 아니면 `1` | `1`이 아니면 설정 쓰기 op를 `forbidden`(설정 잠금) | 제품 서비스 파일(묶음의 `PRODUCT_CONFIG_WRITE`) |
+| `WORKSPACE_CGROUP` | 없음 | 워커 cgroup 칸의 부모. 없으면 상한 없이 띄움 | 시작 셸(서비스로 돌 때 `<칸>/m/workers`) |
+| `NOTIFY_SOCKET` | 없음 | systemd 알림 소켓. 있으면 건강할 때 `WATCHDOG=1`을 보냄(제품 서비스 `WatchdogSec=60`) | systemd |
+| `PATH` | `/bin:/usr/bin` | 워커 type의 `requires` 도구가 있는지 찾기 | 환경 |
+
 동작 세부:
 
 - 매니저 자신에게 온 SIGHUP: 기록만 하고 무시
