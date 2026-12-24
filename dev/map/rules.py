@@ -25,6 +25,13 @@ PAREN = re.compile(r"(?<![A-Za-z0-9_\]])\((?:[^()\n]*,\s)?(" + ID + r"(?:\s*[·,
 # 검사 코드의 짧은 표시: "상한 없는 대기(B5)·감시 밖 스레드(B8) 장부", 설명이 붙은 꼴 "(Q3, docs/… 가 장부)"·"(docs/…, S19)"
 TABLE_ROW = re.compile(r"^\|\s*(" + ID + r"(?:\s*[·,]\s*" + ID + r")*)\s*\|[^|]*\|(.*)\|\s*$")
 TABLE = "docs/requirements-tests.md"
+NA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules_na.json")  # 이 저장소에 해당 없는 원칙 {번호: 이유}
+
+
+def load_na():
+    import json
+    with open(NA, encoding="utf-8") as fh:
+        return json.load(fh)
 
 
 def load_standard(path):
@@ -117,16 +124,20 @@ def compare(standard_path, root=None):
     table = load_table(root, std)
     have = names_in_code(root, [n for ns in table.values() for n in ns])
     state = {}
+    na = load_na()
     for i in std:
         if hits[i]["check"]:
             state[i] = "check"
         elif table.get(i):
             state[i] = "table" if any(n in have for n in table[i]) else "table_broken"
+        elif i in na:
+            state[i] = "na"  # 검사·표 짝이 있으면 그쪽이 먼저다 — 장부는 짝 없는 것만 '해당 없음'으로 옮긴다
         elif hits[i]["other"]:
             state[i] = "code_only"
         else:
             state[i] = "none"
-    return {"std": std, "hits": hits, "table": dict(table), "have": have, "state": state}
+    return {"std": std, "hits": hits, "table": dict(table), "have": have, "state": state, "na": na,
+            "na_stale": sorted(i for i in na if i not in std or state.get(i) != "na")}  # 장부에 있는데 기준에 없거나 이미 짝이 있음
 
 
 def report(standard_path, verbose=False):
@@ -139,7 +150,10 @@ def report(standard_path, verbose=False):
            f"| table | {c['table']} | 요구↔시험 표에만 있고 그 시험 이름은 코드에 있음 |",
            f"| table_broken | {c['table_broken']} | 표에 있으나 적힌 시험 이름이 코드에 없음 |",
            f"| code_only | {c['code_only']} | 제품 코드·문서만 말함(검사 없음) |",
-           f"| none | {c['none']} | 저장소 어디에도 없음 |"]
+           f"| none | {c['none']} | 저장소 어디에도 없음 |",
+           f"| na | {c['na']} | 이 저장소에 해당 없음(rules_na.json 에 이유) |"]
+    if s["na_stale"]:
+        out.append("해당 없음 장부가 낡음(기준에 없거나 이미 짝이 있음): " + ", ".join(s["na_stale"]))
     by = collections.defaultdict(collections.Counter)
     for i, st in state.items():
         by[i[0]][st] += 1
@@ -155,6 +169,10 @@ def report(standard_path, verbose=False):
         out.append(f"   {i:4s} {state[i]:12s} {v['need'][:3]:3s} {v['prio'][:1]:1s} {v['layer'][:6]:6s} {v['title'][:60]}" +
                    ("  ← " + ", ".join(f"{f}:{n}" for f, n in where) if where else ""))
     if verbose:
+        out.append("해당 없는 원칙:")
+        for i in std:
+            if state[i] == "na":
+                out.append(f"   {i:4s} {s['na'][i]}")
         out.append("짝 있는 원칙:")
         for i in std:
             if state[i] in ("check", "table"):

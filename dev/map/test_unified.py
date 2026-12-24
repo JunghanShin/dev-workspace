@@ -1985,6 +1985,17 @@ class Stage1(unittest.TestCase):
             st = rules.compare(std, ROOT)["state"]
             self.assertEqual(every, {i for i, v in st.items() if v in ("check", "table")})
 
+    def test_not_applicable_ledger_is_not_stale(self):
+        # 해당 없음 장부(rules_na.json): 줄마다 이유가 있고, 기준에 없는 번호나 이미 검사·표 짝이 있는 번호가 남아 있지 않다
+        import rules
+        na = rules.load_na()
+        self.assertTrue(all(len(v) > 10 for v in na.values()))
+        std = os.path.join(os.path.dirname(ROOT), "makeground-studio", "Studio_devkit", "docs", "ARCHITECTURE_STANDARD.md")
+        if os.path.exists(std):
+            s = rules.compare(std, ROOT)
+            self.assertEqual(s["na_stale"], [])
+            self.assertEqual(sorted(i for i, v in s["state"].items() if v == "na"), sorted(na))
+
     STD = """# 기준
 ## 3. 원칙
 ### A. 구조
