@@ -358,5 +358,131 @@
   "true",
   "python3 - <<'PY'\nimport sys, json, threading, http.server\nsys.path.insert(0, \"/w/dev\")\nimport vuln_check as v\nBAD = {(\"https://github.com/yhirose/cpp-httplib\", \"v0.18.3\"), (\"nuitka\", \"0.6.0\")}\nclass H(http.server.BaseHTTPRequestHandler):\n    def do_POST(self):\n        q = json.loads(self.rfile.read(int(self.headers[\"Content-Length\"])))[\"queries\"]\n        body = json.dumps({\"results\": [{\"vulns\": [{\"id\": \"GHSA-aaaa-bbbb-cccc\"}]} if (x[\"package\"][\"name\"], x[\"version\"]) in BAD else {} for x in q]}).encode()\n        self.send_response(200); self.send_header(\"Content-Length\", str(len(body))); self.end_headers(); self.wfile.write(body)\n    def log_message(self, *a): pass\ns = http.server.HTTPServer((\"127.0.0.1\", 0), H)\nthreading.Thread(target=s.serve_forever, daemon=True).start()\nv.OSV = \"http://127.0.0.1:%d\" % s.server_address[1]\nsys.exit(v.main([]))\nPY",
   "알려진 취약 판을 고정함 — 대조 스크립트를 로컬 가짜 OSV 에(실제 공개 DB 로는 안 보냄)"
+ ],
+ [
+  "R3",
+  "workers/_template/lib/libworker/src/thread.cpp",
+  "CPU_SET(c, &set);",
+  "CPU_SET(c + 1, &set);",
+  "cmake --build /b/lw -j8",
+  "cd /b/lw && ctest -R '^libworker$' --timeout 120",
+  "스레드를 요청과 다른 CPU 에 묶음"
+ ],
+ [
+  "F4",
+  "managers/fault/lib/fault/core/src/engine.cpp",
+  "consider(r, w, (r.when.above && v > *r.when.above)",
+  "consider(r, w, (r.when.above && false)",
+  "cmake --build /b/m-fault -j8",
+  "cd /b/m-fault && ctest -R '^fault_core$' --timeout 120",
+  "지표가 운용 범위를 넘어도 경고가 안 섬"
+ ],
+ [
+  "C2",
+  "manager/core/supervisor.cpp",
+  "if (rs == Json(\"running\") || rs == Json(\"stopped\")) w->desired_state",
+  "if (false) w->desired_state",
+  "cmake --build /b/manager -j8",
+  "cd /b/manager && ctest -R '^core$' --timeout 120",
+  "남긴 목표 상태를 버리고 늘 autostart 에서 정함"
+ ],
+ [
+  "C3",
+  "manager/core/supervisor.cpp",
+  "if (now - w.spawn_mono.value_or(now) >= tnum(t, \"start_timeout_sec\", 10)) {",
+  "if (false) {",
+  "cmake --build /b/manager -j8",
+  "cd /w/manager && MANAGER_BIN=/b/manager/process-manager PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_manager_accept.Accept.test_exit_reasons",
+  "준비(READY) 상한을 안 봄 — 살아 있음 검사만 남음"
+ ],
+ [
+  "C5",
+  "workers/_template/lib/peer/src/module.cpp",
+  "                    continue;\n                }\n            }\n            framebus::Frame f;",
+  "                    return;\n                }\n            }\n            framebus::Frame f;",
+  "cmake --build /b/tpl -j8",
+  "cd /b/tpl && ctest -R '^worker$' --timeout 120",
+  "상대가 없으면 기다렸다 다시 붙지 않고 그만둠"
+ ],
+ [
+  "C6",
+  "manager/core/supervisor.cpp",
+  "if (!w.killed && now - w.term_mono >= st) {",
+  "if (false && !w.killed && now - w.term_mono >= st) {",
+  "cmake --build /b/manager -j8",
+  "cd /w/manager && MANAGER_BIN=/b/manager/process-manager PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_manager_accept.Accept.test_stop_timeout_kills_group",
+  "종료 상한이 지나도 SIGKILL 을 안 보냄"
+ ],
+ [
+  "S2",
+  "gateway/core/access.cpp",
+  "case Need::Maintain: return role >= Role::Maintainer;",
+  "case Need::Maintain: return role >= Role::Viewer;",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^core$' --timeout 120",
+  "보기 역할이 관리 경로를 지나감"
+ ],
+ [
+  "S7",
+  "gateway/core/access.cpp",
+  "    return it->second.until - now;",
+  "    return 0;",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^core$' --timeout 120",
+  "로그인을 여러 번 틀려도 안 잠금"
+ ],
+ [
+  "S13",
+  "gateway/core/access.hpp",
+  "return now - s.last >= idle_s_ || now - s.created >= absolute_s_;",
+  "return now - s.last >= idle_s_;",
+  "cmake --build /b/gateway -j8",
+  "cd /b/gateway && ctest -R '^core$' --timeout 120",
+  "계속 쓰는 세션이 절대 만료 없이 살아 있음"
+ ],
+ [
+  "O3",
+  "manager/core/supervisor.cpp",
+  "            w->applied_version = version.get<long long>();\n",
+  "",
+  "cmake --build /b/manager -j8",
+  "cd /b/manager && ctest -R '^core$' --timeout 120",
+  "실행 중 반영을 워커가 확인해도 적용된 판을 안 올림"
+ ],
+ [
+  "O5",
+  "manager/src/app.cpp",
+  "if (kConfigOps.count(op) && !cfg_.config_write) return",
+  "if (false && kConfigOps.count(op) && !cfg_.config_write) return",
+  "cmake --build /b/manager -j8",
+  "cd /w/manager && MANAGER_BIN=/b/manager/process-manager PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest test_manager_api.ManagerApiWorker.test_product_mode",
+  "제품 형태에서 설정 쓰기가 안 막힘"
+ ],
+ [
+  "Q4",
+  "manager/core/supervisor.cpp",
+  "if (cfg_.product && w.config.is_object() && w.config.contains(\"sim\")) {",
+  "if (false && cfg_.product && w.config.is_object() && w.config.contains(\"sim\")) {",
+  "cmake --build /b/manager -j8",
+  "cd /b/manager && ctest -R '^core$' --timeout 120",
+  "제품 형태에서 가짜 장치(sim) 설정 워커를 띄움"
+ ],
+ [
+  "U1",
+  "managers/record/lib/record/core/src/counts.cpp",
+  "            bump(out[\"command_errors\"], code.empty() ? \"unknown\" : code);",
+  "            (void)code;",
+  "cmake --build /b/m-record -j8",
+  "cd /b/m-record && ctest -R '^record_core$' --timeout 120",
+  "명령 실패를 종류별로 안 셈"
+ ],
+ [
+  "A8",
+  "workers/_template/lib/libworker/src/standalone.cpp",
+  "if (!path || !*path || std::strlen(path) >= sizeof(addr_.sun_path)) return;",
+  "if (!path || !*path || std::strlen(path) >= sizeof(addr_.sun_path)) std::abort();",
+  "cmake --build /b/tpl-off -j8",
+  "cd /b/tpl-off && ctest --timeout 120",
+  "연동을 끈 빌드가 알림 소켓 없이는 안 뜸(WORKER_WORKSPACE=OFF 빌드)"
  ]
 ]

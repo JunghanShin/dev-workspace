@@ -25,6 +25,7 @@ SETUP = [  # (빌드 폴더, 소스, cmake 인자)
     ("/b/manager", "/w/manager", "-DCMAKE_BUILD_TYPE=Release"),
     ("/b/lw", "/w/workers/_template/lib/libworker", ""),
     ("/b/tpl", "/w/workers/_template", "-DWORKER_WORKSPACE=ON"),
+    ("/b/tpl-off", "/w/workers/_template", "-DWORKER_WORKSPACE=OFF"),  # A8: 연동을 끈 빌드
     ("/b/m-fault", "/w/managers/fault", ""),
     ("/b/m-mission", "/w/managers/mission", ""),
     ("/b/m-record", "/w/managers/record", ""),
