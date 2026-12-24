@@ -1833,6 +1833,20 @@ class Stage1(unittest.TestCase):
         self.assertEqual(got, [("cmd←libworker", ui, 1, 1, ["g1"], False), ("cmd←m.fault", ui, 2, 2, ["f1", "f2"], False),
                                ("op←manager", gw, 3, 4, ["a", "b", "c"], False)])
 
+    def test_contract_shared_name_files(self):
+        # 주인 없는 이름 축: 둘 이상 모듈이 적는 이름을 한 파일이 3개 이상 적은 자리. 한 모듈만 적는 이름·시험 자리는 안 센다
+        import contract
+        st, gw, gw2, mgr = "workspace-start.sh", "gateway/src/main.cpp", "gateway/src/x.cpp", "manager/src/main.cpp"
+        sites = [("env", n, "give", st) for n in ("A", "B", "C", "D")] + [("env", n, "take", gw) for n in ("A", "B", "C")]
+        sites += [("env", n, "take", gw2) for n in ("A", "B")] + [("env", "E", "take", gw2)]  # E 는 gateway 만 → 둘뿐
+        sites += [("env", n, "take", "gateway/test/test_core.cpp") for n in ("A", "B", "C", "D")]  # 시험: D 는 여전히 start 만
+        sites += [("env", n, "take", mgr) for n in ("A", "B")] + [("env", "F", "take", mgr), ("env", "F", "give", mgr)]
+        sites += [("op", n, "give", mgr) for n in "abc"] + [("op", n, "take", gw) for n in "abc"]  # 이 축이 아닌 종류
+        U = self._u({}, [], sites)
+        got = contract.shared_name_files(U, contract.chan_roles(U), kinds=("env", "launch"))
+        self.assertEqual(got["env"], {"names": 6, "shared": 3, "files": [(gw, 3, ["A", "B", "C"]), (st, 3, ["A", "B", "C"])]})
+        self.assertEqual(got["launch"], {"names": 0, "shared": 0, "files": []})
+
     def test_contract_family_and_setting_lists(self):
         import contract
         form = lambda *keys: json.dumps({"groups": [{"fields": [{"key": k} for k in keys]}]})
@@ -1900,9 +1914,32 @@ class Stage1(unittest.TestCase):
         self.assertEqual(sorted(c[1] for c in m["settings"] if c[0] == ws and c[2] == 9),
                          ["gateway/src/server.cpp", "install/config/workspace.env", "workspace-start.sh"])
         self.assertEqual(sum(1 for c in m["settings"] if c[0].startswith("setcopy:")), 4)
+        sn = m["shared_names"]
+        self.assertEqual({k: (d["names"], d["shared"], len(d["files"])) for k, d in sn.items()},
+                         {"env": (98, 42, 19), "launch": (71, 22, 13), "i18n": (792, 147, 14)})
+        self.assertEqual(sn["env"]["files"][0][:2], ("workspace-start.sh", 17))
         rows = {r["module"]: r for r in contract.module_rows(m)}
         self.assertEqual(len(rows["libworker"]["users"]), 15)
         self.assertEqual(rows["gateway"]["uses"], ["libworker"])
+
+    def test_rule_sabotage_cases_point_at_real_checks(self):
+        # 깨 보는 도구(rule_sabotage.py): 경우마다 가리키는 검사가 dev/test_workers.py 에 실제로 있고, 저장소 본체는 받지 않는다
+        import rule_sabotage as rs
+        src = open(os.path.join(ROOT, "dev/test_workers.py")).read()
+        for rule, test, _mut, _what in rs.CASES:
+            cls, _, meth = test.partition(".")
+            self.assertRegex(src, r"(?m)^class %s\(" % cls, test)
+            if meth:
+                self.assertIn("    def %s(self" % meth, src, test)
+        rules = sorted({c[0] for c in rs.CASES})
+        self.assertEqual(len(rules), 38, rules)
+        self.assertEqual(len(rs.CASES), 46)
+        self.assertFalse(rs.is_clone(ROOT))
+        self.assertFalse(rs.is_clone(""))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(rs.is_clone(d))  # git 저장소가 아니다
+            os.mkdir(os.path.join(d, ".git"))
+            self.assertTrue(rs.is_clone(d))
 
     STD = """# 기준
 ## 3. 원칙

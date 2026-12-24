@@ -270,6 +270,29 @@ def name_lists(U, roles, kinds=NAME_KINDS, min_names=3):
     return sorted(out)
 
 
+SHARED_KINDS = ("env", "launch", "i18n")
+
+
+def shared_name_files(U, roles, kinds=SHARED_KINDS, min_names=3):
+    """주인이 따로 없는 이름 축(환경 변수·실행 파일 이름·언어팩 키): 둘 이상 모듈이 적는 이름을 한 파일이 min_names 개 이상 적은 자리.
+    → {종류: {"names": 이름 수, "shared": 둘 이상 모듈이 적는 이름 수, "files": [(파일, 적은 수, 이름들)]}} (시험·측정 도구 뺌).
+    이름 하나를 바꾸면 그 이름을 적은 모든 모듈을 고쳐야 하므로, 이 파일들이 '이름이 모이는 자리'다"""
+    out = {}
+    for key in kinds:
+        names = {n for (k, n) in roles if k == key}
+        shared = {n for (k, n), r in roles.items() if k == key and len(r["give"] | r["take"] | r["decl"]) >= 2}
+        per = collections.defaultdict(set)
+        for c in U.channels.ch.values():
+            if c.key != key:
+                continue
+            for s in c.sites:
+                if s.name in shared and not is_test(s.path) and inventory.module_of(s.path) not in ("map", "docs"):
+                    per[s.path].add(s.name)
+        files = sorted(((p, len(v), sorted(v)) for p, v in per.items() if len(v) >= min_names), key=lambda x: (-x[1], x[0]))
+        out[key] = {"names": len(names), "shared": len(shared), "files": files}
+    return out
+
+
 def _siblings(inv, prefix, files):
     """prefix 바로 아래 식구 이름 → 식구 자리(폴더는 '/'로 끝남). files=True 면 .js 파일이 식구, 아니면 폴더가 식구"""
     out = {}
@@ -376,7 +399,7 @@ def measure(U=None, inv=None):
             "deps": deps(edges), "seams": sm, "seam_hows": sm_hows,
             "upward": upward(edges), "roles": roles, "multi_give": mg, "multi_give_count": mg_count,
             "data": shared_data(roles, owners_ledger(inv.root)), "closed": closed_lists(inv),
-            "names": name_lists(U, roles), "families": family_lists(inv), "settings": setting_lists(inv)}
+            "names": name_lists(U, roles), "shared_names": shared_name_files(U, roles), "families": family_lists(inv), "settings": setting_lists(inv)}
 
 
 def module_rows(m):
@@ -470,6 +493,11 @@ def report(verbose=False):
                 if gname.startswith("set"):
                     where = " [같은 모듈]" if inventory.module_of(gname.split(":", 1)[1]) == inventory.module_of(path) else " [다른 모듈]"
                 out.append(f"   {'시험' if test else '제품'} {gname}  {n}/{total}  {path}{where}" + (f"  ({' '.join(hit)})" if verbose else ""))
+    out.append("이름이 모이는 자리 — 주인이 따로 없는 이름(환경 변수·실행 파일 이름·언어팩 키)을 둘 이상 모듈이 적고, 그런 이름을 3개 이상 적은 파일")
+    for key, d in m["shared_names"].items():
+        out.append(f"   {key:7s} 이름 {d['names']} · 둘 이상 모듈이 적음 {d['shared']} · 파일 {len(d['files'])}")
+        for path, n, names in d["files"] if verbose else d["files"][:5]:
+            out.append(f"      {n:3d}  {path}" + (f"  ({' '.join(names[:12])}{' …' if len(names) > 12 else ''})" if verbose else ""))
     if verbose:
         out.append("")
         out.append("모듈마다 밖에서 쓰는 입구 파일:")
