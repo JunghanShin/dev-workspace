@@ -684,14 +684,14 @@ struct FakeSubManager {
                 send_line(fd, Json{{"ok", true}, {"data", {{"op", op}}}});
                 return;
             }
-            send_line(fd, Json{{"ok", true}, {"data", {{"subscribed", {"system", "workers"}}}}});
+            send_line(fd, Json{{"ok", true}, {"data", {{"subscribed", {"manager", "workers"}}}}});
             int n = 0;
             while (!srv->stopping()) {
                 if (!stall.load()) {
                     ++n;
                     send_line(fd, Json{{"event", "worker_status"}, {"data", status("w1", n)}});
                     send_line(fd, Json{{"event", "worker_status"}, {"data", status("w2", n)}});
-                    send_line(fd, Json{{"event", "system"}, {"data", {{"clients", Json::object()}, {"access_mode", "operation"}}}});
+                    send_line(fd, Json{{"event", "manager_status"}, {"data", {{"clients", Json::object()}, {"access_mode", "operation"}}}});
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
             }

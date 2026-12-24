@@ -51,7 +51,7 @@ void Module::start(worker::Host& host) {
     std::string error;
     if (!pub_->open(host.stream_socket(), &error)) throw std::runtime_error("stream: " + error);
     worker::ManagerSubscription::Options mo;
-    mo.topics = {"workers", "system"};
+    mo.topics = {"workers", "manager"};
     mo.period_ms = 1000;
     mo.thread_name = "status.pm";
     pm_ = std::make_unique<worker::ManagerSubscription>(host.watch(), mo);

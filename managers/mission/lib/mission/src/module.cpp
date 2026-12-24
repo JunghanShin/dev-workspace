@@ -68,7 +68,7 @@ void Module::start(worker::Host& host) {
     std::string error;
     if (!pub_->open(host.stream_socket(), &error)) throw std::runtime_error("stream: " + error);
     worker::ManagerSubscription::Options mo;
-    mo.topics = {"workers", "system"};  // system: 모드(access_mode, 명령 조건·advisory, docs/modes.md). 빠뜨리면 모드를 몰라 운용처럼 막음
+    mo.topics = {"workers", "manager"};  // manager: 모드(access_mode, 명령 조건·advisory, docs/modes.md). 빠뜨리면 모드를 몰라 운용처럼 막음
     mo.thread_name = "mission.pm";
     pm_ = std::make_unique<worker::ManagerSubscription>(host.watch(), mo);
     pm_->start();
@@ -122,7 +122,7 @@ void Module::drain() {
             world_.state[id] = states_[id];
             if (d.contains("metrics") && d["metrics"].is_object()) world_.metrics[id] = d["metrics"];
             else world_.metrics.erase(id);
-        } else if (e == "system" && ev->msg.contains("data") && ev->msg["data"].is_object()) {
+        } else if (e == "manager_status" && ev->msg.contains("data") && ev->msg["data"].is_object()) {
             world_.mode = ev->msg["data"].value("access_mode", world_.mode);
         } else if (e == "worker_removed" && ev->msg.contains("data")) {
             states_.erase(ev->msg["data"].value("id", ""));

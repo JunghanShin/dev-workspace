@@ -312,7 +312,7 @@ fault · payload · record 매니저  ← 등록부 연동 + 운용 쪽 설정(r
 {"ok": false, "error": {"code": "forbidden", "message": "logger is read-only"}}
 ```
 
-구독: `{"op": "subscribe", "topics": ["workers", "system", "commands"], "period_ms": 1000}` → `{"event": "worker_status"|"system"|"command", "data": {...}}`. 변화 시 즉시, 변화가 없어도 주기마다 전체. 구독자별 송신은 non-blocking이고, 버퍼가 차면 그 구독자에게는 최신값만 남긴다. 5 s 이상 못 받는 구독자는 끊는다.
+구독: `{"op": "subscribe", "topics": ["workers", "manager", "commands"], "period_ms": 1000}` → `{"event": "worker_status"|"manager_status"|"command", "data": {...}}`. 변화 시 즉시, 변화가 없어도 주기마다 전체. 구독자별 송신은 non-blocking이고, 버퍼가 차면 그 구독자에게는 최신값만 남긴다. 5 s 이상 못 받는 구독자는 끊는다.
 
 | op | 인자 | 쓰기 | REST |
 |---|---|---|---|
@@ -1077,7 +1077,7 @@ Manager /proc 측정 ───────┘                                   
 
 | 기록 항목 | 내용 |
 |---|---|
-| 접속 | `manager-logger.sock`(클라이언트 이름은 예전 그대로 `logger`, 쓰기 op는 `forbidden`), `subscribe` topics `workers`, `system`, `commands` |
+| 접속 | `manager-logger.sock`(클라이언트 이름은 예전 그대로 `logger`, 쓰기 op는 `forbidden`), `subscribe` topics `workers`, `manager`, `commands` |
 | 파일 | `<데이터>/records/{시작시각}_{boot_id 8자}.jsonl`, 한 줄 = 기록 하나. 같은 부팅이면 이어 씀 |
 | 용량 | 파일당 `max_file_mb`(64), 전체 `max_total_mb`(2048) 넘으면 오래된 것부터 삭제(record-manager 설정, `managers/record/design.md` 2.2) |
 | 주기 | 상태 값이 바뀌면 즉시, 아니면 워커마다 `interval_s`(1 s). 주제는 규칙 `topics`, 이벤트는 모두 |

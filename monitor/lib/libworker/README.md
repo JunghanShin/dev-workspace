@@ -77,7 +77,7 @@ worker::ManyInputs many("", host.id());          // 경로를 비우면 WORKSPAC
 if (many.refresh()) for (const auto& id : many.workers("streams")) { /* 구독 더하고 빼기 */ }
 // process-manager 구독(Manager API subscribe). 끊기면 다시 붙음. 받은 줄은 키 순서를 지킨 JSON
 worker::ManagerSubscription::Options o;          // socket을 비우면 WORKSPACE_MANAGER_SOCKET
-o.topics = {"workers", "system"};
+o.topics = {"workers", "manager"};
 pm_ = std::make_unique<worker::ManagerSubscription>(host.watch(), o);
 pm_->start();
 // add_pollfds: fds.push_back({pm_->wake_fd(), POLLIN, 0});

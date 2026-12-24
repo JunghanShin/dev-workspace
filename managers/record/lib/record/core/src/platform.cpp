@@ -67,7 +67,7 @@ std::vector<Json> PlatformRecorder::handle(const Json& msg, double now_s) {
         if (data.is_object())
             for (auto it = data.begin(); it != data.end(); ++it) rec[it.key()] = it.value();
         out.push_back(std::move(rec));
-    } else if (ev == "system") {
+    } else if (ev == "manager_status") {  // 기록 줄의 type 은 그대로 "system"(기록 형식은 안 바뀜)
         if (data != last_system_) {  // 예전 logger와 같음(처음은 null과 비교)
             last_system_ = data;
             Json rec = Json::object();

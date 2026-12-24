@@ -153,7 +153,7 @@ static void test_basic() {
     send_line(c, w);
     send_line(c, w);  // 같은 상태, 간격 안: 안 남김
     send_line(c, R"({"event":"command","data":{"op":"start","id":"cam1","ok":true}})");
-    send_line(c, R"({"event":"system","data":{"clients":{"rest":true}}})");
+    send_line(c, R"({"event":"manager_status","data":{"clients":{"rest":true}}})");
     send_line(c, "broken line");
     std::this_thread::sleep_for(1500ms);
     send_line(c, w);  // 간격(1 s) 지남: 남김

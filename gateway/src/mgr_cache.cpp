@@ -117,7 +117,7 @@ void ManagerCache::session() {
     } guard{fd};
     Json req = Json::object();
     req["op"] = "subscribe";
-    req["topics"] = Json::array({"workers", "system"});
+    req["topics"] = Json::array({"workers", "manager"});
     req["period_ms"] = period_ms_;
     if (send_all(fd, compact(req) + "\n", mono_now() + response_s_, err) != Io::Ok) return;
     std::string buf;
@@ -171,8 +171,8 @@ void ManagerCache::handle(const Json& msg) {
         ++events_;
         return;
     }
-    if (ev != "system") return;
-    // 주기 한 바퀴의 끝(Manager는 워커 전체 다음에 system을 보낸다)
+    if (ev != "manager_status") return;
+    // 주기 한 바퀴의 끝(Manager는 워커 전체 다음에 manager_status 를 보낸다)
     bool unknown = false;
     {
         std::lock_guard<std::mutex> lock(mu_);

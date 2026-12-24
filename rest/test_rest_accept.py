@@ -804,12 +804,12 @@ class SubManager(UnixServer):
             self.ops.append(req)
         send = lambda obj: c.sendall(json.dumps(obj, ensure_ascii=False).encode("utf-8") + b"\n")
         if op == "subscribe":
-            send({"ok": True, "data": {"subscribed": ["system", "workers"]}})
+            send({"ok": True, "data": {"subscribed": ["manager", "workers"]}})
             while not self.stop:
                 if not self.stall:
                     for w in self.workers:
                         send({"event": "worker_status", "data": w})
-                    send({"event": "system", "data": self.system})
+                    send({"event": "manager_status", "data": self.system})
                 time.sleep(0.3)
             return
         if self.stall:

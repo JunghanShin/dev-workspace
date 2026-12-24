@@ -81,7 +81,7 @@ static void test_platform() {
     r = p.handle(Json::parse(R"({"event":"command","data":{"op":"start","id":"x","ok":true}})"), 12);
     CHECK(r.size() == 1 && r[0].dump() == R"({"type":"command","op":"start","id":"x","ok":true})");
     // system: 바뀔 때만
-    const Json sys = Json::parse(R"({"event":"system","data":{"clients":{"rest":true}}})");
+    const Json sys = Json::parse(R"({"event":"manager_status","data":{"clients":{"rest":true}}})");
     CHECK(p.handle(sys, 13).size() == 1);
     CHECK(p.handle(sys, 14).empty());
     // 모르는 event·깨진 모양: 무시

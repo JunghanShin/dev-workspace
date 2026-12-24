@@ -42,7 +42,7 @@ class ManagerSubscription {
 public:
     struct Options {
         std::string socket;                                  // 비우면 $WORKSPACE_MANAGER_SOCKET, 그것도 없으면 $WORKSPACE_DATA/run/manager.sock
-        std::vector<std::string> topics = {"workers", "system"};
+        std::vector<std::string> topics = {"workers", "manager"};
         int period_ms = 1000;                                // 바뀌지 않아도 이 주기로 전체가 온다
         double retry_sec = 2.0;                              // 끊긴 뒤 다시 붙는 처음 간격(두 배씩 ×5 까지, 지터)
         double read_timeout_sec = 0;                         // 이만큼 조용하면 끊긴 것(0이면 max(5, 주기 5배))

@@ -713,14 +713,14 @@ class Accept(unittest.TestCase):
     def test_subscribe(self):
         e = self.env({"a": {"config": {}, "autostart": True}, "b": {"config": {}, "autostart": False}}).start()
         e.wait_state("a", "running")
-        sub = Subscriber(e.sock("manager-logger.sock"), {"op": "subscribe", "topics": ["workers", "system"], "period_ms": 300})
+        sub = Subscriber(e.sock("manager-logger.sock"), {"op": "subscribe", "topics": ["workers", "manager"], "period_ms": 300})
         try:
             time.sleep(1.0)
             lines = sub.snapshot()
-            self.assertEqual(lines[0][1], {"ok": True, "data": {"subscribed": ["system", "workers"]}})
+            self.assertEqual(lines[0][1], {"ok": True, "data": {"subscribed": ["manager", "workers"]}})
             evs = [x for _, x in lines[1:]]
             self.assertEqual({x["data"]["id"] for x in evs if x["event"] == "worker_status"}, {"a", "b"})
-            sys_ev = [x for x in evs if x["event"] == "system"]
+            sys_ev = [x for x in evs if x["event"] == "manager_status"]
             self.assertTrue(sys_ev)
             self.assertEqual(sys_ev[-1]["data"]["clients"]["logger"], "subscribed")
             for x in evs:
@@ -841,7 +841,7 @@ class Accept(unittest.TestCase):
             self.assertEqual((r["ok"], r["error"]["code"]), (False, "bad_request"), bad)
         self.assertEqual(e.rest({"op": "set_access_mode"})["error"]["code"], "bad_request")
         self.assertEqual(mode(), "operation")
-        sub = Subscriber(e.sock("manager-logger.sock"), {"op": "subscribe", "topics": ["system"], "period_ms": 5000})
+        sub = Subscriber(e.sock("manager-logger.sock"), {"op": "subscribe", "topics": ["manager"], "period_ms": 5000})
         cmd = Subscriber(e.sock("manager.sock"), {"op": "subscribe", "topics": ["commands"]})
         try:
             self.assertTrue(wait_for(lambda: len(sub.snapshot()) >= 2, 3))
@@ -850,7 +850,7 @@ class Accept(unittest.TestCase):
             self.assertEqual(e.ok({"op": "set_access_mode", "mode": "development"}), {"access_mode": "development"})
             self.assertEqual(mode(), "development")
             # 구독자에게 바로(주기 5 s를 기다리지 않음)
-            got = wait_for(lambda: [t for t, x in sub.snapshot() if x.get("event") == "system"
+            got = wait_for(lambda: [t for t, x in sub.snapshot() if x.get("event") == "manager_status"
                                     and x["data"].get("access_mode") == "development"], 3)
             self.assertTrue(got)
             self.assertLess(got[0] - t0, 1.5)

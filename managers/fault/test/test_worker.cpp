@@ -257,7 +257,7 @@ static void test_dev() {
             (void)read_line(c, 3000);
             send_line(c, R"({"ok":true})");
             while (!stop) {
-                send_line(c, R"({"event":"system","data":{"access_mode":"development"}})");
+                send_line(c, R"({"event":"manager_status","data":{"access_mode":"development"}})");
                 std::this_thread::sleep_for(200ms);
             }
             close(c);

@@ -35,8 +35,8 @@ SCRIPT = [
     (WORKER, 0.1),
     (WORKER, 0.1),                                            # 같은 상태, 간격 안: 안 남김
     ({"event": "command", "data": {"t_ms": 5, "client": "rest", "op": "start", "id": "cam1", "ok": True, "from": "screen"}}, 0.1),
-    ({"event": "system", "data": {"clients": {"rest": True, "logger": True}, "access_mode": "operation"}}, 0.1),
-    ({"event": "system", "data": {"clients": {"rest": True, "logger": True}, "access_mode": "operation"}}, 0.1),
+    ({"event": "manager_status", "data": {"clients": {"rest": True, "logger": True}, "access_mode": "operation"}}, 0.1),
+    ({"event": "manager_status", "data": {"clients": {"rest": True, "logger": True}, "access_mode": "operation"}}, 0.1),
     ({"event": "other", "data": {}}, 0.1),
     (dict(WORKER, data=dict(WORKER["data"], actual_state="stopping")), 0.6),  # 바뀜: 바로
     (dict(WORKER, data=dict(WORKER["data"], actual_state="stopping")), 0.1),  # 간격(0.3) 지남: 남김

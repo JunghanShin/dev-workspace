@@ -381,9 +381,9 @@ Json App::set_access_mode(const Json& req, const std::optional<std::string>& cli
         write_peers();  // 허용 명령이 모드에 따라 바뀜(운용: 역할 명령만, 개발: 전부)
         if (!subs_.empty()) {  // 구독자에게 바로(주기를 기다리지 않음)
             Json obj = Json::object();
-            obj["event"] = "system";
+            obj["event"] = "manager_status";
             obj["data"] = system_status();
-            pub_.offer({"system", "system", dump_line(obj) + "\n"});
+            pub_.offer({"manager", "manager_status", dump_line(obj) + "\n"});
         }
     }
     Json d = Json::object();
@@ -712,7 +712,7 @@ void App::subscribe(Conn& c, const Json& req) {
     } else if (t.is_string()) {
         for (char ch : t.get<std::string>()) topics.insert(std::string(1, ch));  // Python set("abc")와 같음
     }
-    if (!py_truthy(t) || topics.empty()) topics = {"workers", "system"};
+    if (!py_truthy(t) || topics.empty()) topics = {"workers", "manager"};
     double period = cfg_num(cfg_.api, "subscribe_period_ms", 1000) / 1000.0;
     const Json p = req.contains("period_ms") ? req["period_ms"] : Json(cfg_num(cfg_.api, "subscribe_period_ms", 1000));
     if (p.is_number() || p.is_boolean()) {
@@ -754,9 +754,9 @@ void App::send_snapshots(double t) {
         items.push_back({"workers", "worker_status\x1f" + st["id"].get<std::string>(), dump_line(obj) + "\n"});
     }
     Json obj = Json::object();
-    obj["event"] = "system";
+    obj["event"] = "manager_status";
     obj["data"] = system_status();
-    items.push_back({"system", "system", dump_line(obj) + "\n"});
+    items.push_back({"manager", "manager_status", dump_line(obj) + "\n"});
     pub_.offer_to(std::move(due), std::move(items));
 }
 

@@ -105,7 +105,7 @@ void Module::start(worker::Host& host) {
     finder_ = &host.split("record.find", fo);
     worker::ManagerSubscription::Options po;
     po.socket = s_.manager_socket;
-    po.topics = {"workers", "system", "commands"};
+    po.topics = {"workers", "manager", "commands"};
     po.period_ms = static_cast<int>(s_.interval_s * 1000);
     po.retry_sec = 2.0;  // 예전 logger와 같음
     po.thread_name = "record.pm";

@@ -17,7 +17,7 @@
 
 | 스레드 | 하는 일 | 큐(크기, 넘칠 때) |
 |---|---|---|
-| `record.pm` | process-manager 구독(`workers`, `system`, `commands`), 끊기면 2 s마다 다시 붙음 | 256, 넘치면 오래된 것 버림 |
+| `record.pm` | process-manager 구독(`workers`, `manager`, `commands`), 끊기면 2 s마다 다시 붙음 | 256, 넘치면 오래된 것 버림 |
 | `record.sub.<id>`(3단계) | 워커·매니저마다 스트림 구독(`many` 입력). 늘거나 줄면 목록만 다시 받음 | 상대마다 256, 넘치면 그 상대 것만 버림 |
 | 코어(호스트 루프) | 거르기·솎기, 기록 줄 만들기, 찾기 요청 받기·답하기, 지표 | — |
 | `record.write` | 파일에 쓰기: 줄마다 flush, 5 s마다 fsync, 파일 나누기, 오래된 것 지우기 | 4096, 넘치면 그 줄 버리고 `rec_drops` |

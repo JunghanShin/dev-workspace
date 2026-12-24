@@ -88,7 +88,7 @@ void Module::start(worker::Host& host) {
     std::string error;
     if (!pub_->open(host.stream_socket(), &error)) throw std::runtime_error("stream: " + error);
     worker::ManagerSubscription::Options mo;
-    mo.topics = {"workers", "system"};
+    mo.topics = {"workers", "manager"};
     mo.thread_name = "fault.pm";
     pm_ = std::make_unique<worker::ManagerSubscription>(host.watch(), mo);
     pm_->start();
@@ -171,7 +171,7 @@ void Module::drain() {
             const std::string id = ev->msg["data"].value("id", "");
             engine_->remove_worker(id);
             if (registry_.erase(id)) rebuild_rules();
-        } else if (e == "system" && ev->msg.contains("data") && ev->msg["data"].contains("access_mode")) {
+        } else if (e == "manager_status" && ev->msg.contains("data") && ev->msg["data"].contains("access_mode")) {
             access_mode_ = ev->msg["data"].value("access_mode", "operation");
         }
     }
