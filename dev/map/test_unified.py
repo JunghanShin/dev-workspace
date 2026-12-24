@@ -202,7 +202,7 @@ class Pieces(unittest.TestCase):
         import channels
         sites = {(s.path, s.name, s.role) for s in channels.build(INV).ch["topic"].sites}
         self.assertIn(("manager/src/app.cpp", "workers", "give"), sites)  # pub_.offer({"workers", …})
-        self.assertIn(("gateway/src/mgr_cache.cpp", "system", "take"), sites)  # req["topics"] = Json::array({"workers", "system"})
+        self.assertIn(("gateway/src/mgr_cache.cpp", "manager", "take"), sites)  # req["topics"] = Json::array({"workers", "manager"})
         e = names(self.U)
         # shell.js:403 topPills.link.set(…) — topPills = { link: ui.pill(…) } 이고 pill 이 p.set 을 단 p 를 돌려줌
         self.assertIn(("renderTop", "pill.<locals>.p.set"), e)
@@ -1899,12 +1899,12 @@ class Stage1(unittest.TestCase):
         m = contract.measure()
         self.assertEqual((m["internal"], m["cycles"], m["upward"]), ([], [], []))
         self.assertEqual({ma for ma, _a in m["seams"]}, {"libworker", "tpl.processor", "ui"})
-        self.assertEqual([(k, n) for k, n, _m in m["multi_give"]], [("data", "frames"), ("topic", "system")])
+        self.assertEqual([(k, n) for k, n, _m in m["multi_give"]], [("data", "frames")])  # topic:system 겹침은 process-manager 쪽 이름을 manager 로 바꿔 없앴다
         state = [d for d in m["data"] if d[3] == "state"]
         self.assertEqual(sum(1 for d in state if d[2]), 17)  # 주인 장부를 run/·설치 기록까지 넓힌 뒤(8 → 17)
         self.assertEqual([d[0] for d in state if not d[2]], ["records/*.jsonl"])  # 장부가 이름 조각으로 보는 방식이라 못 올린 하나
         self.assertEqual(len(contract.owners_ledger(ROOT)), 16)
-        self.assertEqual([c[1] for c in m["closed"] if not c[5]], ["ui/web/panels/workspace/tabs/overview.js", "workers/_template/CMakeLists.txt"])
+        self.assertEqual([c[1] for c in m["closed"] if not c[5]], ["workers/_template/CMakeLists.txt"])  # 개요 탭은 매니저 이름 대신 역할 이름을 쓴다
         self.assertEqual([(c[0], c[1], c[2], c[3]) for c in m["families"]],
                          [("panels", "ui/web/shell.js", 2, 3), ("tabs", "ui/web/panels/workspace/panel.js", 6, 6)])
         names = {(c[0], c[1]): (c[2], c[3]) for c in m["names"]}
@@ -1917,7 +1917,7 @@ class Stage1(unittest.TestCase):
         self.assertEqual(sum(1 for c in m["settings"] if c[0].startswith("setcopy:")), 4)
         sn = m["shared_names"]
         self.assertEqual({k: (d["names"], d["shared"], len(d["files"])) for k, d in sn.items()},
-                         {"env": (98, 42, 19), "launch": (71, 22, 13), "i18n": (792, 147, 14)})
+                         {"env": (98, 42, 19), "launch": (71, 22, 13), "i18n": (784, 147, 14)})
         self.assertEqual(sn["env"]["files"][0][:2], ("workspace-start.sh", 17))
         rows = {r["module"]: r for r in contract.module_rows(m)}
         self.assertEqual(len(rows["libworker"]["users"]), 15)
