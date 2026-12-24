@@ -156,7 +156,8 @@ int main() {
         auto st = [&](const char* n) { return find(s.status(), n); };
         CHECK(run_until(s, 8, [&] { return st("main").value("link", "") == "up" && st("proc").value("link", "") == "up"; }));
         CHECK(has(slurp(dir + "/a/ffmpeg.args"), "-rtsp_transport tcp -i rtsp://cam/main.264"));
-        CHECK(has(slurp(dir + "/b/gst.args"), "rtspsrc location=rtsp://cam/main.264"));
+        // '연결됨'은 가짜 ffmpeg 의 진행 줄로 선다. 가짜 gst 는 다른 프로세스라 그때 인자 파일을 아직 못 썼을 수 있다 → 기한 안에서 기다림
+        CHECK(run_until(s, 5, [&] { return has(slurp(dir + "/b/gst.args"), "rtspsrc location=rtsp://cam/main.264"); }));
         CHECK(has(slurp(dir + "/b/gst.args"), "clockoverlay"));
         CHECK(st("spare").value("link", "") == "down" && !st("spare").value("enabled", true));
         CHECK(has(s.metrics(), "stream_main_link=1"));
@@ -229,8 +230,11 @@ int main() {
         s.configure({x});
         auto st = [&] { return find(s.status(), "main"); };
         CHECK(run_until(s, 8, [&] { return st().value("link", "") == "up"; }));
-        CHECK(has(slurp(dir + "/x/gst.args"),
-                  "fdsrc fd=0 blocksize=256 ! rawvideoparse width=32 height=8 format=gray8 framerate=30/1 ! nvvidconv"));
+        // 위와 같다: '연결됨'(가짜 ffmpeg 진행 줄)이 가짜 gst 의 인자 파일보다 먼저일 수 있다. 파일이 찰 때까지 기한 안에서 기다린다
+        CHECK(run_until(s, 5, [&] {
+            return has(slurp(dir + "/x/gst.args"),
+                       "fdsrc fd=0 blocksize=256 ! rawvideoparse width=32 height=8 format=gray8 framerate=30/1 ! nvvidconv");
+        }));
         run_until(s, 1.5, [] { return false; });
         const auto fed = st()["framebus"].value("fed", 0ul);
         CHECK(fed >= 20 && fed <= 80);  // 약 30 fps로 줄여 보냄

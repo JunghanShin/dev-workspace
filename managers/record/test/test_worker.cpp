@@ -25,6 +25,7 @@
 
 #include "nlohmann/json.hpp"
 #include "worker/client.hpp"
+#include "worker/workspace.hpp"
 
 using Json = nlohmann::json;
 using namespace std::chrono_literals;
@@ -213,10 +214,13 @@ static void test_streams() {
     const std::string data = g_dir + "/data", rec = g_dir + "/rec4", pm = g_dir + "/pm4.sock", inputs = g_dir + "/inputs.json";
     (void)!std::system(("mkdir -p " + data + "/run/stream").c_str());
     const int pfd = listen_unix(pm);
-    const int sfd = listen_unix(data + "/run/stream/cam1.sock");
+    // 워커 스트림 소켓 자리는 빌드마다 다르다(worker/workspace.hpp): 연동은 <WORKSPACE_DATA>/run/stream/<id>.sock,
+    // 단독(WORKER_WORKSPACE=OFF)은 $XDG_RUNTIME_DIR/<id>.stream.sock. 입력 파일(many.streams)을 읽는 것은 두 빌드가 같다
+    const bool ws = worker::workspace_build();
+    const int sfd = listen_unix(ws ? data + "/run/stream/cam1.sock" : data + "/cam1.stream.sock");
     CHECK(pfd >= 0 && sfd >= 0);
     write_inputs(inputs, R"([{"worker": "cam1"}, {"worker": "record-manager"}])");  // 자기 자신은 뺀다
-    const pid_t pid = spawn(config(rec, pm), {{"WORKSPACE_DATA", data}, {"WORKSPACE_INPUTS_FILE", inputs}});
+    const pid_t pid = spawn(config(rec, pm), {{ws ? "WORKSPACE_DATA" : "XDG_RUNTIME_DIR", data}, {"WORKSPACE_INPUTS_FILE", inputs}});
     const int pc = accept_for(pfd, 15000);
     read_line(pc, 10000);
     send_line(pc, R"({"ok":true})");

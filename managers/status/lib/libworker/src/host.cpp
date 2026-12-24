@@ -721,8 +721,8 @@ int Host::run(int argc, char** argv) {
             return kExitSocket;
         }
     }
-    for (const auto& [name, v] : stages_cfg_.items()) {
-        (void)v;
+    for (const auto& item : stages_cfg_.items()) {
+        const std::string& name = item.key();  // 구조분해 이름은 C++17 에서 람다가 못 잡는다(C++20)
         if (std::none_of(stages_.begin(), stages_.end(), [&](const auto& s) { return s->name() == name; }))
             std::fprintf(stderr, "%s: warning: config.stages.%s: no such stage\n", program_.c_str(), name.c_str());
     }

@@ -75,12 +75,16 @@ public:
     void fault_pause(int ms) {
         pause_until_ns_.store(now_ns() + static_cast<int64_t>(ms) * 1000000);
     }
-    // 입력 단계만
+    // 호스트 루프가 깨어날 fd. 호스트 루프에서 처리할 것이 있는 단계(입력)만 0 이상을 준다
     virtual int wake_fd() const { return -1; }
-    // 호스트 루프: deadline까지 처리. 남았으면 true. handle 예외 수는 단계 errors에
+    // 호스트 루프: deadline까지 처리. 남았으면 true. handle 예외 수는 단계 errors에.
+    // wake_fd()와 짝이다: 호스트는 wake_fd() >= 0 인 단계만 부르므로, wake_fd()를 덮어쓰는 단계는 이것도 덮어쓴다(Input).
+    // 아래 기본 몸은 호스트 루프에서 할 일이 없는 단계(Output, SplitMerge — 자기 스레드에서 돈다)가 process 를
+    // 적지 않아도 되게 둔 것이라 호스트에서는 닿지 않는다. 호스트가 Input<T>(틀)를 모르고 Stage 로 부르므로
+    // 가상 함수는 여기 있어야 하고, 순수 가상으로 하면 그런 단계마다 빈 몸을 적어야 한다
     virtual bool process(Clock::time_point deadline) {
         (void)deadline;
-        return false;
+        return false;  // 할 일 없음(남은 것 없음)
     }
 
 protected:

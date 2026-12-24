@@ -35,7 +35,7 @@ std::string make_line(const Json& rec, const std::string& t_iso, int64_t t_mono_
 class RecordFile {
 public:
     RecordFile(std::string dir, uint64_t max_file_bytes, uint64_t max_total_bytes, double fsync_s,
-               std::string boot = boot_id());
+               std::string boot);
     ~RecordFile();
     RecordFile(const RecordFile&) = delete;
     RecordFile& operator=(const RecordFile&) = delete;
@@ -83,7 +83,7 @@ struct FindQuery {
     int64_t limit = 1000;
     Json types, src, topic;
 };
-FindQuery parse_find(const Json& q, const std::string& boot = boot_id());
+FindQuery parse_find(const Json& q, const std::string& boot);
 // 기록 폴더의 파일(이름순 = 시간순, 경로). by_mono면 이 부팅 파일만
 std::vector<std::string> find_candidates(const std::string& dir, const FindQuery& q);
 // 시간 범위 밖이 확실한 파일을 뺀다(첫 줄·끝 줄의 t / t_mono_ns만 읽음). 확실하지 않으면 남긴다
@@ -94,6 +94,6 @@ bool find_match(const FindQuery& q, const std::string& line, Json* out = nullptr
 std::string find_chunk(const FindQuery& q, std::string_view data);
 // 번호 순서 결과들 → 답 {"lines", "more", "files"}
 Json find_merge(const FindQuery& q, const std::vector<std::string>& parts, size_t files);
-Json find(const std::string& dir, const Json& q, const std::string& boot = boot_id());
+Json find(const std::string& dir, const Json& q, const std::string& boot);
 
 }  // namespace record

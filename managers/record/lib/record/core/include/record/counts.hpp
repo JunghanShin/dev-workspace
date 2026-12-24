@@ -18,6 +18,6 @@ std::string count_chunk(const FindQuery& q, std::string_view data);
 // 번호 순서 부분 횟수들 → 답. 심각도는 뒤(나중) 것
 Json counts_merge(const std::vector<std::string>& parts, size_t files);
 // 나누지 않고 차례로(시험·작은 폴더). 모듈은 분할·병합으로 같은 결과를 낸다
-Json counts(const std::string& dir, const Json& q, const std::string& boot = boot_id());
+Json counts(const std::string& dir, const Json& q, const std::string& boot);
 
 }  // namespace record

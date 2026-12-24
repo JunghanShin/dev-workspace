@@ -1452,7 +1452,9 @@ static void command_lease() {
 
 
 // 명령 입구로 감싸기(0.16, managers/mission/external-link.md): peers.json entry가 있으면 mission.send로 입구에,
-// get_status·입구 자신·via_entry=false는 그대로, 기다리는 동안 맥박(느린 입구에도 stall 아님)
+// get_status·입구 자신·via_entry=false는 그대로, 기다리는 동안 맥박(느린 입구에도 stall 아님).
+// 감싸기는 두 빌드가 같고 입구 소켓 자리만 다르다(worker/workspace.hpp): 연동은 <WORKSPACE_DATA>/run/cmd/<id>.sock,
+// 단독(WORKER_WORKSPACE=OFF)은 $XDG_RUNTIME_DIR/<id>.sock — 가짜 입구를 이 빌드가 찾는 자리에 둔다
 static void command_client_via_entry() {
     char tmpl[] = "/tmp/lw-entry-XXXXXX";
     CHECK(mkdtemp(tmpl) != nullptr);
@@ -1460,25 +1462,40 @@ static void command_client_via_entry() {
     CHECK(mkdir((dir + "/run").c_str(), 0700) == 0 && mkdir((dir + "/run/cmd").c_str(), 0700) == 0);
     const std::string peers = dir + "/peers.json";
     write_text(peers, R"({"version": 1, "entry": {"id": "gate"}, "peers": {}, "workers": {}})");
-    setenv("WORKSPACE_DATA", dir.c_str(), 1);
+    const bool ws = worker::workspace_build();
+    const char* xdg_was = std::getenv("XDG_RUNTIME_DIR");
+    const std::string xdg_saved = xdg_was ? xdg_was : "";
+    if (ws)
+        setenv("WORKSPACE_DATA", dir.c_str(), 1);
+    else
+        setenv("XDG_RUNTIME_DIR", dir.c_str(), 1);
     setenv("WORKSPACE_PEERS_FILE", peers.c_str(), 1);
-    const std::string sock = dir + "/run/cmd/gate.sock";
+    const std::string sock = ws ? dir + "/run/cmd/gate.sock" : dir + "/gate.sock";
+    CHECK(worker::default_command_socket("gate") == sock);  // 입구로 가는 길이 이 가짜 입구다
     const int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
     sockaddr_un a{};
     a.sun_family = AF_UNIX;
     std::strncpy(a.sun_path, sock.c_str(), sizeof(a.sun_path) - 1);
     CHECK(bind(lfd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && listen(lfd, 4) == 0);
-    // 가짜 입구: 받은 요청을 data로 돌려줌(2.3 s 늦게: 기본 thread_stall 2 s보다 길게)
-    std::thread srv([lfd] {
-        for (int i = 0; i < 1; ++i) {
+    // 가짜 입구: 받은 요청을 data로 돌려줌(2.3 s 늦게: 기본 thread_stall 2 s보다 길게).
+    // 아무도 붙지 않아도 끝나야 한다(아래 join): accept 에서 막히지 않고 srv_stop 을 보며 기다린다
+    std::atomic<bool> srv_stop{false};
+    std::thread srv([lfd, &srv_stop] {
+        while (!srv_stop.load()) {
+            pollfd p{lfd, POLLIN, 0};
+            if (poll(&p, 1, 50) <= 0) continue;
             const int c = accept(lfd, nullptr, nullptr);
             if (c < 0) return;
             char buf[1024] = {0};
             const ssize_t n = read(c, buf, sizeof buf - 1);
             std::this_thread::sleep_for(std::chrono::milliseconds(2300));
-            const std::string line = worker::Json{{"ok", true}, {"data", worker::Json::parse(std::string(buf, n))}}.dump() + "\n";
-            CHECK(::write(c, line.data(), line.size()) == static_cast<ssize_t>(line.size()));
+            if (n > 0) {
+                const std::string line =
+                    worker::Json{{"ok", true}, {"data", worker::Json::parse(std::string(buf, n), nullptr, false)}}.dump() + "\n";
+                CHECK(::write(c, line.data(), line.size()) == static_cast<ssize_t>(line.size()));
+            }
             close(c);
+            return;  // 요청 하나만
         }
     });
     worker::ThreadWatch watch(std::chrono::milliseconds(2000));
@@ -1515,10 +1532,16 @@ static void command_client_via_entry() {
     CHECK(wait_until([&] { r = direct.next(); return r.has_value(); }, 3000));
     CHECK(r && r->response["error"]["code"] == "connect" && direct.sent_via_entry() == 0);
     direct.stop();
+    srv_stop.store(true);
     srv.join();
     close(lfd);
     unsetenv("WORKSPACE_PEERS_FILE");
-    unsetenv("WORKSPACE_DATA");
+    if (ws)
+        unsetenv("WORKSPACE_DATA");
+    else if (xdg_was)
+        setenv("XDG_RUNTIME_DIR", xdg_saved.c_str(), 1);
+    else
+        unsetenv("XDG_RUNTIME_DIR");
     std::remove(sock.c_str());
     std::remove(peers.c_str());
     rmdir((dir + "/run/cmd").c_str());

@@ -466,8 +466,8 @@ void Host::load_split_config(const Json& cfg) {
 }
 
 void Host::warn_unknown_splits() const {
-    for (const auto& [name, v] : split_cfg_.items()) {
-        (void)v;
+    for (const auto& item : split_cfg_.items()) {
+        const std::string& name = item.key();  // 구조분해 이름은 C++17 에서 람다가 못 잡는다(C++20)
         if (std::none_of(stages_.begin(), stages_.end(), [&](const auto& s) { return s->name() == name; }))
             std::fprintf(stderr, "%s: warning: config.split.%s: no such split\n", program_.c_str(), name.c_str());
     }
