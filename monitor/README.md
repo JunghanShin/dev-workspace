@@ -21,6 +21,7 @@ monitor/
 ├─ bin/                확정 실행 파일 sysmon + BUILD(소스 커밋·sha256)
 ├─ worker-types.json   type 선언(builtin: 자동 등록, requires: 필요한 도구)
 ├─ config.json, presets/
+├─ io.json, io/self.json  입출력 정의(계약): 상태 `sysmon` 칸과 지표 이름·형. 화면·기록·fault 규칙이 이름으로 쓰는 지표의 정본(출력 대조 `dev/test_io_output.py`, 이름 대조 `dev/test_workers.py` MonitorContract)
 ├─ design.md
 └─ README.md
 ```

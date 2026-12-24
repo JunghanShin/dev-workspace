@@ -39,12 +39,18 @@ def checked_workers():
         p = os.path.join(w, "io.json")
         if os.path.isdir(w) and os.path.exists(p) and "check" in ic.load_json(p):
             out.append(w)
+    mon = os.path.join(ic.ROOT, "monitor")  # 시스템 모니터(플랫폼 부품)도 같은 틀의 워커 — 지표 이름이 정의대로인지
+    if os.path.exists(os.path.join(mon, "io.json")) and "check" in ic.load_json(os.path.join(mon, "io.json")):
+        out.append(mon)
     return out
 
 
 def find_exec(name, manager=False):
     if not OUT:
         return None
+    if name == "monitor":  # dev/check.sh 가 <OUT>/monitor/sysmon 으로 빌드
+        p = os.path.join(OUT, "monitor", "sysmon")
+        return p if os.access(p, os.X_OK) else None
     if manager:  # dev/check.sh 가 <OUT>/manager-<이름>/<이름>-manager 로 빌드
         p = os.path.join(OUT, "manager-" + name, name + "-manager")
         return p if os.access(p, os.X_OK) else None
@@ -135,6 +141,15 @@ def run_check(w, exe):
     notify.bind(notify_path)
     notify.setblocking(False)
     env["WORKSPACE_NOTIFY_SOCKET"] = notify_path
+    fake = check.get("fake_bin")  # {"이름": "스크립트"}: 장비에만 있는 프로그램 대신 놓는 가짜(PATH 맨 앞)
+    if fake:
+        bindir = os.path.join(tmp, "bin")
+        os.makedirs(bindir)
+        for fname, text in fake.items():
+            with open(os.path.join(bindir, fname), "w") as f:
+                f.write(text)
+            os.chmod(os.path.join(bindir, fname), 0o755)
+        env["PATH"] = bindir + os.pathsep + env.get("PATH", "/usr/bin:/bin")
     wid = "chk"
     cfg_path = os.path.join(tmp, wid + ".json")
     with open(cfg_path, "w") as f:

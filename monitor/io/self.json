@@ -1,0 +1,175 @@
+{
+  "name": "self",
+  "version": "1.0",
+  "description": "system-monitor(sysmon) 의 상태(get_status sysmon 칸)·지표(워크스페이스 design.md 6.6.7.1·6.9, 아키텍처 기준 I1). 지표 이름은 화면(보드 상태)·기록·fault 규칙(board_hot 의 temp_max_c 등)이 이름으로 쓴다 — 여기가 정본. 출력 대조(dev/test_io_output.py)가 가짜 tegrastats 로 띄운 실제 출력과 맞댄다. 다른 워커는 쓰지 않는다(사본 없음)",
+  "include": [],
+  "status": {
+    "sysmon": {
+      "type": "object",
+      "required": [
+        "source",
+        "collector_root",
+        "collector",
+        "interval_ms",
+        "lines",
+        "power_mode",
+        "metrics"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "root collector",
+            "own tegrastats"
+          ]
+        },
+        "collector_root": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "collector": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interval_ms": {
+          "type": "integer"
+        },
+        "lines": {
+          "type": "integer"
+        },
+        "power_mode": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "가장 최근 지표(아래 metrics 와 같은 이름)"
+        }
+      }
+    }
+  },
+  "metrics": {
+    "collector_root": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "description": "root 수집기의 줄을 읽나(1) 직접 tegrastats 를 띄웠나(0)"
+    },
+    "ram_used_mb": {
+      "type": "integer"
+    },
+    "ram_total_mb": {
+      "type": "integer"
+    },
+    "swap_used_mb": {
+      "type": "integer",
+      "optional": true,
+      "description": "SWAP 이 줄에 있을 때"
+    },
+    "swap_total_mb": {
+      "type": "integer",
+      "optional": true
+    },
+    "cpu_online": {
+      "type": "integer"
+    },
+    "cpu_avg_pct": {
+      "type": "number"
+    },
+    "cpu_max_pct": {
+      "type": "integer"
+    },
+    "cpu_mhz_max": {
+      "type": "integer"
+    },
+    "cpu<N>_pct": {
+      "type": "integer",
+      "optional": true,
+      "description": "켜진 코어마다"
+    },
+    "cpu<N>_mhz": {
+      "type": "integer",
+      "optional": true
+    },
+    "emc_pct": {
+      "type": "integer",
+      "optional": true,
+      "description": "EMC_FREQ 가 있을 때"
+    },
+    "gpu_pct": {
+      "type": "integer",
+      "optional": true,
+      "description": "GR3D_FREQ 가 있을 때"
+    },
+    "gpu_mhz": {
+      "type": "integer",
+      "optional": true
+    },
+    "<엔진>_mhz": {
+      "type": "integer",
+      "optional": true,
+      "description": "그 밖 엔진 주파수(줄에 있을 때)"
+    },
+    "temp_<부위>_c": {
+      "type": "number",
+      "optional": true,
+      "description": "센서마다(-256C = 없음은 뺌)"
+    },
+    "temp_max_c": {
+      "type": "number",
+      "optional": true,
+      "description": "유효한 온도 가운데 가장 높은 것 — fault 기본 규칙 board_hot 이 본다"
+    },
+    "power_<레일>_mw": {
+      "type": "integer",
+      "optional": true,
+      "description": "전력 레일마다"
+    },
+    "power_mode": {
+      "type": "integer",
+      "optional": true,
+      "description": "nvpmodel 상태를 읽을 수 있을 때"
+    },
+    "disk_total_gb": {
+      "type": "number",
+      "optional": true,
+      "description": "데이터 폴더 파일 시스템"
+    },
+    "disk_used_gb": {
+      "type": "number",
+      "optional": true
+    },
+    "net_rx_kbps": {
+      "type": "number",
+      "optional": true,
+      "description": "두 번째 주기부터"
+    },
+    "net_tx_kbps": {
+      "type": "number",
+      "optional": true
+    },
+    "fan_pct": {
+      "type": "integer",
+      "optional": true,
+      "description": "팬 PWM 이 있을 때"
+    },
+    "fan_rpm": {
+      "type": "integer",
+      "optional": true
+    },
+    "uptime_s": {
+      "type": "integer",
+      "optional": true
+    }
+  }
+}

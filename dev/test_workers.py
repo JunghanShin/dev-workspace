@@ -501,6 +501,42 @@ class StateOwners(unittest.TestCase):
                          "데이터 파일을 장부 밖 모듈이 직접 다룬다(또는 장부가 남았다)")
 
 
+class MonitorContract(unittest.TestCase):
+    """시스템 모니터(monitor/)의 지표 이름은 계약(monitor/io/self.json, 기준 I1)이 정본이다 — 이름으로 기대는 곳은 계약에 있는 이름만 쓴다.
+    fault 규칙(프리셋의 when.metric.worker = system-monitor)과 화면 보드 패널(m.<지표>)을 계약과 맞댄다. 실제 출력 대조는 dev/test_io_output.py"""
+
+    def contract(self):
+        return ic.Contract(os.path.join(ROOT, "monitor"))
+
+    def test_fault_rules_name_contract_metrics(self):
+        c = self.contract()
+        seen = 0
+
+        def walk(node, where):
+            nonlocal seen
+            if isinstance(node, dict):
+                m = node.get("metric")
+                if isinstance(m, dict) and m.get("worker") == "system-monitor":
+                    seen += 1
+                    self.assertIsNotNone(c.metrics.find(m.get("name", ""))[1], "%s: 지표 %r 가 monitor 계약에 없음" % (where, m.get("name")))
+                for v in node.values():
+                    walk(v, where)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v, where)
+        for path in sorted(glob.glob(os.path.join(ROOT, "managers", "fault", "presets", "*.json")) +
+                           glob.glob(os.path.join(ROOT, "install", "profiles", "*", "**", "*.json"), recursive=True)):
+            walk(json.loads(read(path)), os.path.relpath(path, ROOT))
+        self.assertGreaterEqual(seen, 1, "fault 기본 규칙에 system-monitor 지표 조건이 하나도 없다(board_hot)")
+
+    def test_board_panel_reads_contract_metrics(self):
+        c = self.contract()
+        src = read(os.path.join(ROOT, "ui", "web", "panels", "board", "panel.js"))
+        names = set(re.findall(r"(?<![.\w])m\.([a-z][a-z0-9_]*)\b(?!\s*\()", src)) | set(re.findall(r'^\s*\[[^\]\n]*?"([a-z][a-z0-9_]*_(?:pct|c|mb|mhz|gb|kbps|rpm|s))"', src, re.M))
+        self.assertGreaterEqual(len(names), 8, sorted(names))
+        self.assertEqual(sorted(n for n in names if c.metrics.find(n)[1] is None), [], "보드 패널이 계약에 없는 지표 이름을 읽는다")
+
+
 class ObsoleteDataFiles(unittest.TestCase):
     """시작할 때 지우는 '더 이상 쓰지 않는 데이터 파일' 목록은 시작 셸과 개발 시작 셸 두 곳에 있다 — 같은 목록이어야 한다
     (한쪽만 고치면 개발 판과 제품 판의 데이터 폴더가 달라진다)"""

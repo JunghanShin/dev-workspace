@@ -1,0 +1,12 @@
+{
+  "provides": [],
+  "uses": {},
+  "check": {
+    "description": "출력 대조(design.md 6.6.7.2, 기준 I1): 가짜 tegrastats(한 줄을 1 s마다) 로 혼자 띄워 실제 출력을 정의와 대조",
+    "preset": "default",
+    "listen_s": 4,
+    "fake_bin": {
+      "tegrastats": "#!/bin/sh\nwhile :; do echo 'RAM 3456/7620MB (lfb 2x4MB) SWAP 12/3810MB (cached 0MB) CPU [11%@1497,off,2%@729,3%@729] GR3D_FREQ 0%@[305] cpu@46.937C soc2@44.281C tj@47.125C GPU@-256C VDD_IN 4524mW/4524mW VDD_CPU_GPU_CV 486mW/486mW'; sleep 1; done\n"
+    }
+  }
+}
